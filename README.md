@@ -1,0 +1,159 @@
+# job_copilot — Job Search Tracker
+
+A personal job-search pipeline tracker: a Teal-quality opportunity database with a
+Granola-fed meeting/notes timeline. The app DB is the source of truth; the UI is the
+baseline writer and ingest tools (Granola now; email + LLM later) are progressive
+writers into the same tables through one service layer.
+
+**Status: MVP complete.** All work packages merged; the PRD §8 core loop passes end
+to end against the live Granola API. 124 backend tests, `ruff check` + `ruff format`
+clean, `tsc -b` clean.
+
+Spec: [`requirements/PRD.md`](requirements/PRD.md) ·
+Work breakdown: [`requirements/agent_work_packages.md`](requirements/agent_work_packages.md) ·
+Interview notes: [`WHAT_I_LEARNED.md`](WHAT_I_LEARNED.md)
+
+## What it demos
+
+* **Pipeline home** — funnel bar with per-status counts and click-to-filter, an
+  opportunities grid (terminal statuses hidden by default), inline status changes
+  that auto-log to history, and create-with-only-a-company-name.
+* **Opportunity detail ("the tracker")** — every field inline-editable, a JD panel,
+  contacts, and a unified **activity timeline** merging notes, meetings, emails and
+  status changes into one date-ordered feed.
+* **Sync (Granola)** — one-click read-only pull of recorded meetings into an
+  unassigned inbox, badged New / Update available / Up to date, with attach-to-
+  opportunity, create-new-opportunity-from-meeting, and dismiss.
+
+## Stack & ports
+
+| | |
+|---|---|
+| Backend | FastAPI, Python 3.13, `uv`, `psycopg` 3 — **:8002** |
+| Frontend | Vite + React 19 + TypeScript + Tailwind v4 + TanStack Query, Node 22 — **:5175** |
+| DB | Postgres 17 (`pgvector/pgvector:pg17`) in Docker — host port **5435** |
+
+No AI/LLM dependencies in MVP. The pgvector image is used now so the AI-merge phase
+(PRD §10, Phase 4) needs no DB swap.
+
+## Run it
+
+```bash
+# 0. one-time
+nvm use                                  # Node 22 (.nvmrc)
+cp backend/.env.example backend/.env     # then paste your grn_ Granola key (optional)
+
+# 1. database  — ALWAYS pass -p job_copilot
+docker compose -p job_copilot up -d
+
+# 2. schema (idempotent; --reset drops everything first)
+cd backend && uv sync && uv run python -m app.apply_schema
+#   or, with dev fixture data:
+#   uv run python -m app.seed          # apply schema + insert sample rows
+
+# 3. backend  → http://localhost:8002   (docs at /docs)
+uv run fastapi dev app/main.py --port 8002
+
+# 4. frontend → http://localhost:5175   (new terminal)
+cd frontend && npm install && npm run dev
+```
+
+Verify: `curl http://localhost:8002/api/health` →
+`{"status":"ok", ..., "db_connected":true, "granola_configured":false}`
+
+Tests: `cd backend && uv run pytest` · Types: `cd frontend && npm run lint`
+
+Tests run against their own `job_copilot_test` database, never the dev one.
+`tests/conftest.py` creates it if missing and applies the schema, so a fresh clone
+needs nothing but the compose stack up. Override with `JOB_COPILOT_TEST_DATABASE_URL`.
+
+Lint note: `ruff check` and `ruff format --check` catch different things — run both.
+
+Stop the DB: `docker compose -p job_copilot down` (add `-v` to delete the volume).
+
+## Secrets
+
+`backend/.env` is gitignored and must never be committed — it holds the Granola
+workspace key (`grn_…`). `backend/.env.example` documents every variable.
+The app boots fine without the key: `/api/health` reports
+`granola_configured:false` and sync returns a 200 with `skipped_reason`.
+
+## Layout
+
+```
+backend/app/
+  config.py           settings (pydantic-settings) — the only place secrets are read
+  db.py               psycopg helpers: query / query_one / execute / transaction
+  enums.py            FROZEN shared enums  ← mirrored by frontend/src/lib/enums.ts
+  models.py           FROZEN Pydantic request/response shapes + the timeline union
+  schema.sql          FROZEN DDL (PRD §4)
+  apply_schema.py     `python -m app.apply_schema [--reset]`
+  seed.py             `python -m app.seed [--reset]` — dev fixture data
+  granola_client.py   read-only Granola HTTP client (WP1.4)
+  routers/            one file per work package; no SQL, no business logic
+  services/           THE service layer — the only place SQL lives, split per domain
+frontend/src/
+  lib/enums.ts        FROZEN mirror of enums.py
+  lib/api.ts          FROZEN TS types + one typed fn per endpoint + query keys
+  App.tsx             FROZEN app shell: route table + nav
+  pages/              one file per screen (WP2.1 / 2.2 / 2.3)
+```
+
+## Contracts (frozen in Wave 0)
+
+Downstream work builds against these; changing one means telling every other agent.
+
+* **Tables** — `opportunities`, `contacts`, `notes` (notes *and* meetings, single-table
+  inheritance), `emails`, `status_changes`, plus `sync_state` (the Granola cursor).
+  Closed sets are stored as TEXT and validated in the app layer, never as DB enums.
+* **Service split** — `services/opportunities.py` (WP1.1), `services/notes.py` (WP1.2),
+  `services/emails.py` (WP1.3), `services/timeline.py` (WP1.2),
+  `services/granola.py` (WP1.4). Import DAG is documented in `services/__init__.py`
+  and must stay acyclic.
+* **Timeline** — an API-computed merge of notes + emails + status changes returned as
+  a discriminated union on `type`: `note | meeting | email | status_change`, each with
+  `{type, id: "<type>:<row id>", occurred_at}` plus one payload field. Newest first.
+* **Endpoints** — exactly PRD §6; asserted by
+  `backend/tests/test_contracts.py::test_frozen_endpoint_surface`.
+
+Two corrections were made to the freeze after it was set, both surfaced rather than
+diverged silently (see [`requirements/spike_findings_granola.md`](requirements/spike_findings_granola.md)):
+`notes.sync_status` gained a persisted column (the model defined the field but the
+schema gave it nowhere to live, so inbox badges reset on every reload), and the
+Granola client's endpoints were corrected — the real resource is `GET /notes`, not
+`/documents`, which 404s.
+
+## Granola integration notes
+
+Read-only, GET only, never writes back. Verified against the live API:
+
+| | |
+|---|---|
+| Endpoints | `GET /notes`, `GET /notes/{id}`, `GET /folders` |
+| Page size | `page_size` (max 30) — `limit`/`per_page` are **silently ignored** |
+| Cursor | `updated_after=<iso8601, ms precision>` — `since` is **silently ignored** |
+| Dedup key | note `id` → `notes.external_id` with `source='granola'` |
+| Transcripts | always `null` via the public API — `notes.transcript` stays NULL |
+
+Hand-typed notes (no calendar event) come back with full summaries, so they ingest
+identically to recorded meetings. Re-sync is idempotent: an existing row is never
+overwritten, and attaching or dismissing a note survives future syncs.
+
+## Known limitations (deferred to Phase 2)
+
+* **`update_available` is a badge with no resolve action.** Sync flags that Granola
+  has a newer version but never overwrites the stored row — reconciliation is the
+  Phase 2 feature, and half-building it is worse than an honest badge.
+* **`force_full` sync is ~20s** for 53 notes: Granola's list envelope is thin, so
+  each row needs its own `GET /notes/{id}`. The UI never triggers it; don't add a
+  "full resync" button without concurrency.
+* **`force_full` resets untriaged `new` badges** to `up_to_date`. Incremental syncs
+  don't.
+* **`attach → new_opportunity` isn't transactional** across service modules, since
+  connections are per-call. Ordered safely (the opportunity is created first), but a
+  failure mid-way can leave an empty opportunity.
+
+## Non-goals (MVP)
+
+Writing back to Granola (its public API is read-only), Gmail sync, LLM features,
+Teal CSV import, automated bookmark triage. See PRD §1.

@@ -1,0 +1,363 @@
+# Job Search Tracker — Product Requirements (MVP)
+
+> A personal job-search pipeline tracker: a Teal-quality opportunity database with
+> a Granola-fed meeting/notes timeline. The app DB is the source of truth; the UI
+> is the baseline manual writer, and ingest tools (Granola now; email + LLM later)
+> are a progression of smarter writers into the same tables. AI copilot features
+> come in a later phase (by merging in the sibling `job_copilot` POC).
+
+- **Status:** MVP requirements, ready for build.
+- **Audience:** a team of coding agents (see `agent_work_packages.md` for the parallelizable breakdown).
+- **Author:** Matt Werth.
+
+---
+
+## 1. Problem & goals
+
+**Today** Matt tracks opportunities manually in Teal (a resume tool used only as an
+opportunity database) and, separately, tracks meetings/notes in Granola (folders
+per opportunity, hand-typed tracker notes). The two never sync; every update is
+double entry. Teal has no API.
+
+**This app** replaces Teal for opportunity tracking and pulls Granola's recorded
+meetings in read-only, so the per-opportunity "tracker note" becomes the app's
+detail page instead of a hand-maintained Granola note.
+
+### Goals (MVP)
+1. One place to track opportunities through a pipeline, with a funnel overview and a filterable grid.
+2. Create an opportunity from almost nothing and enrich it over time (recruiter-first reality).
+3. A detail page that is the "tracker": facts + contacts + a unified activity timeline.
+4. Read-only Granola ingest: pull recorded meetings, human-approve, attach to an opportunity.
+5. Architecture that welcomes future writers (email, LLM extraction) and a future AI copilot with no redesign.
+
+### Non-goals (MVP) — explicitly out of scope
+- **Writing anything back to Granola** (folders, tracker notes, JD notes). Granola's
+  public API is **read-only** — this direction is not built. Matt maintains Granola
+  folders by hand to keep Granola's own AI useful in the interim.
+- **Email integration / Gmail sync.** Emails are added manually via a form for MVP.
+- **LLM features** — note interpretation, embeddings/RAG, action items, skill-gap
+  analysis, bookmark triage recommendations. These arrive when `job_copilot` merges in.
+- **Teal CSV import.** The export columns are clean and this is a cheap later win; start empty.
+- **Automated bookmark triage.** Matt sifts inbound recruiter pings by hand and creates opportunities for the ones worth tracking.
+
+---
+
+## 2. Architecture principles (the load-bearing decisions)
+
+1. **The DB is the single source of truth.** Not Teal, not Granola. Everything the
+   app knows lives in Postgres.
+
+2. **Granola is a read-only feed.** The app pulls meeting artifacts (notes,
+   transcripts, AI summaries, folders) from Granola's public API and never writes
+   back. This removes all sync-conflict complexity — data flows one direction.
+
+3. **UI is the baseline writer; ingest tools are progressive writers — all through one
+   service layer.** Every write (manual form, Granola ingester, future email sync,
+   future LLM extractor) calls the *same* service functions; none touch SQL directly.
+   A `source` column on written rows records provenance (`manual | granola | email |
+   llm`), which buys dedup, safe re-ingest, and "where did this come from?" debugging.
+   *(This generalizes the `job_copilot` "shared service layer, two callers" lesson to N callers.)*
+
+4. **Create-with-nothing, enrich-over-time.** During a first recruiter call Matt
+   often lacks company / JD / salary. Every field is nullable except a display label;
+   the create form requires one field; everything is editable inline afterward.
+
+5. **A meeting is a note with extra data.** Notes and meetings share one table
+   (single-table inheritance): base = note; meeting = note + transcript + attendees +
+   time + type. This same table is the future embedding/RAG source for the AI phase.
+
+---
+
+## 3. Users & core flows
+
+Single user (Matt). No auth for MVP (localhost-only).
+
+**Core loop:**
+```
+1. Recruiter pings (LinkedIn/email) → "Add Opportunity" → bookmark row.        [manual]
+2. Schedule a screen → drag status to "applying" (auto-logged to timeline).    [manual]
+3. Meeting happens → Calendar → Granola auto-records + transcribes.            [automatic, Granola]
+4. Hit "Sync" → app pulls recent Granola meetings it hasn't seen →
+   they land as UNASSIGNED notes in the Sync inbox.                            [app reads Granola]
+5. Attach a meeting to an opportunity → it appears in that opp's timeline.     [human-in-the-loop]
+6. Advance status, add ad-hoc notes / manual emails, repeat.                   [manual]
+```
+
+**Enrichment flow:** open any opportunity → inline-edit fields as details arrive
+(company, JD text/URL, salary, add contacts).
+
+---
+
+## 4. Data model
+
+Postgres 17 (pgvector image, so the AI phase can add a `documents` table later
+without a new DB). **Status and other closed sets are app-layer enums (Python +
+TS), stored as `TEXT` — never DB enums** (migration pain). All timestamps `TIMESTAMPTZ`.
+
+### `opportunities`
+The pipeline row. Almost everything nullable to support create-with-nothing.
+
+| column | type | notes |
+|---|---|---|
+| id | SERIAL PK | |
+| company | TEXT NOT NULL | the one required field; may be a placeholder e.g. "TBD — Rasha @ LinkedIn" |
+| company_url | TEXT null | |
+| job_title | TEXT null | |
+| jd_url | TEXT null | link to the posting |
+| jd_text | TEXT null | full JD body (future RAG source) |
+| jd_blurb | TEXT null | short summary |
+| salary | TEXT null | free text (ranges, "TBD", "$180k base") — not numeric |
+| location | TEXT null | |
+| work_mode | TEXT null | `remote \| hybrid \| onsite` (app enum) |
+| excitement | INTEGER null | 1–5 |
+| status | TEXT NOT NULL DEFAULT `'bookmark'` | app enum, see §5 |
+| source | TEXT null | how it came in: `recruiter \| inbound \| referral \| job_board` |
+| primary_contact_id | INTEGER null | FK → contacts.id (the main/initial POC) |
+| notes | TEXT null | opportunity-level free text |
+| created_at | TIMESTAMPTZ NOT NULL DEFAULT now() | |
+| updated_at | TIMESTAMPTZ NOT NULL DEFAULT now() | |
+
+### `contacts`
+1 primary POC + N others per opportunity.
+
+| column | type | notes |
+|---|---|---|
+| id | SERIAL PK | |
+| opportunity_id | INTEGER FK → opportunities ON DELETE CASCADE | |
+| name | TEXT NOT NULL | |
+| title | TEXT null | recruiter / hiring_manager / engineer / ... (free text) |
+| email | TEXT null | |
+| phone | TEXT null | |
+| company | TEXT null | recruiting firm vs hiring company may differ |
+| notes | TEXT null | |
+
+### `notes` (notes **and** meetings — single-table inheritance)
+The content store. `kind='note'` → meeting columns are null. This table is the
+future embedding/RAG source.
+
+| column | type | notes |
+|---|---|---|
+| id | SERIAL PK | |
+| opportunity_id | INTEGER FK → opportunities ON DELETE CASCADE, **NULLABLE** | null = unassigned ingest inbox item |
+| kind | TEXT NOT NULL | app enum: `note \| meeting` |
+| contact_id | INTEGER FK → contacts, null | the POC for this note/meeting |
+| title | TEXT null | |
+| body | TEXT null | typed note content / summary body |
+| ai_summary | TEXT null | Granola's AI summary now; our LLM later |
+| occurred_at | TIMESTAMPTZ null | meeting time, or the note's date |
+| **meeting-only ↓** | | null when kind='note' |
+| meeting_type | TEXT null | app enum: `in_person \| zoom \| teams \| phone \| other` |
+| attendees | JSONB null | `[{name, email}]` off the invite |
+| transcript | TEXT null | |
+| **provenance ↓** | | |
+| source | TEXT NOT NULL DEFAULT `'manual'` | `manual \| granola \| email \| llm` |
+| external_id | TEXT null | e.g. Granola document id (dedup key) |
+| source_updated_at | TIMESTAMPTZ null | powers new / update-available / up-to-date |
+| created_at | TIMESTAMPTZ NOT NULL DEFAULT now() | |
+| updated_at | TIMESTAMPTZ NOT NULL DEFAULT now() | |
+
+- **Dedup:** unique on `(source, external_id)` where `external_id` is not null.
+- **Sync inbox** = `SELECT * FROM notes WHERE opportunity_id IS NULL AND source='granola'`.
+
+### `emails` (manual for MVP)
+Rides the same provenance + timeline pattern; separate table because email
+integration is a real later feature with different shape.
+
+| column | type | notes |
+|---|---|---|
+| id | SERIAL PK | |
+| opportunity_id | INTEGER FK → opportunities ON DELETE CASCADE, null | |
+| contact_id | INTEGER FK → contacts, null | |
+| from_addr | TEXT null | |
+| subject | TEXT null | |
+| body | TEXT null | |
+| notes | TEXT null | ad-hoc notes *about* the email (Matt's annotation) |
+| occurred_at | TIMESTAMPTZ null | email date |
+| source | TEXT NOT NULL DEFAULT `'manual'` | `manual \| gmail` (future) |
+| external_id | TEXT null | future message-id dedup |
+| created_at | TIMESTAMPTZ NOT NULL DEFAULT now() | |
+
+### `status_changes` (auto-logged history)
+Thin append-only audit; feeds the timeline.
+
+| column | type | notes |
+|---|---|---|
+| id | SERIAL PK | |
+| opportunity_id | INTEGER FK → opportunities ON DELETE CASCADE | |
+| from_status | TEXT null | null on first set |
+| to_status | TEXT NOT NULL | |
+| changed_at | TIMESTAMPTZ NOT NULL DEFAULT now() | |
+
+### The activity timeline
+Not a table — an API-computed merge of `notes` + `emails` + `status_changes` for one
+opportunity, ordered by effective date (`occurred_at` / `changed_at` / `created_at`),
+returned as a discriminated union the detail page renders as one feed.
+
+---
+
+## 5. Status enum & funnel
+
+App-layer enum (Python `StrEnum` + TS union), stored as TEXT. Proposed set (from
+the brain dump, lightly organized):
+
+**Pipeline (shown as funnel columns, in order):**
+`bookmark → applying → applied → interviewing → negotiating`
+
+**Terminal / parked (collapsed by default in the grid):**
+`on_hold`, `not_interested`, `recruiter_looking`, `not_selected`, `no_response`, `archived`
+
+- Funnel bar across the top shows counts per pipeline status (+ a collapsed "other" bucket for terminal/parked).
+- Grid default: all opportunities **except** terminal/parked.
+- Clicking a funnel segment filters the grid to that status.
+- Status set lives in one shared module (backend + frontend mirror it); adding/renaming is a one-file change.
+
+---
+
+## 6. API surface (FastAPI, `/api` prefix)
+
+REST, JSON, typed Pydantic in/out. One `services.py` layer behind every route.
+
+```
+GET    /api/health                          → stack + db + granola-config status
+GET    /api/opportunities                   → list; ?status= filter, ?include_terminal=
+POST   /api/opportunities                   → create (company required, rest optional)
+GET    /api/opportunities/{id}              → opportunity + contacts + timeline
+PATCH  /api/opportunities/{id}              → partial update (inline edits); status change auto-logs
+DELETE /api/opportunities/{id}              → cascade
+
+POST   /api/opportunities/{id}/contacts     → add contact
+PATCH  /api/contacts/{id}                   → edit
+DELETE /api/contacts/{id}
+
+POST   /api/opportunities/{id}/notes        → add manual note or meeting
+PATCH  /api/notes/{id}                      → edit / attach (set opportunity_id) / detach
+DELETE /api/notes/{id}
+
+POST   /api/opportunities/{id}/emails       → add manual email
+PATCH  /api/emails/{id}
+DELETE /api/emails/{id}
+
+GET    /api/funnel                          → counts per status
+
+# Granola (read-only)
+POST   /api/granola/sync                    → pull recent meetings; upsert unassigned notes; returns per-item {new|update_available|up_to_date}
+GET    /api/granola/inbox                   → unassigned granola notes (notes WHERE opportunity_id IS NULL AND source='granola')
+POST   /api/notes/{id}/attach               → set opportunity_id (+ optional new-opportunity create)
+POST   /api/notes/{id}/dismiss              → mark ignored so it stops appearing in the inbox
+```
+
+---
+
+## 7. Screens (Vite + React 19 + TS + Tailwind v4 + TanStack Query)
+
+**A. Pipeline (home)**
+- **Funnel bar** across the top: per-status counts; click to filter.
+- **Grid** of opportunities (company, title, status, salary, excitement, primary contact, updated). Terminal/parked hidden unless funnel "other" selected.
+- **"Add Opportunity"** button → minimal create form (company required; everything else optional).
+- Inline status change from the grid (dropdown or drag), which auto-logs.
+
+**B. Opportunity detail (the "tracker")**
+- Header: company, title, status, salary, excitement, links (company_url, jd_url) — all inline-editable.
+- **JD** panel: jd_blurb + jd_text (app owns the JD).
+- **Contacts** panel: primary + others; add/edit.
+- **Activity timeline**: merged notes + meetings + emails + status changes, newest first. Add-note and add-email actions here.
+
+**C. Sync (Granola)**
+- **"Sync now"** button → runs `/api/granola/sync`.
+- Inbox list of unassigned Granola meetings, each tagged **New / Update available / Up to date**, with an "Attach to opportunity" picker (or "Create new opportunity from this") and "Dismiss".
+
+Frontend calls go through `frontend/src/lib/api.ts`; dev proxy sends `/api/*` → backend.
+
+---
+
+## 8. Granola integration (read-only)
+
+- **Auth:** workspace API key prefixed `grn_`, from `backend/.env` (`GRANOLA_API_KEY`), never committed. Base: `https://public-api.granola.ai/v1`.
+- **Pull model:** on-demand (a "Sync now" button; optional interval later). No webhooks — the read API doesn't push.
+- **Cursor:** store `last_synced_at`; request notes updated since then.
+- **Categorization on sync** (per pulled item): not in DB → **New**; in DB but Granola `source_updated_at` is newer → **Update available**; else **Up to date**.
+- **Dedup:** `(source='granola', external_id=<granola doc id>)`.
+- **Latency caveat:** the API only returns notes that already have a generated
+  summary + transcript, so a just-ended meeting won't appear until Granola finishes
+  processing. On-demand sync absorbs this; don't design for "instant."
+- **⚠️ Spike required (see §11):** whether hand-typed (transcript-less) Granola notes
+  are returned at all is unverified. The `notes` table is ready for them regardless;
+  if the API omits them, that one ingest path simply stays manual for now.
+
+---
+
+## 9. Tech stack & conventions
+
+Cloned from `react_boiler`, matching the sibling POCs.
+
+- **Frontend:** Vite + React 19 + TypeScript + Tailwind v4 + TanStack Query. Node 22 (`.nvmrc`).
+- **Backend:** FastAPI + `uv`, Python 3.13; typed Pydantic models; routers under `app/routers/`; settings in `app/config.py` (pydantic-settings).
+- **DB:** local Postgres via Docker (pgvector/pgvector:pg17). Bring up with an explicit project name: `docker compose -p job_copilot up -d`.
+- **Ports (chosen to coexist with the other stacks — job_copilot 8001/5174/5434, pm 5432/5433):**
+  - Backend: **8002**
+  - Frontend dev: **5175**
+  - Postgres host port: **5435** (container 5432)
+- **Secrets:** `backend/.env` (never committed): `DATABASE_URL`, `GRANOLA_API_KEY`. `.env.example` documents them.
+- **No AI deps in MVP** — no Anthropic/Voyage packages yet; added in the AI-merge phase.
+
+---
+
+## 10. Roadmap beyond MVP
+
+- **Phase 2 — smarter ingest:** attendee-email → opportunity auto-suggest; Granola folder-name association hint; Teal CSV import; Granola note-update reconciliation.
+- **Phase 3 — email:** Gmail integration (the `emails` table already fits); detect new-opportunity emails → suggested bookmarks.
+- **Phase 4 — AI copilot (merge `job_copilot`):** embed the `notes`/`jd_text` content into a `documents` table (pgvector), RAG + tool-use agent over the pipeline, action items, skill-gap analysis, bookmark-triage recommendations.
+
+---
+
+## 11. Open questions / spikes
+
+1. **[SPIKE-1] Do hand-typed Granola notes appear in the read API, and do they carry
+   a summary?** Auth with the `grn_` key, list documents, report shapes. Decides
+   whether ad-hoc-note ingest is real for MVP or deferred. *(No model impact either way.)*
+2. **[SPIKE-2] Granola API shape:** confirm the exact list/get endpoints, pagination,
+   folder representation, and `updated_at` field name so the sync cursor + categorization are precise.
+3. **Funnel "other" bucket** — one collapsed bucket, or show terminal statuses individually behind a toggle? (Default: one bucket.)
+4. **Attach → create-new-opportunity** — how much can we prefill from a Granola
+   meeting (title, attendees → contact)? Cheap win; confirm fields available post SPIKE-1/2.
+
+---
+
+## 12. Amendments / Change Log
+
+Post-freeze decisions. Original numbered sections above are left intact for
+history; each amendment names the section(s) it changes.
+
+### Amendment A — Every opportunity is associated with a primary POC (2026-08-09)
+
+*Amends §2.4, §3, §4 (contacts), §6 (contacts endpoints).*
+
+- **Contacts are reusable people (many-to-many).** Previously a contact was a
+  child of one opportunity (`contacts.opportunity_id`). Now `contacts` is a table
+  of people and a new join table `opportunity_contacts` links opportunities to
+  contacts many-to-many. Rationale: a recruiter fronts multiple opportunities,
+  and `company` is often a placeholder ("TBD", "LinkedIn") when a POC is first
+  known — the POC is the stable anchor.
+- **Create resolves a POC by name.** `POST /api/opportunities` accepts a
+  convenience field `poc_name` (not a column). The service resolves it via
+  `find_or_create_contact` (case-insensitive: reuse an existing person, else
+  create), links it, and sets it primary. The same seam is intended for the
+  Granola note→opportunity flow (§11 Q4) and future AI extraction.
+- **"Required" lives in the UI + service, not the API model.** The Add-Opportunity
+  form requires a POC; `OpportunityCreate.poc_name` stays optional so programmatic
+  / AI ingest can defer it — preserving the §2.4 "create with nothing, enrich over
+  time" principle. (A hard-required field would force AI ingestion to invent POCs.)
+- **Set-primary is opportunity-scoped:** via `PATCH /api/opportunities/{id}`
+  (`primary_contact_id`), not on the contact. New `GET /api/contacts` backs the
+  POC typeahead. `ContactOut` no longer carries `opportunity_id`.
+
+### Amendment B — Alembic migrations adopted (2026-08-09)
+
+*Amends §4 (schema management).*
+
+- Schema changes now go through **Alembic** (`backend/alembic/`), run with
+  `cd backend && uv run alembic upgrade head`. Revision 0001 is a baseline
+  snapshot of the pre-Alembic `schema.sql`; 0002 is Amendment A's contacts→M-M
+  change. `app/apply_schema.py` is superseded; `schema.sql` is frozen as the
+  0001 baseline. No SQLAlchemy ORM → migrations are hand-written raw SQL
+  (autogenerate is intentionally not used).

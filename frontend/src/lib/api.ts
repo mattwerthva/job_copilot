@@ -1,0 +1,513 @@
+// The single API layer. One typed function per backend endpoint (PRD §6).
+//
+// FROZEN CONTRACT (WP0.2), mirroring `backend/app/models.py`. Components never
+// call `fetch` directly — they call these through TanStack Query, so caching,
+// invalidation and error handling stay in one place.
+//
+// **If a shape changes here, change models.py in the same commit and tell the
+// other agents.**
+
+import type {
+  Kind,
+  MeetingType,
+  OpportunitySource,
+  Source,
+  Status,
+  SyncStatus,
+  WorkMode,
+} from "./enums";
+
+const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "/api";
+
+/** ISO-8601 with an offset, e.g. "2026-08-07T14:32:00+00:00". */
+export type IsoDateTime = string;
+
+// ════════════════════════════════════════════════════════════════════════════
+// Types (mirror of backend/app/models.py)
+// ════════════════════════════════════════════════════════════════════════════
+
+export interface Health {
+  status: "ok" | "degraded";
+  app_name: string;
+  environment: string;
+  db_connected: boolean;
+  db: string;
+  granola_configured: boolean;
+}
+
+// ── Contacts ────────────────────────────────────────────────────────────────
+
+/** A person, reusable across opportunities (many-to-many). */
+export interface Contact {
+  id: number;
+  name: string;
+  title: string | null;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  notes: string | null;
+}
+
+export interface ContactCreate {
+  name: string;
+  title?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  company?: string | null;
+  notes?: string | null;
+  /** Not a column — also sets opportunities.primary_contact_id for this opp. */
+  is_primary?: boolean;
+}
+
+/**
+ * Person-detail edit. `is_primary` is intentionally NOT here: setting the
+ * primary POC is opportunity-scoped now, done via `updateOpportunity` with
+ * `primary_contact_id`.
+ */
+export interface ContactUpdate {
+  name?: string; // never null — contacts.name is NOT NULL
+  title?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  company?: string | null;
+  notes?: string | null;
+}
+
+// ── Opportunities ───────────────────────────────────────────────────────────
+
+export interface Opportunity {
+  id: number;
+  company: string;
+  company_url: string | null;
+  job_title: string | null;
+  jd_url: string | null;
+  jd_text: string | null;
+  jd_blurb: string | null;
+  /** FREE TEXT, not numeric: "$180k base", "TBD", a range. */
+  salary: string | null;
+  location: string | null;
+  work_mode: WorkMode | null;
+  /** 1–5. */
+  excitement: number | null;
+  status: Status;
+  source: OpportunitySource | null;
+  primary_contact_id: number | null;
+  notes: string | null;
+  created_at: IsoDateTime;
+  updated_at: IsoDateTime;
+}
+
+/** `GET /api/opportunities` element — the grid row. */
+export interface OpportunityListItem extends Opportunity {
+  primary_contact: Contact | null;
+  note_count: number;
+  email_count: number;
+}
+
+/** `GET /api/opportunities/{id}` — the whole tracker page in one payload. */
+export interface OpportunityDetail extends Opportunity {
+  contacts: Contact[];
+  primary_contact: Contact | null;
+  /** Newest first. */
+  timeline: TimelineEvent[];
+}
+
+/** Create-with-nothing: `company` is the ONLY required field (PRD §2.4). */
+export interface OpportunityCreate {
+  company: string;
+  company_url?: string | null;
+  job_title?: string | null;
+  jd_url?: string | null;
+  jd_text?: string | null;
+  jd_blurb?: string | null;
+  salary?: string | null;
+  location?: string | null;
+  work_mode?: WorkMode | null;
+  excitement?: number | null;
+  status?: Status;
+  source?: OpportunitySource | null;
+  notes?: string | null;
+  /**
+   * Convenience field, NOT a column. When set, the backend resolves a primary
+   * POC by name (case-insensitive: reuse existing contact, else create one) and
+   * links it. Required by the Add-Opportunity form; optional here so
+   * programmatic/AI ingest can defer it.
+   */
+  poc_name?: string | null;
+}
+
+/**
+ * PATCH body. Omit a key to leave the column alone; send `null` to clear it.
+ * Changing `status` auto-logs a status_changes row on the backend.
+ */
+export interface OpportunityUpdate extends Partial<OpportunityCreate> {
+  primary_contact_id?: number | null;
+}
+
+// ── Notes & meetings (single-table inheritance) ─────────────────────────────
+
+export interface Attendee {
+  name: string | null;
+  email: string | null;
+}
+
+export interface Note {
+  id: number;
+  /** null = unassigned ingest-inbox item. */
+  opportunity_id: number | null;
+  kind: Kind;
+  contact_id: number | null;
+  title: string | null;
+  body: string | null;
+  ai_summary: string | null;
+  occurred_at: IsoDateTime | null;
+  // meeting-only (null when kind === "note")
+  meeting_type: MeetingType | null;
+  attendees: Attendee[] | null;
+  transcript: string | null;
+  // provenance
+  source: Source;
+  external_id: string | null;
+  source_updated_at: IsoDateTime | null;
+  dismissed_at: IsoDateTime | null;
+  created_at: IsoDateTime;
+  updated_at: IsoDateTime;
+}
+
+/** `GET /api/granola/inbox` element — a Note plus its Sync-screen badge. */
+export interface InboxItem extends Note {
+  sync_status: SyncStatus;
+}
+
+export interface NoteCreate {
+  kind?: Kind;
+  contact_id?: number | null;
+  title?: string | null;
+  body?: string | null;
+  ai_summary?: string | null;
+  occurred_at?: IsoDateTime | null;
+  meeting_type?: MeetingType | null;
+  attendees?: Attendee[] | null;
+  transcript?: string | null;
+  source?: Source;
+  external_id?: string | null;
+  source_updated_at?: IsoDateTime | null;
+}
+
+/** Setting `opportunity_id` attaches the note; `null` detaches it to the inbox. */
+export interface NoteUpdate extends Partial<Omit<NoteCreate, "source" | "external_id">> {
+  opportunity_id?: number | null;
+  dismissed_at?: IsoDateTime | null;
+}
+
+/** Provide EXACTLY one of the two (the backend 422s otherwise). */
+export interface NoteAttachRequest {
+  opportunity_id?: number | null;
+  new_opportunity?: OpportunityCreate | null;
+}
+
+export interface NoteAttachResult {
+  note: Note;
+  opportunity: Opportunity;
+  created_opportunity: boolean;
+}
+
+// ── Emails (manual for MVP) ─────────────────────────────────────────────────
+
+export interface Email {
+  id: number;
+  opportunity_id: number | null;
+  contact_id: number | null;
+  from_addr: string | null;
+  subject: string | null;
+  /** The email's own text. */
+  body: string | null;
+  /** Matt's annotation ABOUT the email. */
+  notes: string | null;
+  occurred_at: IsoDateTime | null;
+  source: Source;
+  external_id: string | null;
+  created_at: IsoDateTime;
+}
+
+export interface EmailCreate {
+  contact_id?: number | null;
+  from_addr?: string | null;
+  subject?: string | null;
+  body?: string | null;
+  notes?: string | null;
+  occurred_at?: IsoDateTime | null;
+  source?: Source;
+  external_id?: string | null;
+}
+
+export interface EmailUpdate extends Partial<Omit<EmailCreate, "source" | "external_id">> {
+  opportunity_id?: number | null;
+}
+
+// ── Status history ──────────────────────────────────────────────────────────
+
+export interface StatusChange {
+  id: number;
+  opportunity_id: number;
+  /** null on the first set (row creation). */
+  from_status: Status | null;
+  to_status: Status;
+  changed_at: IsoDateTime;
+}
+
+// ── THE ACTIVITY TIMELINE — discriminated union (PRD §4, §7B) ───────────────
+//
+// The one shape WP1.2 (builder) and WP2.2 (renderer) must agree on.
+//
+// Envelope, identical on every variant:
+//   type         the discriminator — switch on this
+//   id           unique across sources: "<type>:<row id>", e.g. "meeting:12"
+//   occurred_at  EFFECTIVE date, and the sort key
+//
+// Effective date:
+//   note / meeting → note.occurred_at  ?? note.created_at
+//   email          → email.occurred_at ?? email.created_at
+//   status_change  → status_change.changed_at
+//
+// The list arrives NEWEST FIRST — do not re-sort it.
+//
+// Rendering tip: `switch (event.type)` narrows the union, so `event.note` /
+// `event.email` / `event.status_change` are typed with no casts.
+
+export interface TimelineNoteEvent {
+  type: "note";
+  id: string;
+  occurred_at: IsoDateTime;
+  note: Note;
+}
+
+export interface TimelineMeetingEvent {
+  type: "meeting";
+  id: string;
+  occurred_at: IsoDateTime;
+  note: Note;
+}
+
+export interface TimelineEmailEvent {
+  type: "email";
+  id: string;
+  occurred_at: IsoDateTime;
+  email: Email;
+}
+
+export interface TimelineStatusChangeEvent {
+  type: "status_change";
+  id: string;
+  occurred_at: IsoDateTime;
+  status_change: StatusChange;
+}
+
+export type TimelineEvent =
+  | TimelineNoteEvent
+  | TimelineMeetingEvent
+  | TimelineEmailEvent
+  | TimelineStatusChangeEvent;
+
+// ── Funnel ──────────────────────────────────────────────────────────────────
+
+export interface FunnelBucket {
+  status: Status;
+  count: number;
+}
+
+/** Both lists arrive zero-filled and pre-ordered — render them as-is. */
+export interface Funnel {
+  pipeline: FunnelBucket[];
+  other: FunnelBucket[];
+  pipeline_total: number;
+  other_total: number;
+  total: number;
+}
+
+// ── Granola sync ────────────────────────────────────────────────────────────
+
+export interface GranolaSyncItem {
+  note_id: number;
+  external_id: string;
+  title: string | null;
+  occurred_at: IsoDateTime | null;
+  source_updated_at: IsoDateTime | null;
+  sync_status: SyncStatus;
+  opportunity_id: number | null;
+}
+
+export interface GranolaSyncResult {
+  ran_at: IsoDateTime;
+  cursor_from: IsoDateTime | null;
+  cursor_to: IsoDateTime | null;
+  fetched: number;
+  new_count: number;
+  update_available_count: number;
+  up_to_date_count: number;
+  items: GranolaSyncItem[];
+  /** Non-null when the sync could not run (e.g. no grn_ key). Still a 200. */
+  skipped_reason: string | null;
+}
+
+export interface DeleteResult {
+  deleted: boolean;
+  id: number;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Transport
+// ════════════════════════════════════════════════════════════════════════════
+
+/** Thrown by every function below on a non-2xx response. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly detail: string,
+  ) {
+    super(`${status}: ${detail}`);
+    this.name = "ApiError";
+  }
+  /** True while a Wave-1 endpoint is still a stub — useful for mock fallbacks. */
+  get notImplemented(): boolean {
+    return this.status === 501;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    ...init,
+    headers:
+      init?.body === undefined
+        ? init?.headers
+        : { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = typeof body?.detail === "string" ? body.detail : JSON.stringify(body?.detail);
+    } catch {
+      /* non-JSON error body — keep the status text */
+    }
+    throw new ApiError(res.status, detail);
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+const get = <T>(path: string) => request<T>(path);
+const post = <T>(path: string, body?: unknown) =>
+  request<T>(path, { method: "POST", body: JSON.stringify(body ?? {}) });
+const patch = <T>(path: string, body: unknown) =>
+  request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
+const del = <T>(path: string) => request<T>(path, { method: "DELETE" });
+
+function qs(params: Record<string, string | number | boolean | undefined | null>): string {
+  const search = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null) search.set(k, String(v));
+  }
+  const s = search.toString();
+  return s ? `?${s}` : "";
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Endpoints (PRD §6) — one function per route
+// ════════════════════════════════════════════════════════════════════════════
+
+export const getHealth = () => get<Health>("/health");
+
+// ── Opportunities ───────────────────────────────────────────────────────────
+
+/** Grid rows, newest-updated first. Terminal statuses hidden unless asked for. */
+export const listOpportunities = (params?: {
+  status?: Status;
+  include_terminal?: boolean;
+}) => get<OpportunityListItem[]>(`/opportunities${qs({ ...params })}`);
+
+export const createOpportunity = (body: OpportunityCreate) =>
+  post<Opportunity>("/opportunities", body);
+
+/** The tracker page: opportunity + contacts + merged timeline. */
+export const getOpportunity = (id: number) => get<OpportunityDetail>(`/opportunities/${id}`);
+
+/** Partial inline edit. Changing `status` auto-logs to the timeline. */
+export const updateOpportunity = (id: number, body: OpportunityUpdate) =>
+  patch<Opportunity>(`/opportunities/${id}`, body);
+
+export const deleteOpportunity = (id: number) => del<DeleteResult>(`/opportunities/${id}`);
+
+// ── Contacts ────────────────────────────────────────────────────────────────
+
+/** The whole address book (every person), for the POC typeahead. */
+export const listContacts = () => get<Contact[]>("/contacts");
+
+export const createContact = (opportunityId: number, body: ContactCreate) =>
+  post<Contact>(`/opportunities/${opportunityId}/contacts`, body);
+
+export const updateContact = (id: number, body: ContactUpdate) =>
+  patch<Contact>(`/contacts/${id}`, body);
+
+export const deleteContact = (id: number) => del<DeleteResult>(`/contacts/${id}`);
+
+// ── Notes & meetings ────────────────────────────────────────────────────────
+
+export const createNote = (opportunityId: number, body: NoteCreate) =>
+  post<Note>(`/opportunities/${opportunityId}/notes`, body);
+
+/** Edit, or attach/detach by setting `opportunity_id`. */
+export const updateNote = (id: number, body: NoteUpdate) => patch<Note>(`/notes/${id}`, body);
+
+export const deleteNote = (id: number) => del<DeleteResult>(`/notes/${id}`);
+
+/** Attach an inbox item to an existing opportunity, or create one from it. */
+export const attachNote = (id: number, body: NoteAttachRequest) =>
+  post<NoteAttachResult>(`/notes/${id}/attach`, body);
+
+/** Hide an inbox item without deleting it (re-sync will not resurrect it). */
+export const dismissNote = (id: number) => post<Note>(`/notes/${id}/dismiss`);
+
+// ── Emails ──────────────────────────────────────────────────────────────────
+
+export const createEmail = (opportunityId: number, body: EmailCreate) =>
+  post<Email>(`/opportunities/${opportunityId}/emails`, body);
+
+export const updateEmail = (id: number, body: EmailUpdate) =>
+  patch<Email>(`/emails/${id}`, body);
+
+export const deleteEmail = (id: number) => del<DeleteResult>(`/emails/${id}`);
+
+// ── Funnel ──────────────────────────────────────────────────────────────────
+
+export const getFunnel = () => get<Funnel>("/funnel");
+
+// ── Granola (read-only) ─────────────────────────────────────────────────────
+
+/** Returns 200 even with no key configured — check `skipped_reason`. */
+export const syncGranola = (params?: { force_full?: boolean }) =>
+  post<GranolaSyncResult>(`/granola/sync${qs({ ...params })}`);
+
+export const getGranolaInbox = (params?: { include_dismissed?: boolean }) =>
+  get<InboxItem[]>(`/granola/inbox${qs({ ...params })}`);
+
+// ════════════════════════════════════════════════════════════════════════════
+// TanStack Query keys — FROZEN so three frontend agents invalidate consistently
+// ════════════════════════════════════════════════════════════════════════════
+//
+// Rule of thumb after any mutation:
+//   create/update/delete an opportunity → invalidate `opportunities` + `funnel`
+//   note / email / attach / dismiss     → invalidate `opportunity(id)` (its
+//                                         timeline lives there) + `inbox`
+//   status change                       → invalidate `opportunities`, `funnel`
+//                                         and `opportunity(id)`
+
+export const queryKeys = {
+  health: ["health"] as const,
+  opportunities: (params?: { status?: Status; include_terminal?: boolean }) =>
+    ["opportunities", params ?? {}] as const,
+  opportunity: (id: number) => ["opportunity", id] as const,
+  contacts: ["contacts"] as const,
+  funnel: ["funnel"] as const,
+  inbox: (params?: { include_dismissed?: boolean }) => ["granola-inbox", params ?? {}] as const,
+};

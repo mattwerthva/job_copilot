@@ -1,0 +1,370 @@
+// Activity timeline — renders the merged discriminated union (notes,
+// meetings, emails, status changes), newest first, plus add-note and
+// add-email actions (PRD §4 "the activity timeline", §7B).
+//
+// Render strictly by `event.type`; the switch below is exhaustive (TS `never`
+// check) and a stray/unknown variant is surfaced visibly rather than dropped.
+//
+// OWNER: WP2.2 — do not edit from other screens.
+
+import { useState, type ReactNode } from "react";
+import type { Contact, EmailCreate, NoteCreate, TimelineEvent } from "../lib/api";
+import { MEETING_TYPES, MEETING_TYPE_LABELS, type Kind, type MeetingType } from "../lib/enums";
+
+interface ActivityTimelineProps {
+  timeline: TimelineEvent[];
+  contacts: Contact[];
+  onAddNote: (body: NoteCreate) => void;
+  onAddEmail: (body: EmailCreate) => void;
+}
+
+function fmt(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+export default function ActivityTimeline({
+  timeline,
+  contacts,
+  onAddNote,
+  onAddEmail,
+}: ActivityTimelineProps) {
+  const [openForm, setOpenForm] = useState<"none" | "note" | "email">("none");
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-slate-700">Activity</h2>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setOpenForm(openForm === "note" ? "none" : "note")}
+            className="rounded bg-slate-900 px-2 py-1 text-xs text-white"
+          >
+            + Note / meeting
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpenForm(openForm === "email" ? "none" : "email")}
+            className="rounded bg-slate-900 px-2 py-1 text-xs text-white"
+          >
+            + Email
+          </button>
+        </div>
+      </div>
+
+      {openForm === "note" && (
+        <AddNoteForm
+          contacts={contacts}
+          onSubmit={(body) => {
+            onAddNote(body);
+            setOpenForm("none");
+          }}
+          onCancel={() => setOpenForm("none")}
+        />
+      )}
+      {openForm === "email" && (
+        <AddEmailForm
+          contacts={contacts}
+          onSubmit={(body) => {
+            onAddEmail(body);
+            setOpenForm("none");
+          }}
+          onCancel={() => setOpenForm("none")}
+        />
+      )}
+
+      <ol className="mt-4 flex flex-col gap-3">
+        {timeline.length === 0 && <p className="text-sm text-slate-400">No activity yet.</p>}
+        {timeline.map((event) => (
+          <TimelineRow key={event.id} event={event} />
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function TimelineCard({
+  label,
+  date,
+  accent,
+  children,
+}: {
+  label: string;
+  date: string;
+  accent: string;
+  children: ReactNode;
+}) {
+  return (
+    <li className={`rounded-md p-3 ${accent}`}>
+      <div className="mb-1 flex items-center justify-between text-xs text-slate-500">
+        <span className="font-semibold">{label}</span>
+        <span>{fmt(date)}</span>
+      </div>
+      {children}
+    </li>
+  );
+}
+
+function TimelineRow({ event }: { event: TimelineEvent }) {
+  switch (event.type) {
+    case "note":
+      return (
+        <TimelineCard label="Note" date={event.occurred_at} accent="bg-slate-100">
+          {event.note.title && <p className="font-medium">{event.note.title}</p>}
+          {event.note.body && <p className="whitespace-pre-wrap text-sm text-slate-700">{event.note.body}</p>}
+        </TimelineCard>
+      );
+    case "meeting": {
+      const meetingLabel = event.note.meeting_type
+        ? `Meeting · ${MEETING_TYPE_LABELS[event.note.meeting_type]}`
+        : "Meeting";
+      return (
+        <TimelineCard label={meetingLabel} date={event.occurred_at} accent="bg-indigo-50">
+          {event.note.title && <p className="font-medium">{event.note.title}</p>}
+          {event.note.body && <p className="whitespace-pre-wrap text-sm text-slate-700">{event.note.body}</p>}
+          {event.note.ai_summary && (
+            <p className="mt-1 text-sm text-slate-500">Summary: {event.note.ai_summary}</p>
+          )}
+          {event.note.attendees && event.note.attendees.length > 0 && (
+            <p className="mt-1 text-xs text-slate-400">
+              Attendees: {event.note.attendees.map((a) => a.name ?? a.email).filter(Boolean).join(", ")}
+            </p>
+          )}
+        </TimelineCard>
+      );
+    }
+    case "email":
+      return (
+        <TimelineCard label="Email" date={event.occurred_at} accent="bg-amber-50">
+          <p className="font-medium">{event.email.subject || "(no subject)"}</p>
+          {event.email.from_addr && (
+            <p className="text-xs text-slate-400">From: {event.email.from_addr}</p>
+          )}
+          {event.email.body && (
+            <p className="whitespace-pre-wrap text-sm text-slate-700">{event.email.body}</p>
+          )}
+          {event.email.notes && <p className="mt-1 text-xs text-slate-500">Note: {event.email.notes}</p>}
+        </TimelineCard>
+      );
+    case "status_change":
+      return (
+        <TimelineCard label="Status change" date={event.occurred_at} accent="bg-emerald-50">
+          <p className="text-sm text-slate-700">
+            {event.status_change.from_status ? `${event.status_change.from_status} → ` : "Set to "}
+            {event.status_change.to_status}
+          </p>
+        </TimelineCard>
+      );
+    default: {
+      // Exhaustiveness guard: a new TimelineEvent variant must be handled
+      // above. If one slips through anyway (e.g. a contract drift at
+      // runtime), surface it loudly instead of silently dropping it.
+      const unhandled: never = event;
+      const asAny = unhandled as TimelineEvent;
+      return (
+        <li className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-700">
+          Unknown timeline event type: {asAny.type} (id: {asAny.id})
+        </li>
+      );
+    }
+  }
+}
+
+function AddNoteForm({
+  contacts,
+  onSubmit,
+  onCancel,
+}: {
+  contacts: Contact[];
+  onSubmit: (body: NoteCreate) => void;
+  onCancel: () => void;
+}) {
+  const [kind, setKind] = useState<Kind>("note");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [occurredAt, setOccurredAt] = useState("");
+  const [meetingType, setMeetingType] = useState<MeetingType | "">("");
+  const [contactId, setContactId] = useState("");
+
+  function submit() {
+    if (!body.trim() && !title.trim()) return;
+    onSubmit({
+      kind,
+      title: title.trim() || null,
+      body: body.trim() || null,
+      occurred_at: occurredAt ? new Date(occurredAt).toISOString() : null,
+      contact_id: contactId ? Number(contactId) : null,
+      meeting_type: kind === "meeting" && meetingType ? meetingType : null,
+    });
+    setTitle("");
+    setBody("");
+    setOccurredAt("");
+    setMeetingType("");
+    setContactId("");
+  }
+
+  return (
+    <div className="mb-4 flex flex-col gap-2 rounded border border-slate-200 p-3">
+      <div className="flex flex-wrap gap-2">
+        <select
+          className="rounded border border-slate-300 px-2 py-1 text-sm"
+          value={kind}
+          onChange={(e) => setKind(e.target.value as Kind)}
+        >
+          <option value="note">Note</option>
+          <option value="meeting">Meeting</option>
+        </select>
+        {kind === "meeting" && (
+          <select
+            className="rounded border border-slate-300 px-2 py-1 text-sm"
+            value={meetingType}
+            onChange={(e) => setMeetingType(e.target.value as MeetingType)}
+          >
+            <option value="">Meeting type…</option>
+            {MEETING_TYPES.map((m) => (
+              <option key={m} value={m}>
+                {MEETING_TYPE_LABELS[m]}
+              </option>
+            ))}
+          </select>
+        )}
+        <input
+          type="datetime-local"
+          className="rounded border border-slate-300 px-2 py-1 text-sm"
+          value={occurredAt}
+          onChange={(e) => setOccurredAt(e.target.value)}
+        />
+        {contacts.length > 0 && (
+          <select
+            className="rounded border border-slate-300 px-2 py-1 text-sm"
+            value={contactId}
+            onChange={(e) => setContactId(e.target.value)}
+          >
+            <option value="">No contact</option>
+            {contacts.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <input
+        className="rounded border border-slate-300 px-2 py-1 text-sm"
+        placeholder="Title (optional)"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+      />
+      <textarea
+        className="rounded border border-slate-300 px-2 py-1 text-sm"
+        rows={3}
+        placeholder="What happened…"
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+      />
+      <div className="flex gap-2">
+        <button type="button" onClick={submit} className="rounded bg-slate-900 px-2 py-1 text-xs text-white">
+          Save
+        </button>
+        <button type="button" onClick={onCancel} className="rounded px-2 py-1 text-xs text-slate-600">
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AddEmailForm({
+  contacts,
+  onSubmit,
+  onCancel,
+}: {
+  contacts: Contact[];
+  onSubmit: (body: EmailCreate) => void;
+  onCancel: () => void;
+}) {
+  const [fromAddr, setFromAddr] = useState("");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [notes, setNotes] = useState("");
+  const [occurredAt, setOccurredAt] = useState("");
+  const [contactId, setContactId] = useState("");
+
+  function submit() {
+    if (!subject.trim() && !body.trim()) return;
+    onSubmit({
+      from_addr: fromAddr.trim() || null,
+      subject: subject.trim() || null,
+      body: body.trim() || null,
+      notes: notes.trim() || null,
+      occurred_at: occurredAt ? new Date(occurredAt).toISOString() : null,
+      contact_id: contactId ? Number(contactId) : null,
+    });
+    setFromAddr("");
+    setSubject("");
+    setBody("");
+    setNotes("");
+    setOccurredAt("");
+    setContactId("");
+  }
+
+  return (
+    <div className="mb-4 flex flex-col gap-2 rounded border border-slate-200 p-3">
+      <div className="flex flex-wrap gap-2">
+        <input
+          className="rounded border border-slate-300 px-2 py-1 text-sm"
+          placeholder="From address"
+          value={fromAddr}
+          onChange={(e) => setFromAddr(e.target.value)}
+        />
+        <input
+          type="datetime-local"
+          className="rounded border border-slate-300 px-2 py-1 text-sm"
+          value={occurredAt}
+          onChange={(e) => setOccurredAt(e.target.value)}
+        />
+        {contacts.length > 0 && (
+          <select
+            className="rounded border border-slate-300 px-2 py-1 text-sm"
+            value={contactId}
+            onChange={(e) => setContactId(e.target.value)}
+          >
+            <option value="">No contact</option>
+            {contacts.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <input
+        className="rounded border border-slate-300 px-2 py-1 text-sm"
+        placeholder="Subject"
+        value={subject}
+        onChange={(e) => setSubject(e.target.value)}
+      />
+      <textarea
+        className="rounded border border-slate-300 px-2 py-1 text-sm"
+        rows={3}
+        placeholder="Email body…"
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+      />
+      <input
+        className="rounded border border-slate-300 px-2 py-1 text-sm"
+        placeholder="Your notes about this email (optional)"
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+      />
+      <div className="flex gap-2">
+        <button type="button" onClick={submit} className="rounded bg-slate-900 px-2 py-1 text-xs text-white">
+          Save
+        </button>
+        <button type="button" onClick={onCancel} className="rounded px-2 py-1 text-xs text-slate-600">
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}

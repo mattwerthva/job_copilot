@@ -1,0 +1,219 @@
+// Sync (Granola) — "Sync now" + the unassigned-meeting inbox (WP2.3, PRD §7C).
+//
+// Sync semantics are contractual (see agent_work_packages.md WP2.3 + PRD §8):
+//  - `update_available` is a BADGE ONLY — the MVP never overwrites an existing
+//    row on re-sync, so there is intentionally no "pull update" action here.
+//  - Re-running sync is idempotent — running it twice should look boring, not
+//    duplicate the inbox (the query is simply invalidated + refetched).
+//  - `POST /granola/sync` always returns 200, even with no API key configured
+//    (`skipped_reason` set, `items` empty) — that's rendered as a clear
+//    "Granola not configured" state, never as an error.
+//
+// WP1.4 (Granola sync/inbox) and WP1.1 (opportunities, for the attach picker)
+// are being built in parallel and currently answer 501. This page develops
+// against mock data shaped by the frozen TS types in that case, and renders a
+// friendly "not implemented yet" notice rather than crashing. It wires up
+// automatically once those backend WPs merge.
+
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ApiError,
+  attachNote,
+  dismissNote,
+  getGranolaInbox,
+  getHealth,
+  listOpportunities,
+  queryKeys,
+  syncGranola,
+  type GranolaSyncResult,
+  type InboxItem,
+  type NoteAttachRequest,
+  type OpportunityListItem,
+} from "../lib/api";
+import SyncInboxList from "../components/SyncInboxList";
+import { MOCK_INBOX_ITEMS, MOCK_OPPORTUNITIES } from "../components/SyncMockData";
+
+interface FetchResult<T> {
+  items: T[];
+  mocked: boolean;
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.notImplemented ? "Not implemented on the backend yet." : error.detail;
+  }
+  return error instanceof Error ? error.message : "Something went wrong.";
+}
+
+export default function SyncPage() {
+  const queryClient = useQueryClient();
+  const [lastSyncResult, setLastSyncResult] = useState<GranolaSyncResult | null>(null);
+
+  const healthQuery = useQuery({ queryKey: queryKeys.health, queryFn: getHealth });
+
+  const inboxQuery = useQuery({
+    queryKey: queryKeys.inbox(),
+    queryFn: async (): Promise<FetchResult<InboxItem>> => {
+      try {
+        return { items: await getGranolaInbox(), mocked: false };
+      } catch (err) {
+        if (err instanceof ApiError && err.notImplemented) {
+          return { items: MOCK_INBOX_ITEMS, mocked: true };
+        }
+        throw err;
+      }
+    },
+  });
+
+  const opportunitiesQuery = useQuery({
+    queryKey: queryKeys.opportunities(),
+    queryFn: async (): Promise<FetchResult<OpportunityListItem>> => {
+      try {
+        return { items: await listOpportunities(), mocked: false };
+      } catch (err) {
+        if (err instanceof ApiError && err.notImplemented) {
+          return { items: MOCK_OPPORTUNITIES, mocked: true };
+        }
+        throw err;
+      }
+    },
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: () => syncGranola(),
+    onSuccess: (result) => {
+      setLastSyncResult(result);
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox() });
+    },
+  });
+
+  const attachMutation = useMutation({
+    mutationFn: ({ id, body }: { id: number; body: NoteAttachRequest }) => attachNote(id, body),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(result.opportunity.id) });
+      if (result.created_opportunity) {
+        queryClient.invalidateQueries({ queryKey: ["opportunities"] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.funnel });
+        // The new opportunity may have created a new POC — refresh the typeahead.
+        queryClient.invalidateQueries({ queryKey: queryKeys.contacts });
+      }
+    },
+  });
+
+  const dismissMutation = useMutation({
+    mutationFn: (id: number) => dismissNote(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox() });
+    },
+  });
+
+  const granolaNotConfigured =
+    healthQuery.data?.granola_configured === false || Boolean(lastSyncResult?.skipped_reason);
+
+  const inboxData = inboxQuery.data;
+  const opportunities = opportunitiesQuery.data?.items ?? [];
+
+  return (
+    <section>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-semibold">Sync</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Pull recorded meetings from Granola, then attach them to an opportunity.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => syncMutation.mutate()}
+          disabled={syncMutation.isPending}
+          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:bg-slate-400"
+        >
+          {syncMutation.isPending ? "Syncing..." : "Sync now"}
+        </button>
+      </div>
+
+      {syncMutation.isError && (
+        <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Sync failed: {errorMessage(syncMutation.error)}
+        </p>
+      )}
+
+      {granolaNotConfigured && (
+        <p className="mt-3 rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-600">
+          Granola isn't configured
+          {lastSyncResult?.skipped_reason ? ` (${lastSyncResult.skipped_reason})` : ""}. Set{" "}
+          <code className="rounded bg-slate-200 px-1">GRANOLA_API_KEY</code> on the backend, then
+          sync again.
+        </p>
+      )}
+
+      {lastSyncResult && !lastSyncResult.skipped_reason && (
+        <p className="mt-3 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          Synced {lastSyncResult.fetched} item{lastSyncResult.fetched === 1 ? "" : "s"} —{" "}
+          {lastSyncResult.new_count} new, {lastSyncResult.update_available_count} updated,{" "}
+          {lastSyncResult.up_to_date_count} up to date.
+        </p>
+      )}
+
+      <div className="mt-6 flex items-center justify-between">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+          Inbox — unassigned meetings
+        </h2>
+        {inboxData?.mocked && (
+          <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700">
+            Backend not implemented yet — showing mock data
+          </span>
+        )}
+      </div>
+
+      <div className="mt-3">
+        {inboxQuery.isLoading && <p className="text-sm text-slate-500">Loading inbox...</p>}
+        {inboxQuery.isError && (
+          <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+            Couldn't load the inbox: {errorMessage(inboxQuery.error)}
+          </p>
+        )}
+        {inboxData && (
+          <SyncInboxList
+            items={inboxData.items}
+            opportunities={opportunities}
+            onAttach={(item, opportunityId) =>
+              attachMutation.mutate({ id: item.id, body: { opportunity_id: opportunityId } })
+            }
+            onCreateNew={(item, company, pocName) =>
+              attachMutation.mutate({
+                id: item.id,
+                body: { new_opportunity: { company, poc_name: pocName } },
+              })
+            }
+            onDismiss={(item) => dismissMutation.mutate(item.id)}
+            isAttachPending={(itemId) =>
+              attachMutation.isPending && attachMutation.variables?.id === itemId
+            }
+            isDismissPending={(itemId) =>
+              dismissMutation.isPending && dismissMutation.variables === itemId
+            }
+          />
+        )}
+        {attachMutation.isError && (
+          <p className="mt-2 text-sm text-red-700">
+            Attach failed: {errorMessage(attachMutation.error)}
+          </p>
+        )}
+        {dismissMutation.isError && (
+          <p className="mt-2 text-sm text-red-700">
+            Dismiss failed: {errorMessage(dismissMutation.error)}
+          </p>
+        )}
+        {opportunitiesQuery.data?.mocked && (
+          <p className="mt-2 text-xs text-slate-400">
+            Attach picker is showing mock opportunities — opportunities backend (WP1.1) not
+            implemented yet.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}

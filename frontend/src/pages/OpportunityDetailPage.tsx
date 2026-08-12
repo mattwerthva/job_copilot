@@ -1,0 +1,351 @@
+// Opportunity detail — THE tracker page (WP2.2, PRD §7B).
+//
+// One request has everything: getOpportunity(id) returns OpportunityDetail
+// (fields + contacts + primary_contact + timeline, newest first). Renders
+// the timeline by switching on `event.type` (see ActivityTimeline).
+//
+// WP1.1 (opportunities/contacts), WP1.2 (notes/timeline) and WP1.3 (emails)
+// are being built in parallel and currently 501. Every read/write below
+// tries the live endpoint first; on a 501 (`ApiError.notImplemented`) it
+// falls back to local mock data / an in-memory cache edit so the screen is
+// fully exercisable today, and switches to live data automatically the next
+// time a WP lands (no code change needed here).
+
+import { useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ApiError,
+  createContact,
+  createEmail,
+  createNote,
+  getOpportunity,
+  queryKeys,
+  updateContact,
+  updateOpportunity,
+  type Contact,
+  type ContactCreate,
+  type ContactUpdate,
+  type Email,
+  type EmailCreate,
+  type Note,
+  type NoteCreate,
+  type OpportunityDetail,
+  type OpportunityUpdate,
+  type TimelineEvent,
+} from "../lib/api";
+import { buildMockOpportunityDetail } from "../components/DetailMock";
+import DetailHeader from "../components/DetailHeader";
+import JdPanel from "../components/JdPanel";
+import ContactsPanel from "../components/ContactsPanel";
+import ActivityTimeline from "../components/ActivityTimeline";
+
+function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.notImplemented ? "Not implemented on the backend yet." : error.detail;
+  }
+  return error instanceof Error ? error.message : "Something went wrong.";
+}
+
+/** Runs `real()`; on a 501 (not-implemented) returns a mock marker instead of throwing. */
+async function tryOrMock<T>(real: () => Promise<T>): Promise<{ ok: true; data: T } | { ok: false }> {
+  try {
+    return { ok: true, data: await real() };
+  } catch (err) {
+    if (err instanceof ApiError && err.notImplemented) return { ok: false };
+    throw err;
+  }
+}
+
+/** Insert a new timeline event keeping the newest-first order. */
+function insertNewest(events: TimelineEvent[], event: TimelineEvent): TimelineEvent[] {
+  const idx = events.findIndex((e) => e.occurred_at < event.occurred_at);
+  if (idx === -1) return [...events, event];
+  return [...events.slice(0, idx), event, ...events.slice(idx)];
+}
+
+const AREA_LABELS: Record<string, string> = {
+  detail: "Opportunity detail (GET /opportunities/:id)",
+  opportunity: "Opportunity edits (PATCH /opportunities/:id)",
+  contacts: "Contacts (WP1.1)",
+  notes: "Notes / meetings (WP1.2)",
+  emails: "Emails (WP1.3)",
+};
+
+export default function OpportunityDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const oppId = Number(id);
+  const queryClient = useQueryClient();
+  const mockIdRef = useRef(-1000);
+  const nextMockId = () => mockIdRef.current--;
+
+  const [mockAreas, setMockAreas] = useState<Set<string>>(new Set());
+  const markMock = (area: string) =>
+    setMockAreas((prev) => (prev.has(area) ? prev : new Set(prev).add(area)));
+
+  const detailQuery = useQuery({
+    queryKey: queryKeys.opportunity(oppId),
+    queryFn: async (): Promise<OpportunityDetail> => {
+      try {
+        return await getOpportunity(oppId);
+      } catch (err) {
+        if (err instanceof ApiError && err.notImplemented) {
+          markMock("detail");
+          return buildMockOpportunityDetail(oppId);
+        }
+        throw err;
+      }
+    },
+    enabled: Number.isFinite(oppId),
+  });
+
+  const patchMutation = useMutation({
+    mutationFn: async (body: OpportunityUpdate) => ({
+      res: await tryOrMock(() => updateOpportunity(oppId, body)),
+      body,
+    }),
+    onSuccess: ({ res, body }) => {
+      if (res.ok) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
+        if ("status" in body) {
+          queryClient.invalidateQueries({ queryKey: ["opportunities"] });
+          queryClient.invalidateQueries({ queryKey: queryKeys.funnel });
+        }
+      } else {
+        markMock("opportunity");
+        queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) =>
+          old ? { ...old, ...body } : old,
+        );
+      }
+    },
+  });
+
+  const addContactMutation = useMutation({
+    mutationFn: async (body: ContactCreate) => ({
+      res: await tryOrMock(() => createContact(oppId, body)),
+      body,
+    }),
+    onSuccess: ({ res, body }) => {
+      if (res.ok) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
+        queryClient.invalidateQueries({ queryKey: queryKeys.contacts });
+      } else {
+        markMock("contacts");
+        queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) => {
+          if (!old) return old;
+          const contact: Contact = {
+            id: nextMockId(),
+            name: body.name,
+            title: body.title ?? null,
+            email: body.email ?? null,
+            phone: body.phone ?? null,
+            company: body.company ?? null,
+            notes: body.notes ?? null,
+          };
+          const isPrimary = body.is_primary === true;
+          return {
+            ...old,
+            contacts: [...old.contacts, contact],
+            primary_contact_id: isPrimary ? contact.id : old.primary_contact_id,
+            primary_contact: isPrimary ? contact : old.primary_contact,
+          };
+        });
+      }
+    },
+  });
+
+  const updateContactMutation = useMutation({
+    mutationFn: async ({ id: contactId, body }: { id: number; body: ContactUpdate }) => ({
+      res: await tryOrMock(() => updateContact(contactId, body)),
+      contactId,
+      body,
+    }),
+    onSuccess: ({ res, contactId, body }) => {
+      if (res.ok) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
+      } else {
+        markMock("contacts");
+        queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) => {
+          if (!old) return old;
+          const contacts = old.contacts.map((c) => (c.id === contactId ? { ...c, ...body } : c));
+          const updatedContact = contacts.find((c) => c.id === contactId) ?? null;
+          // Keep the primary_contact object in sync if we just edited that person.
+          return {
+            ...old,
+            contacts,
+            primary_contact:
+              old.primary_contact_id === contactId ? updatedContact : old.primary_contact,
+          };
+        });
+      }
+    },
+  });
+
+  const addNoteMutation = useMutation({
+    mutationFn: async (body: NoteCreate) => ({
+      res: await tryOrMock(() => createNote(oppId, body)),
+      body,
+    }),
+    onSuccess: ({ res, body }) => {
+      if (res.ok) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
+      } else {
+        markMock("notes");
+        queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) => {
+          if (!old) return old;
+          const kind = body.kind ?? "note";
+          const now = new Date().toISOString();
+          const note: Note = {
+            id: nextMockId(),
+            opportunity_id: oppId,
+            kind,
+            contact_id: body.contact_id ?? null,
+            title: body.title ?? null,
+            body: body.body ?? null,
+            ai_summary: body.ai_summary ?? null,
+            occurred_at: body.occurred_at ?? now,
+            meeting_type: kind === "meeting" ? (body.meeting_type ?? null) : null,
+            attendees: body.attendees ?? null,
+            transcript: body.transcript ?? null,
+            source: "manual",
+            external_id: null,
+            source_updated_at: null,
+            dismissed_at: null,
+            created_at: now,
+            updated_at: now,
+          };
+          const event: TimelineEvent =
+            kind === "meeting"
+              ? { type: "meeting", id: `meeting:${note.id}`, occurred_at: note.occurred_at!, note }
+              : { type: "note", id: `note:${note.id}`, occurred_at: note.occurred_at!, note };
+          return { ...old, timeline: insertNewest(old.timeline, event) };
+        });
+      }
+    },
+  });
+
+  const addEmailMutation = useMutation({
+    mutationFn: async (body: EmailCreate) => ({
+      res: await tryOrMock(() => createEmail(oppId, body)),
+      body,
+    }),
+    onSuccess: ({ res, body }) => {
+      if (res.ok) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
+      } else {
+        markMock("emails");
+        queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) => {
+          if (!old) return old;
+          const now = new Date().toISOString();
+          const email: Email = {
+            id: nextMockId(),
+            opportunity_id: oppId,
+            contact_id: body.contact_id ?? null,
+            from_addr: body.from_addr ?? null,
+            subject: body.subject ?? null,
+            body: body.body ?? null,
+            notes: body.notes ?? null,
+            occurred_at: body.occurred_at ?? now,
+            source: "manual",
+            external_id: null,
+            created_at: now,
+          };
+          const event: TimelineEvent = {
+            type: "email",
+            id: `email:${email.id}`,
+            occurred_at: email.occurred_at!,
+            email,
+          };
+          return { ...old, timeline: insertNewest(old.timeline, event) };
+        });
+      }
+    },
+  });
+
+  // Every mutation on this page can fail for reasons the 501-fallback does not
+  // cover (backend down, 404, validation). Without this, a failed inline edit
+  // just reverts to the cached value and reads as a successful save. Same
+  // pattern as SyncPage's per-mutation error lines.
+  const mutationErrors = (
+    [
+      ["Save", patchMutation] as const,
+      ["Add contact", addContactMutation] as const,
+      ["Update contact", updateContactMutation] as const,
+      ["Add note", addNoteMutation] as const,
+      ["Add email", addEmailMutation] as const,
+    ] as const
+  )
+    .filter(([, m]) => m.isError)
+    .map(([label, m]) => `${label} failed: ${errorMessage(m.error)}`);
+
+  if (!Number.isFinite(oppId)) {
+    return <p className="text-red-600">Invalid opportunity id.</p>;
+  }
+
+  if (detailQuery.isPending) {
+    return <p className="text-sm text-slate-500">Loading…</p>;
+  }
+
+  if (detailQuery.isError) {
+    return (
+      <div className="text-sm text-red-600">
+        Failed to load opportunity: {(detailQuery.error as Error).message}
+      </div>
+    );
+  }
+
+  const opportunity = detailQuery.data;
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <Link to="/" className="text-sm text-slate-500 hover:underline">
+          ← Pipeline
+        </Link>
+        <h1 className="text-xl font-semibold">{opportunity.company}</h1>
+        <div />
+      </div>
+
+      {mutationErrors.length > 0 && (
+        <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+          {mutationErrors.map((msg) => (
+            <p key={msg}>{msg}</p>
+          ))}
+        </div>
+      )}
+
+      {mockAreas.size > 0 && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">
+          <p className="font-medium">Backend not implemented yet — showing local mock data:</p>
+          <ul className="ml-4 list-disc">
+            {[...mockAreas].map((area) => (
+              <li key={area}>{AREA_LABELS[area] ?? area}</li>
+            ))}
+          </ul>
+          <p className="mt-1">Edits above will be applied locally in this tab only, until the real endpoint lands.</p>
+        </div>
+      )}
+
+      <DetailHeader opportunity={opportunity} onPatch={(body) => patchMutation.mutate(body)} />
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="flex flex-col gap-4 lg:col-span-2">
+          <JdPanel opportunity={opportunity} onPatch={(body) => patchMutation.mutate(body)} />
+          <ActivityTimeline
+            timeline={opportunity.timeline}
+            contacts={opportunity.contacts}
+            onAddNote={(body) => addNoteMutation.mutate(body)}
+            onAddEmail={(body) => addEmailMutation.mutate(body)}
+          />
+        </div>
+        <ContactsPanel
+          contacts={opportunity.contacts}
+          primaryContactId={opportunity.primary_contact_id}
+          onAddContact={(body) => addContactMutation.mutate(body)}
+          onUpdateContact={(id, body) => updateContactMutation.mutate({ id, body })}
+          onMakePrimary={(contactId) => patchMutation.mutate({ primary_contact_id: contactId })}
+        />
+      </div>
+    </section>
+  );
+}

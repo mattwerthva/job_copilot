@@ -1,0 +1,495 @@
+"""Opportunities, contacts, status history and the funnel.  OWNER: WP1.1.
+
+FROZEN SIGNATURES (WP0.2) — fill the bodies, do not change the names, arguments
+or return types. This module must NOT import any sibling service module.
+
+Every function here owns its own SQL (see `app/db.py` for the helpers). All
+writes stamp nothing about provenance: opportunities/contacts are UI-owned in
+MVP; provenance lives on `notes` and `emails`.
+"""
+
+from app.db import execute, query, query_one, transaction
+from app.enums import PIPELINE_STATUSES, TERMINAL_STATUSES, Status
+from app.models import (
+    ContactCreate,
+    ContactOut,
+    ContactUpdate,
+    FunnelBucket,
+    FunnelOut,
+    OpportunityCreate,
+    OpportunityListItem,
+    OpportunityOut,
+    OpportunityUpdate,
+    StatusChangeOut,
+)
+
+# ── opportunities ───────────────────────────────────────────────────────────
+
+
+def list_opportunities(
+    status: Status | None = None,
+    include_terminal: bool = False,
+) -> list[OpportunityListItem]:
+    """Grid rows for `GET /api/opportunities`, newest-updated first.
+
+    Args:
+        status: when given, return ONLY this status (a funnel segment click).
+            An explicit terminal status here wins over `include_terminal`.
+        include_terminal: when False (the default) rows whose status is in
+            `enums.TERMINAL_STATUSES` are hidden — PRD §5 "grid default".
+
+    Each item carries the resolved `primary_contact` plus `note_count` /
+    `email_count`, so the grid renders without N+1 requests.
+    Ordering: `updated_at DESC, id DESC`.
+    """
+    where_clauses: list[str] = []
+    params: dict = {}
+
+    if status is not None:
+        where_clauses.append("o.status = %(status)s")
+        params["status"] = status.value
+    elif not include_terminal:
+        where_clauses.append("o.status != ALL(%(terminal)s)")
+        params["terminal"] = [s.value for s in TERMINAL_STATUSES]
+
+    where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
+    sql = f"""
+        SELECT
+            o.*,
+            c.id AS pc_id,
+            c.name AS pc_name,
+            c.title AS pc_title,
+            c.email AS pc_email,
+            c.phone AS pc_phone,
+            c.company AS pc_company,
+            c.notes AS pc_notes,
+            COALESCE(n.note_count, 0) AS note_count,
+            COALESCE(e.email_count, 0) AS email_count
+        FROM opportunities o
+        LEFT JOIN contacts c ON c.id = o.primary_contact_id
+        LEFT JOIN (
+            SELECT opportunity_id, COUNT(*) AS note_count
+            FROM notes
+            WHERE opportunity_id IS NOT NULL
+            GROUP BY opportunity_id
+        ) n ON n.opportunity_id = o.id
+        LEFT JOIN (
+            SELECT opportunity_id, COUNT(*) AS email_count
+            FROM emails
+            WHERE opportunity_id IS NOT NULL
+            GROUP BY opportunity_id
+        ) e ON e.opportunity_id = o.id
+        {where_sql}
+        ORDER BY o.updated_at DESC, o.id DESC
+    """
+    rows = query(sql, params)
+    return [_row_to_list_item(row) for row in rows]
+
+
+def _row_to_list_item(row: dict) -> OpportunityListItem:
+    primary_contact = None
+    if row.get("pc_id") is not None:
+        primary_contact = ContactOut(
+            id=row["pc_id"],
+            name=row["pc_name"],
+            title=row["pc_title"],
+            email=row["pc_email"],
+            phone=row["pc_phone"],
+            company=row["pc_company"],
+            notes=row["pc_notes"],
+        )
+    opp_fields = {k: v for k, v in row.items() if not k.startswith("pc_")}
+    note_count = opp_fields.pop("note_count")
+    email_count = opp_fields.pop("email_count")
+    return OpportunityListItem(
+        **opp_fields,
+        primary_contact=primary_contact,
+        note_count=note_count,
+        email_count=email_count,
+    )
+
+
+def get_opportunity(opportunity_id: int) -> OpportunityOut | None:
+    """One opportunity row, or None if it does not exist.
+
+    This is the plain row. The detail-page payload (contacts + timeline) is
+    `services.timeline.get_opportunity_detail`.
+    """
+    row = query_one("SELECT * FROM opportunities WHERE id = %(id)s", {"id": opportunity_id})
+    if row is None:
+        return None
+    return OpportunityOut(**row)
+
+
+def create_opportunity(payload: OpportunityCreate) -> OpportunityOut:
+    """Insert an opportunity and log its initial status.
+
+    Create-with-nothing (PRD §2.4): only `company` is required. In ONE
+    transaction, insert the row and append a `status_changes` entry with
+    `from_status=NULL, to_status=<payload.status>`, so the timeline starts with
+    "created as bookmark".
+
+    Primary POC (PRD Amendment A): if `payload.poc_name` is given, resolve it in
+    the SAME transaction via `find_or_create_contact` (case-insensitive reuse),
+    link it to the new opportunity and set it as `primary_contact_id`. `poc_name`
+    is a convenience field, not a column, so it is popped before the INSERT.
+    """
+    data = payload.model_dump()
+    status = data.pop("status")
+    poc_name = data.pop("poc_name", None)
+
+    with transaction() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO opportunities (
+                company, company_url, job_title, jd_url, jd_text, jd_blurb,
+                salary, location, work_mode, excitement, status, source, notes
+            ) VALUES (
+                %(company)s, %(company_url)s, %(job_title)s, %(jd_url)s, %(jd_text)s,
+                %(jd_blurb)s, %(salary)s, %(location)s, %(work_mode)s, %(excitement)s,
+                %(status)s, %(source)s, %(notes)s
+            )
+            RETURNING *
+            """,
+            {**data, "status": status},
+        )
+        row = cur.fetchone()
+        conn.execute(
+            """
+            INSERT INTO status_changes (opportunity_id, from_status, to_status)
+            VALUES (%(opportunity_id)s, NULL, %(to_status)s)
+            """,
+            {"opportunity_id": row["id"], "to_status": status},
+        )
+
+        if poc_name and poc_name.strip():
+            contact = find_or_create_contact(conn, poc_name.strip())
+            _link_contact(conn, row["id"], contact["id"])
+            conn.execute(
+                "UPDATE opportunities SET primary_contact_id = %(cid)s WHERE id = %(id)s",
+                {"cid": contact["id"], "id": row["id"]},
+            )
+            row["primary_contact_id"] = contact["id"]
+    return OpportunityOut(**row)
+
+
+def update_opportunity(opportunity_id: int, payload: OpportunityUpdate) -> OpportunityOut | None:
+    """Partial update for inline edits. Returns None if the id is unknown.
+
+    Read the payload with `payload.model_dump(exclude_unset=True)` so an absent
+    field is left alone while an explicit `null` clears the column.
+
+    Status logging (PRD §6): if `status` is present AND differs from the stored
+    value, append a `status_changes` row (`from_status`=old, `to_status`=new) in
+    the SAME transaction as the update. An unchanged status logs nothing.
+    `updated_at` is maintained by a DB trigger.
+    """
+    fields = payload.model_dump(exclude_unset=True)
+    if not fields:
+        return get_opportunity(opportunity_id)
+
+    with transaction() as conn:
+        cur = conn.execute(
+            "SELECT * FROM opportunities WHERE id = %(id)s FOR UPDATE",
+            {"id": opportunity_id},
+        )
+        existing = cur.fetchone()
+        if existing is None:
+            return None
+
+        # Enum fields need `.value` for psycopg to bind as TEXT.
+        params: dict = {}
+        for key, value in fields.items():
+            if hasattr(value, "value"):
+                params[key] = value.value
+            else:
+                params[key] = value
+
+        set_clause = ", ".join(f"{col} = %({col})s" for col in fields)
+        cur = conn.execute(
+            f"UPDATE opportunities SET {set_clause} WHERE id = %(id)s RETURNING *",
+            {**params, "id": opportunity_id},
+        )
+        row = cur.fetchone()
+
+        new_status = fields.get("status")
+        if new_status is not None:
+            new_status_value = new_status.value if hasattr(new_status, "value") else new_status
+            if new_status_value != existing["status"]:
+                conn.execute(
+                    """
+                    INSERT INTO status_changes (opportunity_id, from_status, to_status)
+                    VALUES (%(opportunity_id)s, %(from_status)s, %(to_status)s)
+                    """,
+                    {
+                        "opportunity_id": opportunity_id,
+                        "from_status": existing["status"],
+                        "to_status": new_status_value,
+                    },
+                )
+
+    return OpportunityOut(**row)
+
+
+def delete_opportunity(opportunity_id: int) -> bool:
+    """Delete an opportunity. True if a row was removed.
+
+    Contacts, notes, emails and status_changes cascade (schema.sql). Note that
+    attached Granola notes are DELETED, not returned to the inbox — deleting an
+    opportunity is a real delete.
+    """
+    row = execute(
+        "DELETE FROM opportunities WHERE id = %(id)s RETURNING id", {"id": opportunity_id}
+    )
+    return row is not None
+
+
+# ── contacts ────────────────────────────────────────────────────────────────
+
+
+def list_contacts(opportunity_id: int) -> list[ContactOut]:
+    """All contacts linked to an opportunity (via the join table), `id ASC`."""
+    rows = query(
+        """
+        SELECT c.*
+        FROM contacts c
+        JOIN opportunity_contacts oc ON oc.contact_id = c.id
+        WHERE oc.opportunity_id = %(id)s
+        ORDER BY c.id ASC
+        """,
+        {"id": opportunity_id},
+    )
+    return [ContactOut(**row) for row in rows]
+
+
+def list_all_contacts() -> list[ContactOut]:
+    """Every person in the address book, `name ASC`.
+
+    Backs the POC typeahead (`GET /api/contacts`): the Add-Opportunity and
+    contacts UIs fetch this to offer "reuse existing POC" as you type.
+    """
+    rows = query("SELECT * FROM contacts ORDER BY lower(name) ASC, id ASC")
+    return [ContactOut(**row) for row in rows]
+
+
+def get_contact(contact_id: int) -> ContactOut | None:
+    """One contact row, or None."""
+    row = query_one("SELECT * FROM contacts WHERE id = %(id)s", {"id": contact_id})
+    if row is None:
+        return None
+    return ContactOut(**row)
+
+
+def find_or_create_contact(
+    conn,
+    name: str,
+    *,
+    title: str | None = None,
+    email: str | None = None,
+    phone: str | None = None,
+    company: str | None = None,
+    notes: str | None = None,
+) -> dict:
+    """Resolve a POC by name within an open transaction; return the contact row.
+
+    Case-insensitive reuse: if a person with this name already exists, return
+    them UNCHANGED (we never clobber their details from a bare mention). Only
+    when there is no match do we insert a new person with the given fields.
+
+    This is the single seam every ingest path shares — manual create, the future
+    Granola note→opportunity flow, and AI extraction — so "associate existing or
+    add new" lives in exactly one place. Name-only matching is crude entity
+    resolution; a future revision can strengthen it to match on email too.
+
+    Takes an open `conn` (not its own transaction) so the caller can resolve the
+    POC atomically alongside the opportunity insert.
+    """
+    existing = conn.execute(
+        "SELECT * FROM contacts WHERE lower(name) = lower(%(name)s) ORDER BY id ASC LIMIT 1",
+        {"name": name},
+    ).fetchone()
+    if existing is not None:
+        return existing
+
+    return conn.execute(
+        """
+        INSERT INTO contacts (name, title, email, phone, company, notes)
+        VALUES (%(name)s, %(title)s, %(email)s, %(phone)s, %(company)s, %(notes)s)
+        RETURNING *
+        """,
+        {
+            "name": name,
+            "title": title,
+            "email": email,
+            "phone": phone,
+            "company": company,
+            "notes": notes,
+        },
+    ).fetchone()
+
+
+def _link_contact(conn, opportunity_id: int, contact_id: int) -> None:
+    """Ensure an opportunity↔contact link exists (idempotent)."""
+    conn.execute(
+        """
+        INSERT INTO opportunity_contacts (opportunity_id, contact_id)
+        VALUES (%(oid)s, %(cid)s)
+        ON CONFLICT DO NOTHING
+        """,
+        {"oid": opportunity_id, "cid": contact_id},
+    )
+
+
+def create_contact(opportunity_id: int, payload: ContactCreate) -> ContactOut | None:
+    """Add a contact to an opportunity. Returns None if the opportunity is unknown.
+
+    Contacts are shared people now: a person matching `payload.name`
+    (case-insensitive) is reused rather than duplicated; otherwise a new person is
+    created with the full payload. Either way we ensure the join-table link.
+
+    `payload.is_primary` is NOT a column: when true, also set
+    `opportunities.primary_contact_id`. Additionally, if the opportunity has no
+    primary yet, the first contact linked becomes primary automatically
+    (recruiter-first reality, PRD §3).
+    """
+    with transaction() as conn:
+        cur = conn.execute(
+            "SELECT id, primary_contact_id FROM opportunities WHERE id = %(id)s FOR UPDATE",
+            {"id": opportunity_id},
+        )
+        opp = cur.fetchone()
+        if opp is None:
+            return None
+
+        row = find_or_create_contact(
+            conn,
+            payload.name,
+            title=payload.title,
+            email=payload.email,
+            phone=payload.phone,
+            company=payload.company,
+            notes=payload.notes,
+        )
+        _link_contact(conn, opportunity_id, row["id"])
+
+        should_set_primary = payload.is_primary or opp["primary_contact_id"] is None
+        if should_set_primary:
+            conn.execute(
+                "UPDATE opportunities SET primary_contact_id = %(cid)s WHERE id = %(id)s",
+                {"cid": row["id"], "id": opportunity_id},
+            )
+
+    return ContactOut(**row)
+
+
+def update_contact(contact_id: int, payload: ContactUpdate) -> ContactOut | None:
+    """Partial update of a person's details (`exclude_unset=True`). None if unknown.
+
+    Edits the shared person, so it affects every opportunity they front. Setting
+    the primary POC is opportunity-scoped and lives on the opportunity now
+    (`PATCH /api/opportunities/{id}` with `primary_contact_id`), not here.
+    """
+    fields = payload.model_dump(exclude_unset=True)
+
+    with transaction() as conn:
+        cur = conn.execute(
+            "SELECT * FROM contacts WHERE id = %(id)s FOR UPDATE", {"id": contact_id}
+        )
+        existing = cur.fetchone()
+        if existing is None:
+            return None
+
+        row = existing
+        if fields:
+            set_clause = ", ".join(f"{col} = %({col})s" for col in fields)
+            cur = conn.execute(
+                f"UPDATE contacts SET {set_clause} WHERE id = %(id)s RETURNING *",
+                {**fields, "id": contact_id},
+            )
+            row = cur.fetchone()
+
+    return ContactOut(**row)
+
+
+def delete_contact(contact_id: int) -> bool:
+    """Delete a contact. True if a row was removed.
+
+    The FK is ON DELETE SET NULL, so an opportunity pointing at it and any note
+    or email referencing it simply lose the reference.
+    """
+    row = execute("DELETE FROM contacts WHERE id = %(id)s RETURNING id", {"id": contact_id})
+    return row is not None
+
+
+# ── status history ──────────────────────────────────────────────────────────
+
+
+def log_status_change(
+    opportunity_id: int,
+    from_status: Status | None,
+    to_status: Status,
+) -> StatusChangeOut:
+    """Append one status-history row.
+
+    Called by `create_opportunity` and `update_opportunity`. Exposed so future
+    writers (LLM extractor, email sync) can log transitions through the same
+    service seam instead of writing SQL.
+    """
+    row = execute(
+        """
+        INSERT INTO status_changes (opportunity_id, from_status, to_status)
+        VALUES (%(opportunity_id)s, %(from_status)s, %(to_status)s)
+        RETURNING *
+        """,
+        {
+            "opportunity_id": opportunity_id,
+            "from_status": from_status.value if from_status is not None else None,
+            "to_status": to_status.value,
+        },
+    )
+    return StatusChangeOut(**row)
+
+
+def list_status_changes(opportunity_id: int) -> list[StatusChangeOut]:
+    """Full status history for an opportunity, `changed_at DESC, id DESC`.
+
+    Consumed by `services.timeline.build_timeline`.
+    """
+    rows = query(
+        """
+        SELECT * FROM status_changes
+        WHERE opportunity_id = %(id)s
+        ORDER BY changed_at DESC, id DESC
+        """,
+        {"id": opportunity_id},
+    )
+    return [StatusChangeOut(**row) for row in rows]
+
+
+# ── funnel ──────────────────────────────────────────────────────────────────
+
+
+def funnel_counts() -> FunnelOut:
+    """Counts per status for `GET /api/funnel` (PRD §5, §7A).
+
+    Both lists are ZERO-FILLED and pre-ordered: `pipeline` follows
+    `enums.PIPELINE_STATUSES`, `other` follows `enums.TERMINAL_STATUSES`. The UI
+    renders them in the given order without sorting or filling gaps.
+    """
+    rows = query("SELECT status, COUNT(*) AS count FROM opportunities GROUP BY status")
+    counts = {row["status"]: row["count"] for row in rows}
+
+    pipeline = [FunnelBucket(status=s, count=counts.get(s.value, 0)) for s in PIPELINE_STATUSES]
+    other = [FunnelBucket(status=s, count=counts.get(s.value, 0)) for s in TERMINAL_STATUSES]
+
+    pipeline_total = sum(b.count for b in pipeline)
+    other_total = sum(b.count for b in other)
+
+    return FunnelOut(
+        pipeline=pipeline,
+        other=other,
+        pipeline_total=pipeline_total,
+        other_total=other_total,
+        total=pipeline_total + other_total,
+    )

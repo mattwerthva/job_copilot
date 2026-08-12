@@ -1,0 +1,49 @@
+{
+  "_fixture_note": "BONUS fixture (not one of the two required deliverables) — captured live from GET {GRANOLA_BASE_URL}/notes/{id} for a note WITH a calendar_event (a scheduled/recorded meeting), to contrast against granola_get.json (calendar_event: null). Note the `transcript` field is null here too — every live document we captured had transcript=null via this endpoint (see spike_findings_granola.md). Names/emails/comp figures redacted; summary truncated.",
+  "id": "not_bqWNALspGfczfL",
+  "object": "note",
+  "title": "Recruiter Screen - Staffing Co",
+  "web_url": "https://notes.granola.ai/d/434bd9ea-c75a-48a0-8317-ca037c21e3ec",
+  "owner": {
+    "name": "Jane Doe",
+    "email": "jane.doe@example.com"
+  },
+  "created_at": "2026-08-04T15:59:15.166Z",
+  "updated_at": "2026-08-07T16:14:11.234Z",
+  "calendar_event": {
+    "event_title": "Interview with Staffing Co",
+    "invitees": [
+      { "email": "jane.doe@example.com" }
+    ],
+    "organiser": "redacted@group.calendar.google.com",
+    "calendar_event_id": "iob5rguvn2dtb62fcm45keeo4s",
+    "scheduled_start_time": "2026-08-04T12:00:00-04:00",
+    "scheduled_end_time": "2026-08-04T12:30:00-04:00"
+  },
+  "attendees": [
+    {
+      "name": "Jane Doe",
+      "email": "jane.doe@example.com"
+    }
+  ],
+  "folder_membership": [
+    {
+      "object": "folder",
+      "id": "fol_GNooGqNH3fEo2D",
+      "name": "Jobs Active",
+      "parent_folder_id": null,
+      "space_id": null
+    },
+    {
+      "object": "folder",
+      "id": "fol_20O7c6iWEt4CVB",
+      "name": "Staffing Co - Staff AI Engineer - Recruiter",
+      "parent_folder_id": "fol_GNooGqNH3fEo2D",
+      "space_id": null
+    }
+  ],
+  "space_membership": [],
+  "transcript": null,
+  "summary_text": "Recruiter and Company Overview\nRecruiter at Staffing Co discussed a contract role.\n[... truncated for the fixture; real payload is several hundred to a few thousand words ...]\nNext Steps\nConfirm scheduled assessment.",
+  "summary_markdown": "# Recruiter and Company Overview\n\n- Recruiter at Staffing Co discussed a contract role.\n\n[... truncated for the fixture ...]\n\n# Next Steps\n\n- **Confirm scheduled assessment**\n\n---\n\nChat with meeting transcript: [https://notes.granola.ai/t/3fb38340-9385-4b7f-8ec5-9f34afaaff46](https://notes.granola.ai/t/3fb38340-9385-4b7f-8ec5-9f34afaaff46)"
+}

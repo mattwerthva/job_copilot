@@ -1,0 +1,40 @@
+{
+  "_fixture_note": "Captured live from GET {GRANOLA_BASE_URL}/notes/{id} (SPIKE-1/SPIKE-2, PRD §11). This example was deliberately chosen because calendar_event is null (no calendar invite) — it still carries a full summary, which is the SPIKE-1 finding. Field names/shape are exact and unmodified; names/emails/summary bodies are redacted/truncated.",
+  "id": "not_YwsKCWxTT7On0c",
+  "object": "note",
+  "title": "Acme Corp Tracker",
+  "web_url": "https://notes.granola.ai/d/7c53628e-030b-43ec-a2a3-fa9ec4d2cfc4",
+  "owner": {
+    "name": "Jane Doe",
+    "email": "jane.doe@example.com"
+  },
+  "created_at": "2026-08-07T16:10:39.099Z",
+  "updated_at": "2026-08-07T21:38:40.440Z",
+  "calendar_event": null,
+  "attendees": [
+    {
+      "name": "Jane Doe",
+      "email": "jane.doe@example.com"
+    }
+  ],
+  "folder_membership": [
+    {
+      "object": "folder",
+      "id": "fol_9Wzn9xLxfTfIvD",
+      "name": "tbd - Acme Recruiter Contact",
+      "parent_folder_id": "fol_GNooGqNH3fEo2D",
+      "space_id": null
+    },
+    {
+      "object": "folder",
+      "id": "fol_GNooGqNH3fEo2D",
+      "name": "Jobs Active",
+      "parent_folder_id": null,
+      "space_id": null
+    }
+  ],
+  "space_membership": [],
+  "transcript": null,
+  "summary_text": "Recruiter Call Overview\nRecruiter phoned about a fully remote opportunity, urgently hiring.\n[... truncated for the fixture; real responses run several hundred to a few thousand words covering role details, comp, and next steps ...]\nNext Steps\nReview company websites and JDs when sent over.\nSync with recruiter early next week.",
+  "summary_markdown": "# Recruiter Call Overview\n\n- Recruiter phoned about a fully remote opportunity, urgently hiring.\n\n[... truncated for the fixture ...]\n\n# Next Steps\n\n- **Sync with recruiter early next week**\n\n---\n\nChat with meeting transcript: [https://notes.granola.ai/t/bde3ccd6-239a-456f-807f-f3d5997b3ce0](https://notes.granola.ai/t/bde3ccd6-239a-456f-807f-f3d5997b3ce0)"
+}

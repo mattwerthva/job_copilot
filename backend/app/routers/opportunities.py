@@ -1,0 +1,139 @@
+"""Opportunities, contacts and the funnel.  OWNER: WP1.1.
+
+Paths and response models are FROZEN (PRD §6). Replace the 501 bodies with
+calls to `app.services.opportunities` (and `app.services.timeline` for detail).
+"""
+
+from fastapi import APIRouter, HTTPException, Query
+from fastapi import status as http_status
+
+from app.enums import Status
+from app.models import (
+    ContactCreate,
+    ContactOut,
+    ContactUpdate,
+    DeleteResult,
+    FunnelOut,
+    OpportunityCreate,
+    OpportunityDetail,
+    OpportunityListItem,
+    OpportunityOut,
+    OpportunityUpdate,
+)
+from app.services import opportunities as opportunities_service
+from app.services import timeline as timeline_service
+
+router = APIRouter(prefix="/api", tags=["opportunities"])
+
+_TODO = "not implemented — WP1.1"
+
+
+# ── opportunities ───────────────────────────────────────────────────────────
+
+
+@router.get("/opportunities", response_model=list[OpportunityListItem])
+def list_opportunities(
+    status: Status | None = Query(default=None, description="filter to one status"),
+    include_terminal: bool = Query(
+        default=False, description="include terminal/parked statuses (hidden by default)"
+    ),
+) -> list[OpportunityListItem]:
+    """Grid rows, newest-updated first. → `services.opportunities.list_opportunities`"""
+    return opportunities_service.list_opportunities(
+        status=status, include_terminal=include_terminal
+    )
+
+
+@router.post(
+    "/opportunities",
+    response_model=OpportunityOut,
+    status_code=http_status.HTTP_201_CREATED,
+)
+def create_opportunity(payload: OpportunityCreate) -> OpportunityOut:
+    """Create with only `company` if that is all we know.
+    → `services.opportunities.create_opportunity`"""
+    return opportunities_service.create_opportunity(payload)
+
+
+@router.get("/opportunities/{opportunity_id}", response_model=OpportunityDetail)
+def get_opportunity(opportunity_id: int) -> OpportunityDetail:
+    """The tracker page: opportunity + contacts + merged timeline. 404 if unknown.
+    → `services.timeline.get_opportunity_detail`
+
+    NOTE: `get_opportunity_detail` is owned by WP1.2 and currently raises
+    NotImplementedError; this route will start working as soon as that lands.
+    """
+    detail = timeline_service.get_opportunity_detail(opportunity_id)
+    if detail is None:
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "opportunity not found")
+    return detail
+
+
+@router.patch("/opportunities/{opportunity_id}", response_model=OpportunityOut)
+def update_opportunity(opportunity_id: int, payload: OpportunityUpdate) -> OpportunityOut:
+    """Partial inline edit; a changed `status` auto-logs to `status_changes`.
+    → `services.opportunities.update_opportunity`"""
+    opp = opportunities_service.update_opportunity(opportunity_id, payload)
+    if opp is None:
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "opportunity not found")
+    return opp
+
+
+@router.delete("/opportunities/{opportunity_id}", response_model=DeleteResult)
+def delete_opportunity(opportunity_id: int) -> DeleteResult:
+    """Cascade-delete. → `services.opportunities.delete_opportunity`"""
+    deleted = opportunities_service.delete_opportunity(opportunity_id)
+    if not deleted:
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "opportunity not found")
+    return DeleteResult(deleted=True, id=opportunity_id)
+
+
+# ── contacts ────────────────────────────────────────────────────────────────
+
+
+@router.get("/contacts", response_model=list[ContactOut], tags=["contacts"])
+def list_contacts() -> list[ContactOut]:
+    """Every person in the address book (for the POC typeahead).
+    → `services.opportunities.list_all_contacts`"""
+    return opportunities_service.list_all_contacts()
+
+
+@router.post(
+    "/opportunities/{opportunity_id}/contacts",
+    response_model=ContactOut,
+    status_code=http_status.HTTP_201_CREATED,
+    tags=["contacts"],
+)
+def create_contact(opportunity_id: int, payload: ContactCreate) -> ContactOut:
+    """→ `services.opportunities.create_contact`"""
+    contact = opportunities_service.create_contact(opportunity_id, payload)
+    if contact is None:
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "opportunity not found")
+    return contact
+
+
+@router.patch("/contacts/{contact_id}", response_model=ContactOut, tags=["contacts"])
+def update_contact(contact_id: int, payload: ContactUpdate) -> ContactOut:
+    """→ `services.opportunities.update_contact`"""
+    contact = opportunities_service.update_contact(contact_id, payload)
+    if contact is None:
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "contact not found")
+    return contact
+
+
+@router.delete("/contacts/{contact_id}", response_model=DeleteResult, tags=["contacts"])
+def delete_contact(contact_id: int) -> DeleteResult:
+    """→ `services.opportunities.delete_contact`"""
+    deleted = opportunities_service.delete_contact(contact_id)
+    if not deleted:
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "contact not found")
+    return DeleteResult(deleted=True, id=contact_id)
+
+
+# ── funnel ──────────────────────────────────────────────────────────────────
+
+
+@router.get("/funnel", response_model=FunnelOut, tags=["funnel"])
+def funnel() -> FunnelOut:
+    """Zero-filled counts per status. → `services.opportunities.funnel_counts`"""
+    return opportunities_service.funnel_counts()

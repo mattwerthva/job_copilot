@@ -1,0 +1,531 @@
+"""Pydantic request/response shapes — FROZEN CONTRACT (WP0.2).
+
+Mirrored by hand in `frontend/src/lib/api.ts`. If you change a shape here,
+change it there in the same commit and tell the other agents.
+
+Conventions every implementer must follow
+-----------------------------------------
+* `XxxCreate`  — POST body. Required fields are genuinely required.
+* `XxxUpdate`  — PATCH body. EVERY field is optional. Services MUST read it with
+                 `payload.model_dump(exclude_unset=True)` so that "field absent"
+                 (leave alone) is distinguishable from "field: null" (clear it).
+                 Never use `exclude_none` — that would make clearing impossible.
+* `XxxOut`     — response. One field per DB column, same names, same order.
+                 Built with `XxxOut(**row)` straight off a psycopg dict row.
+* Timestamps are timezone-aware `datetime`; JSON is ISO-8601 with an offset.
+"""
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.enums import (
+    Kind,
+    MeetingType,
+    OpportunitySource,
+    Source,
+    Status,
+    SyncStatus,
+    TimelineEventType,
+    WorkMode,
+)
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Health
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class HealthOut(BaseModel):
+    """`GET /api/health` — stack + db + granola-config status (PRD §6)."""
+
+    status: Literal["ok", "degraded"]
+    app_name: str
+    environment: str
+    db_connected: bool
+    db: str  # "connected" or "unavailable: <reason>"
+    granola_configured: bool  # a grn_ key is present in backend/.env
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Contacts
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class ContactCreate(BaseModel):
+    """`POST /api/opportunities/{id}/contacts`. Only `name` is required."""
+
+    name: str = Field(min_length=1)
+    title: str | None = None  # free text: recruiter / hiring_manager / engineer
+    email: str | None = None
+    phone: str | None = None
+    company: str | None = None  # recruiting firm may differ from hiring company
+    notes: str | None = None
+    #: Convenience flag — when true the service also sets
+    #: `opportunities.primary_contact_id` to the new contact. Not a DB column.
+    is_primary: bool = False
+
+
+class ContactUpdate(BaseModel):
+    """`PATCH /api/contacts/{id}` — partial; read with `exclude_unset=True`.
+
+    Contacts are now shared people (many-to-many with opportunities), so
+    "make primary" is opportunity-scoped and lives on the opportunity, not here:
+    set it via `PATCH /api/opportunities/{id}` with `primary_contact_id`.
+    """
+
+    name: str | None = None
+    title: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    company: str | None = None
+    notes: str | None = None
+
+
+class ContactOut(BaseModel):
+    """One `contacts` row — a person, reusable across opportunities."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    title: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    company: str | None = None
+    notes: str | None = None
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Opportunities
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class OpportunityCreate(BaseModel):
+    """`POST /api/opportunities`.
+
+    Create-with-nothing (PRD §2.4): `company` is the ONLY required field and may
+    be a placeholder like "TBD — Rasha @ LinkedIn". Everything else is enriched
+    later via PATCH. Creating a row also writes the first `status_changes` entry
+    (from_status=NULL → to_status=status).
+    """
+
+    # Stripped before validation, so a whitespace-only company is rejected rather
+    # than creating a blank row in the pipeline.
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    company: str = Field(min_length=1)
+    company_url: str | None = None
+    job_title: str | None = None
+    jd_url: str | None = None
+    jd_text: str | None = None
+    jd_blurb: str | None = None
+    salary: str | None = None  # free text: "$180k base", "TBD", a range
+    location: str | None = None
+    work_mode: WorkMode | None = None
+    excitement: int | None = Field(default=None, ge=1, le=5)
+    status: Status = Status.BOOKMARK
+    source: OpportunitySource | None = None
+    notes: str | None = None
+    #: Convenience field — NOT a column. When given, the service resolves a POC by
+    #: name (case-insensitive: reuse an existing contact, else create one) and
+    #: links it as this opportunity's primary contact. Optional on purpose: the
+    #: Add-Opportunity UI requires it, but programmatic/AI ingest may defer it
+    #: (PRD §2.4 "create with nothing, enrich over time"). See find_or_create_contact.
+    poc_name: str | None = None
+
+
+class OpportunityUpdate(BaseModel):
+    """`PATCH /api/opportunities/{id}` — partial inline edits.
+
+    Read with `exclude_unset=True`. If `status` is present AND differs from the
+    stored value, the service MUST append a `status_changes` row in the same
+    transaction (PRD §6). Passing an unchanged status logs nothing.
+    """
+
+    company: str | None = Field(default=None, min_length=1)
+    company_url: str | None = None
+    job_title: str | None = None
+    jd_url: str | None = None
+    jd_text: str | None = None
+    jd_blurb: str | None = None
+    salary: str | None = None
+    location: str | None = None
+    work_mode: WorkMode | None = None
+    excitement: int | None = Field(default=None, ge=1, le=5)
+    status: Status | None = None
+    source: OpportunitySource | None = None
+    primary_contact_id: int | None = None
+    notes: str | None = None
+
+
+class OpportunityOut(BaseModel):
+    """One `opportunities` row — every column, same names."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    company: str
+    company_url: str | None = None
+    job_title: str | None = None
+    jd_url: str | None = None
+    jd_text: str | None = None
+    jd_blurb: str | None = None
+    salary: str | None = None
+    location: str | None = None
+    work_mode: WorkMode | None = None
+    excitement: int | None = None
+    status: Status
+    source: OpportunitySource | None = None
+    primary_contact_id: int | None = None
+    notes: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class OpportunityListItem(OpportunityOut):
+    """`GET /api/opportunities` element — the grid row.
+
+    Adds the resolved primary contact (the grid shows a name, not an id) and
+    cheap activity counts. No timeline: that's detail-page only.
+    """
+
+    primary_contact: ContactOut | None = None
+    note_count: int = 0
+    email_count: int = 0
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Notes & meetings (single-table inheritance)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class Attendee(BaseModel):
+    """One entry in `notes.attendees` (JSONB array). Both fields optional —
+    Granola invites sometimes carry only an email."""
+
+    name: str | None = None
+    email: str | None = None
+
+
+class NoteCreate(BaseModel):
+    """`POST /api/opportunities/{id}/notes` — a manual note OR meeting.
+
+    `kind='note'` → meeting-only fields must stay None.
+    `kind='meeting'` → meeting_type / attendees / transcript may be set.
+    The route supplies `opportunity_id` from the path; ingest writers pass
+    opportunity_id=None to land the row in the unassigned inbox.
+    """
+
+    kind: Kind = Kind.NOTE
+    contact_id: int | None = None
+    title: str | None = None
+    body: str | None = None
+    ai_summary: str | None = None
+    occurred_at: datetime | None = None
+
+    # meeting-only
+    meeting_type: MeetingType | None = None
+    attendees: list[Attendee] | None = None
+    transcript: str | None = None
+
+    # provenance — manual writers leave these at the defaults
+    source: Source = Source.MANUAL
+    external_id: str | None = None
+    source_updated_at: datetime | None = None
+
+
+class NoteUpdate(BaseModel):
+    """`PATCH /api/notes/{id}` — edit, attach or detach.
+
+    Setting `opportunity_id` attaches the note; setting it to null detaches it
+    back to the inbox (PRD §6). Read with `exclude_unset=True`.
+    """
+
+    opportunity_id: int | None = None
+    kind: Kind | None = None
+    contact_id: int | None = None
+    title: str | None = None
+    body: str | None = None
+    ai_summary: str | None = None
+    occurred_at: datetime | None = None
+    meeting_type: MeetingType | None = None
+    attendees: list[Attendee] | None = None
+    transcript: str | None = None
+    dismissed_at: datetime | None = None
+
+
+class NoteOut(BaseModel):
+    """One `notes` row — covers both notes and meetings."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    opportunity_id: int | None = None  # None = unassigned inbox item
+    kind: Kind
+    contact_id: int | None = None
+    title: str | None = None
+    body: str | None = None
+    ai_summary: str | None = None
+    occurred_at: datetime | None = None
+    meeting_type: MeetingType | None = None
+    attendees: list[Attendee] | None = None
+    transcript: str | None = None
+    source: Source
+    external_id: str | None = None
+    source_updated_at: datetime | None = None
+    dismissed_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class InboxItem(NoteOut):
+    """`GET /api/granola/inbox` element — an unassigned Granola note plus the
+    badge the Sync screen renders (PRD §7C)."""
+
+    sync_status: SyncStatus = SyncStatus.UP_TO_DATE
+
+
+class NoteAttachRequest(BaseModel):
+    """`POST /api/notes/{id}/attach`.
+
+    Exactly ONE of the two must be provided:
+      * `opportunity_id`  → attach to an existing opportunity.
+      * `new_opportunity` → create an opportunity first, then attach to it
+                            ("Create new opportunity from this", PRD §7C).
+    """
+
+    opportunity_id: int | None = None
+    new_opportunity: OpportunityCreate | None = None
+
+    @model_validator(mode="after")
+    def exactly_one(self) -> "NoteAttachRequest":
+        if (self.opportunity_id is None) == (self.new_opportunity is None):
+            raise ValueError("provide exactly one of opportunity_id or new_opportunity")
+        return self
+
+
+class NoteAttachResult(BaseModel):
+    """Response for attach — the updated note plus the opportunity it landed on
+    (the frontend needs the id to navigate, especially for create-new)."""
+
+    note: NoteOut
+    opportunity: OpportunityOut
+    created_opportunity: bool = False
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Emails (manual for MVP)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class EmailCreate(BaseModel):
+    """`POST /api/opportunities/{id}/emails` — manually logged email."""
+
+    contact_id: int | None = None
+    from_addr: str | None = None
+    subject: str | None = None
+    body: str | None = None
+    notes: str | None = None  # Matt's annotation ABOUT the email
+    occurred_at: datetime | None = None
+    source: Source = Source.MANUAL
+    external_id: str | None = None
+
+
+class EmailUpdate(BaseModel):
+    """`PATCH /api/emails/{id}` — partial; read with `exclude_unset=True`."""
+
+    opportunity_id: int | None = None
+    contact_id: int | None = None
+    from_addr: str | None = None
+    subject: str | None = None
+    body: str | None = None
+    notes: str | None = None
+    occurred_at: datetime | None = None
+
+
+class EmailOut(BaseModel):
+    """One `emails` row."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    opportunity_id: int | None = None
+    contact_id: int | None = None
+    from_addr: str | None = None
+    subject: str | None = None
+    body: str | None = None
+    notes: str | None = None
+    occurred_at: datetime | None = None
+    source: Source
+    external_id: str | None = None
+    created_at: datetime
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Status changes
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class StatusChangeOut(BaseModel):
+    """One `status_changes` row. Append-only; written by the opportunity service."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    opportunity_id: int
+    from_status: Status | None = None  # None on the first set (row creation)
+    to_status: Status
+    changed_at: datetime
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# THE ACTIVITY TIMELINE — discriminated union (PRD §4, §7B)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Not a table: an API-computed merge of `notes` + `emails` + `status_changes`
+# for one opportunity. Consumed by WP1.2 (builder) and WP2.2 (renderer), so the
+# shape is defined ONCE, here.
+#
+# Every variant has the same three envelope fields, then exactly one payload
+# field named after the variant:
+#
+#   type          TimelineEventType — the discriminator the UI switches on
+#   id            str  — globally unique across sources: "<type>:<row id>",
+#                        e.g. "note:12", "meeting:12", "email:3", "status_change:7"
+#   occurred_at   datetime — the EFFECTIVE date used for ordering (see below)
+#
+# Effective-date rule (must be identical in SQL and in tests):
+#   note / meeting  → COALESCE(notes.occurred_at,  notes.created_at)
+#   email           → COALESCE(emails.occurred_at, emails.created_at)
+#   status_change   → status_changes.changed_at
+#
+# Ordering: NEWEST FIRST (occurred_at DESC). Ties break by `type` then row id
+# DESC, so the order is deterministic for tests.
+#
+# note vs meeting: both rows come from `notes`; the variant is chosen by
+# `notes.kind`. Both carry the full `NoteOut` payload so the renderer has
+# transcript/attendees available without a second fetch.
+
+
+class TimelineNoteEvent(BaseModel):
+    type: Literal[TimelineEventType.NOTE] = TimelineEventType.NOTE
+    id: str
+    occurred_at: datetime
+    note: NoteOut
+
+
+class TimelineMeetingEvent(BaseModel):
+    type: Literal[TimelineEventType.MEETING] = TimelineEventType.MEETING
+    id: str
+    occurred_at: datetime
+    note: NoteOut
+
+
+class TimelineEmailEvent(BaseModel):
+    type: Literal[TimelineEventType.EMAIL] = TimelineEventType.EMAIL
+    id: str
+    occurred_at: datetime
+    email: EmailOut
+
+
+class TimelineStatusChangeEvent(BaseModel):
+    type: Literal[TimelineEventType.STATUS_CHANGE] = TimelineEventType.STATUS_CHANGE
+    id: str
+    occurred_at: datetime
+    status_change: StatusChangeOut
+
+
+#: The union itself. `discriminator="type"` makes FastAPI emit a proper
+#: oneOf+discriminator in the OpenAPI schema and makes parsing O(1).
+TimelineEvent = Annotated[
+    TimelineNoteEvent | TimelineMeetingEvent | TimelineEmailEvent | TimelineStatusChangeEvent,
+    Field(discriminator="type"),
+]
+
+
+class OpportunityDetail(OpportunityOut):
+    """`GET /api/opportunities/{id}` — THE tracker page payload (PRD §7B).
+
+    One request returns everything the detail page needs: the opportunity's own
+    columns, its contacts (primary resolved separately for convenience), and the
+    fully merged activity timeline, newest first.
+    """
+
+    contacts: list[ContactOut] = Field(default_factory=list)
+    primary_contact: ContactOut | None = None
+    timeline: list[TimelineEvent] = Field(default_factory=list)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Funnel
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class FunnelBucket(BaseModel):
+    status: Status
+    count: int
+
+
+class FunnelOut(BaseModel):
+    """`GET /api/funnel` — counts per status (PRD §5, §7A).
+
+    `pipeline` is zero-filled and ordered exactly like `enums.PIPELINE_STATUSES`,
+    so the funnel bar can render it without sorting. `other` is zero-filled and
+    ordered like `enums.TERMINAL_STATUSES`; the UI collapses it into one
+    "other" segment whose value is `other_total`.
+    """
+
+    pipeline: list[FunnelBucket]
+    other: list[FunnelBucket]
+    pipeline_total: int
+    other_total: int
+    total: int
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Granola sync (read-only)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class GranolaSyncItem(BaseModel):
+    """One pulled Granola document and what the sync did with it."""
+
+    note_id: int  # the `notes` row (existing or just inserted)
+    external_id: str  # Granola document id — the dedup key
+    title: str | None = None
+    occurred_at: datetime | None = None
+    source_updated_at: datetime | None = None
+    sync_status: SyncStatus
+    opportunity_id: int | None = None  # non-null if already attached
+
+
+class GranolaSyncResult(BaseModel):
+    """`POST /api/granola/sync` response.
+
+    `skipped_reason` is set (and `items` empty) when the sync could not run —
+    e.g. no `grn_` key configured. That is a 200, not an error: the Sync screen
+    shows the reason inline.
+    """
+
+    ran_at: datetime
+    cursor_from: datetime | None = None  # last_synced_at used for this pull
+    cursor_to: datetime | None = None  # new last_synced_at written afterwards
+    fetched: int = 0
+    new_count: int = 0
+    update_available_count: int = 0
+    up_to_date_count: int = 0
+    items: list[GranolaSyncItem] = Field(default_factory=list)
+    skipped_reason: str | None = None
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Generic
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class DeleteResult(BaseModel):
+    """Uniform response for every DELETE endpoint."""
+
+    deleted: bool
+    id: int

@@ -1,0 +1,117 @@
+{
+  "_fixture_note": "Captured live from GET {GRANOLA_BASE_URL}/notes (SPIKE-1/SPIKE-2, PRD \u00a711). Field names and envelope shape are exact and unmodified. Names/emails/titles have been replaced with placeholders; ids/timestamps/cursor are real (harmless) values from the live capture. NOTE: the `cursor` value is SYNTHETIC \u2014 the live cursor is a base64 blob that embeds real folder/document identifiers, so it was replaced. Shape and encoding are faithful; contents are fake.",
+  "notes": [
+    {
+      "id": "not_2pdq14maqzaWdi",
+      "object": "note",
+      "title": "Jane Doe and Alex Recruiter",
+      "owner": {
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "created_at": "2026-08-07T19:57:05.932Z",
+      "updated_at": "2026-08-07T21:45:32.015Z"
+    },
+    {
+      "id": "not_YwsKCWxTT7On0c",
+      "object": "note",
+      "title": "Acme Corp Tracker",
+      "owner": {
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "created_at": "2026-08-07T16:10:39.099Z",
+      "updated_at": "2026-08-07T21:38:40.440Z"
+    },
+    {
+      "id": "not_uaHFljw4o4Xs9g",
+      "object": "note",
+      "title": "Personal call (non-job, redacted)",
+      "owner": {
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "created_at": "2026-08-06T17:16:29.566Z",
+      "updated_at": "2026-08-06T18:29:24.919Z"
+    },
+    {
+      "id": "not_FmlgZjPtWktvVf",
+      "object": "note",
+      "title": "Interview with Widget Co",
+      "owner": {
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "created_at": "2026-08-04T18:58:41.584Z",
+      "updated_at": "2026-08-04T21:22:55.257Z"
+    },
+    {
+      "id": "not_bqWNALspGfczfL",
+      "object": "note",
+      "title": "Recruiter Screen - Staffing Co",
+      "owner": {
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "created_at": "2026-08-04T15:59:15.166Z",
+      "updated_at": "2026-08-07T16:14:11.234Z"
+    },
+    {
+      "id": "not_nw8P5GZhK3Gsd7",
+      "object": "note",
+      "title": "Jane Doe and Sam Contact",
+      "owner": {
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "created_at": "2026-08-03T15:29:10.279Z",
+      "updated_at": "2026-08-03T15:48:54.778Z"
+    },
+    {
+      "id": "not_MKJLjmRe6qNNcB",
+      "object": "note",
+      "title": "Beacon Corp contract \u2014 role with Recruiter",
+      "owner": {
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "created_at": "2026-07-31T20:49:52.177Z",
+      "updated_at": "2026-08-04T15:49:01.828Z"
+    },
+    {
+      "id": "not_l1qUaOwhTz4dtX",
+      "object": "note",
+      "title": "Jane Doe and Ryan Contact",
+      "owner": {
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "created_at": "2026-07-30T15:32:51.296Z",
+      "updated_at": "2026-07-30T21:27:12.735Z"
+    },
+    {
+      "id": "not_x8jlwdAVtEMXai",
+      "object": "note",
+      "title": "Goodwin Co - Recruiter",
+      "owner": {
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "created_at": "2026-07-30T14:25:31.351Z",
+      "updated_at": "2026-07-30T21:27:12.735Z"
+    },
+    {
+      "id": "not_GJxVybwV2Rv082",
+      "object": "note",
+      "title": "Recruiter Contact and Jane Doe",
+      "owner": {
+        "name": "Jane Doe",
+        "email": "jane.doe@example.com"
+      },
+      "created_at": "2026-07-29T17:59:09.064Z",
+      "updated_at": "2026-07-31T20:55:35.779Z"
+    }
+  ],
+  "hasMore": true,
+  "cursor": "eyJjcmVhdGVkX2F0IjoiMjAyNi0wNy0yOVQxNzo1OTowOS4wNjRaIiwibGFzdF9kb2NfaWQiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDAifQ"
+}

@@ -1,0 +1,236 @@
+"""Dev seed data — applies the schema, then inserts a small realistic fixture.
+
+    cd backend
+    uv run python -m app.seed           # apply schema (idempotent) + insert fixture
+    uv run python -m app.seed --reset   # wipe everything first
+
+DEV TOOL ONLY. This writes raw SQL on purpose: it must work before any Wave-1
+service is implemented, so frontend agents have real data to build against on
+day one. Production/business writes always go through `app/services/*`.
+
+What it creates:
+  * 3 opportunities across the pipeline (one create-with-nothing placeholder)
+  * contacts, incl. a primary recruiter
+  * a manual note, a Granola-sourced meeting, a manual email
+  * status history consistent with each opportunity's current status
+  * 1 UNASSIGNED Granola meeting → the Sync inbox has something in it
+"""
+
+import json
+import sys
+from datetime import UTC, datetime, timedelta
+
+from app import db_migrate
+from app.db import get_conn
+
+NOW = datetime.now(UTC)
+
+
+def _days_ago(n: int) -> datetime:
+    return NOW - timedelta(days=n)
+
+
+def seed() -> None:
+    with get_conn() as conn:
+        # Idempotent: re-running replaces the fixture instead of duplicating it
+        # (and instead of blowing up on the (source, external_id) unique index).
+        conn.execute(
+            "TRUNCATE opportunities, contacts, opportunity_contacts, notes, emails, "
+            "status_changes, sync_state RESTART IDENTITY CASCADE"
+        )
+
+        # ── 1. Acme — mid-pipeline, fully enriched ──────────────────────────
+        acme = conn.execute(
+            """
+            INSERT INTO opportunities
+                (company, company_url, job_title, jd_url, jd_blurb, jd_text, salary,
+                 location, work_mode, excitement, status, source, notes, created_at)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            RETURNING id
+            """,
+            (
+                "Acme Robotics",
+                "https://acme.example.com",
+                "Staff Backend Engineer",
+                "https://acme.example.com/jobs/staff-be",
+                "Platform team, Python + Postgres, heavy autonomy.",
+                "We are looking for a Staff Backend Engineer to own our ingestion "
+                "platform. Python, FastAPI, Postgres, event-driven services.",
+                "$210k–$240k base + equity",
+                "Boston, MA",
+                "hybrid",
+                5,
+                "interviewing",
+                "recruiter",
+                "Strong signal from the screen. Loop scheduled.",
+                _days_ago(21),
+            ),
+        ).fetchone()["id"]
+
+        rasha = conn.execute(
+            """INSERT INTO contacts (name, title, email, phone, company, notes)
+               VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (
+                "Rasha Nadir",
+                "recruiter",
+                "rasha@acme.example.com",
+                "+1-617-555-0134",
+                "Acme Robotics",
+                "Found me on LinkedIn.",
+            ),
+        ).fetchone()["id"]
+        dev = conn.execute(
+            """INSERT INTO contacts (name, title, email, company)
+               VALUES (%s,%s,%s,%s) RETURNING id""",
+            ("Dev Kapoor", "hiring_manager", "dev@acme.example.com", "Acme Robotics"),
+        ).fetchone()["id"]
+        # Link both people to Acme (many-to-many), and mark Rasha primary.
+        conn.execute(
+            "INSERT INTO opportunity_contacts (opportunity_id, contact_id) VALUES (%s,%s),(%s,%s)",
+            (acme, rasha, acme, dev),
+        )
+        conn.execute("UPDATE opportunities SET primary_contact_id=%s WHERE id=%s", (rasha, acme))
+
+        for frm, to, when in [
+            (None, "bookmark", _days_ago(21)),
+            ("bookmark", "applying", _days_ago(18)),
+            ("applying", "applied", _days_ago(16)),
+            ("applied", "interviewing", _days_ago(6)),
+        ]:
+            conn.execute(
+                """INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at)
+                   VALUES (%s,%s,%s,%s)""",
+                (acme, frm, to, when),
+            )
+
+        conn.execute(
+            """INSERT INTO notes
+                   (opportunity_id, kind, contact_id, title, body, occurred_at, source)
+               VALUES (%s,'note',%s,%s,%s,%s,'manual')""",
+            (
+                acme,
+                rasha,
+                "Recruiter ping",
+                "Rasha reached out on LinkedIn about a staff backend role. Asked for "
+                "comp range before scheduling.",
+                _days_ago(21),
+            ),
+        )
+        conn.execute(
+            """INSERT INTO notes
+                   (opportunity_id, kind, contact_id, title, ai_summary, body, occurred_at,
+                    meeting_type, attendees, transcript, source, external_id, source_updated_at)
+               VALUES (%s,'meeting',%s,%s,%s,%s,%s,'zoom',%s,%s,'granola',%s,%s)""",
+            (
+                acme,
+                rasha,
+                "Acme — recruiter screen",
+                "Screen went well. Team is 8 engineers, platform-focused. Next step is "
+                "a system-design loop.",
+                "Discussed background, ingestion platform work, comp expectations.",
+                _days_ago(14),
+                json.dumps(
+                    [
+                        {"name": "Rasha Nadir", "email": "rasha@acme.example.com"},
+                        {"name": "Matt Werth", "email": "matt@example.com"},
+                    ]
+                ),
+                "Rasha: thanks for making time...\nMatt: happy to be here...",
+                "granola-doc-acme-screen-001",
+                _days_ago(14),
+            ),
+        )
+        conn.execute(
+            """INSERT INTO emails
+                   (opportunity_id, contact_id, from_addr, subject, body, notes, occurred_at,
+                    source)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,'manual')""",
+            (
+                acme,
+                rasha,
+                "rasha@acme.example.com",
+                "Next steps — system design loop",
+                "Great feedback from the screen. Proposing three slots next week.",
+                "Replied same day with Tue/Thu availability.",
+                _days_ago(5),
+            ),
+        )
+
+        # ── 2. Create-with-nothing placeholder (PRD §2.4) ───────────────────
+        tbd = conn.execute(
+            """INSERT INTO opportunities (company, status, source, created_at)
+               VALUES (%s,'bookmark','inbound',%s) RETURNING id""",
+            ("TBD — Priya @ LinkedIn", _days_ago(2)),
+        ).fetchone()["id"]
+        conn.execute(
+            """INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at)
+               VALUES (%s,NULL,'bookmark',%s)""",
+            (tbd, _days_ago(2)),
+        )
+
+        # ── 3. A parked one, so the funnel's "other" bucket is non-empty ────
+        parked = conn.execute(
+            """INSERT INTO opportunities
+                   (company, job_title, salary, location, work_mode, excitement, status,
+                    source, notes, created_at)
+               VALUES (%s,%s,%s,%s,'remote',2,'not_selected','job_board',%s,%s) RETURNING id""",
+            (
+                "Northwind Data",
+                "Senior Platform Engineer",
+                "$185k",
+                "Remote (US)",
+                "Passed after the take-home. Not a great domain fit anyway.",
+                _days_ago(45),
+            ),
+        ).fetchone()["id"]
+        for frm, to, when in [
+            (None, "bookmark", _days_ago(45)),
+            ("bookmark", "applied", _days_ago(40)),
+            ("applied", "not_selected", _days_ago(30)),
+        ]:
+            conn.execute(
+                """INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at)
+                   VALUES (%s,%s,%s,%s)""",
+                (parked, frm, to, when),
+            )
+
+        # ── 4. An UNASSIGNED Granola meeting → the Sync inbox ───────────────
+        conn.execute(
+            """INSERT INTO notes
+                   (opportunity_id, kind, title, ai_summary, occurred_at, meeting_type,
+                    attendees, transcript, source, external_id, source_updated_at)
+               VALUES (NULL,'meeting',%s,%s,%s,'zoom',%s,%s,'granola',%s,%s)""",
+            (
+                "Intro call — Helix Systems",
+                "Intro chat about a senior backend role on the payments team.",
+                _days_ago(1),
+                json.dumps([{"name": "Sam Ortiz", "email": "sam@helix.example.com"}]),
+                "Sam: we're growing the payments team...",
+                "granola-doc-helix-intro-002",
+                _days_ago(1),
+            ),
+        )
+
+        # Cursor so the first real sync doesn't re-scan 30 days.
+        conn.execute(
+            """INSERT INTO sync_state (source, last_synced_at) VALUES ('granola', %s)
+               ON CONFLICT (source) DO UPDATE SET last_synced_at=EXCLUDED.last_synced_at,
+                                                  updated_at=now()""",
+            (_days_ago(1),),
+        )
+
+    print("  seeded 3 opportunities, 2 contacts, 3 notes (1 unassigned), 1 email")
+
+
+def main() -> None:
+    reset = "--reset" in sys.argv
+    if reset:
+        db_migrate.reset()
+    else:
+        db_migrate.upgrade_head()
+    seed()
+    print("Done. Try: curl http://localhost:8002/api/health")
+
+
+if __name__ == "__main__":
+    main()

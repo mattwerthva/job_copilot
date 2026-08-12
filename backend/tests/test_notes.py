@@ -1,0 +1,371 @@
+"""Tests for `app.services.notes` (WP1.2).
+
+Runs against a DEDICATED test database (`job_copilot_test`), never the
+`job_copilot` dev database — see the module-level fixtures below, which patch
+`app.db.get_settings` for the duration of each test.
+
+Cross-WP note: `attach_note` calls `services.opportunities.create_opportunity`
+/ `get_opportunity`, which are WP1.1's stubs and may still raise
+`NotImplementedError` while WP1.1 is in flight. Those two tests monkeypatch
+the opportunities-service functions with a minimal, contract-shaped fake
+(same signature/return type) so this suite doesn't depend on WP1.1 landing
+first; once WP1.1 merges, the real functions are exercised end-to-end at
+integration time.
+"""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import psycopg
+import pytest
+
+from app import db, enums, models
+from app.services import notes
+from tests.conftest import TEST_DATABASE_URL  # single source of truth
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _apply_schema_once() -> None:
+    from app import db_migrate
+
+    db_migrate.reset()  # build the test DB via Alembic migrations (0001 → head)
+
+
+@pytest.fixture(autouse=True)
+def _use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point `app.db`'s connections at the WP1.2 test database only."""
+    from app.config import Settings
+
+    monkeypatch.setattr(db, "get_settings", lambda: Settings(database_url=TEST_DATABASE_URL))
+
+
+@pytest.fixture(autouse=True)
+def _reset_database() -> Iterator[None]:
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
+        conn.execute(
+            "TRUNCATE opportunities, contacts, notes, emails, status_changes, sync_state "
+            "RESTART IDENTITY CASCADE"
+        )
+    yield
+
+
+def _insert_opportunity(company: str = "Acme Corp") -> int:
+    row = db.execute("INSERT INTO opportunities (company) VALUES (%s) RETURNING id", (company,))
+    assert row is not None
+    return row["id"]
+
+
+# ── create_note ─────────────────────────────────────────────────────────────
+
+
+def test_create_note_manual_defaults() -> None:
+    opp_id = _insert_opportunity()
+    note = notes.create_note(opp_id, models.NoteCreate(title="Called recruiter", body="left VM"))
+
+    assert note.id is not None
+    assert note.opportunity_id == opp_id
+    assert note.kind is enums.Kind.NOTE
+    assert note.source is enums.Source.MANUAL
+    assert note.title == "Called recruiter"
+
+
+def test_create_note_unassigned_lands_in_inbox() -> None:
+    note = notes.create_note(None, models.NoteCreate(title="Inbound ping"))
+    assert note.opportunity_id is None
+
+
+def test_create_note_rejects_meeting_fields_on_kind_note() -> None:
+    with pytest.raises(ValueError):
+        notes.create_note(
+            None,
+            models.NoteCreate(kind=enums.Kind.NOTE, transcript="hello"),
+        )
+
+
+def test_create_meeting_with_attendees_and_transcript() -> None:
+    opp_id = _insert_opportunity()
+    note = notes.create_note(
+        opp_id,
+        models.NoteCreate(
+            kind=enums.Kind.MEETING,
+            title="Screen",
+            meeting_type=enums.MeetingType.ZOOM,
+            attendees=[models.Attendee(name="Rasha", email="rasha@example.com")],
+            transcript="...",
+            occurred_at=datetime(2026, 8, 1, tzinfo=UTC),
+        ),
+    )
+    assert note.kind is enums.Kind.MEETING
+    assert note.meeting_type is enums.MeetingType.ZOOM
+    assert note.attendees == [models.Attendee(name="Rasha", email="rasha@example.com")]
+    assert note.transcript == "..."
+
+
+# ── get_note / list_notes ────────────────────────────────────────────────────
+
+
+def test_get_note_unknown_returns_none() -> None:
+    assert notes.get_note(999_999) is None
+
+
+def test_list_notes_orders_effective_date_desc_then_id_desc() -> None:
+    opp_id = _insert_opportunity()
+    older = notes.create_note(
+        opp_id, models.NoteCreate(title="older", occurred_at=datetime(2026, 1, 1, tzinfo=UTC))
+    )
+    newer = notes.create_note(
+        opp_id, models.NoteCreate(title="newer", occurred_at=datetime(2026, 6, 1, tzinfo=UTC))
+    )
+    # Same effective date as `newer` but inserted later -> higher id, must win the tie.
+    tie_newer_id = notes.create_note(
+        opp_id, models.NoteCreate(title="tie", occurred_at=datetime(2026, 6, 1, tzinfo=UTC))
+    )
+
+    result = notes.list_notes(opp_id)
+    assert [n.id for n in result] == [tie_newer_id.id, newer.id, older.id]
+
+
+def test_list_notes_excludes_dismissed_by_default() -> None:
+    opp_id = _insert_opportunity()
+    note = notes.create_note(opp_id, models.NoteCreate(title="will be dismissed"))
+    notes.dismiss_note(note.id)
+
+    assert notes.list_notes(opp_id) == []
+    assert [n.id for n in notes.list_notes(opp_id, include_dismissed=True)] == [note.id]
+
+
+def test_list_notes_filters_by_kind() -> None:
+    opp_id = _insert_opportunity()
+    notes.create_note(opp_id, models.NoteCreate(kind=enums.Kind.NOTE, title="a note"))
+    notes.create_note(opp_id, models.NoteCreate(kind=enums.Kind.MEETING, title="a meeting"))
+
+    only_notes = notes.list_notes(opp_id, kind=enums.Kind.NOTE)
+    only_meetings = notes.list_notes(opp_id, kind=enums.Kind.MEETING)
+    assert [n.kind for n in only_notes] == [enums.Kind.NOTE]
+    assert [n.kind for n in only_meetings] == [enums.Kind.MEETING]
+
+
+# ── list_inbox ──────────────────────────────────────────────────────────────
+
+
+def test_list_inbox_only_unassigned_granola_rows() -> None:
+    opp_id = _insert_opportunity()
+    notes.create_note(opp_id, models.NoteCreate(title="assigned, not in inbox"))
+    notes.create_note(
+        None, models.NoteCreate(title="unassigned manual, wrong source, not in inbox")
+    )
+    granola_item, _created = notes.upsert_external_note(
+        models.NoteCreate(
+            kind=enums.Kind.MEETING,
+            title="Granola meeting",
+            source=enums.Source.GRANOLA,
+            external_id="doc-1",
+        )
+    )
+
+    inbox = notes.list_inbox()
+    assert [item.id for item in inbox] == [granola_item.id]
+    assert inbox[0].sync_status == enums.SyncStatus.UP_TO_DATE
+
+
+def test_list_inbox_excludes_dismissed_unless_asked() -> None:
+    note, _ = notes.upsert_external_note(
+        models.NoteCreate(source=enums.Source.GRANOLA, external_id="doc-2")
+    )
+    notes.dismiss_note(note.id)
+
+    assert notes.list_inbox() == []
+    assert [i.id for i in notes.list_inbox(include_dismissed=True)] == [note.id]
+
+
+# ── update_note (PATCH semantics) ────────────────────────────────────────────
+
+
+def test_update_note_absent_field_untouched_explicit_null_clears() -> None:
+    opp_id = _insert_opportunity()
+    note = notes.create_note(opp_id, models.NoteCreate(title="original", body="body text"))
+
+    # absent `body` -> left alone; explicit `title: None` -> cleared.
+    updated = notes.update_note(note.id, models.NoteUpdate(title=None))
+    assert updated is not None
+    assert updated.title is None
+    assert updated.body == "body text"
+
+
+def test_update_note_attach_and_detach_via_opportunity_id() -> None:
+    opp_id = _insert_opportunity()
+    note = notes.create_note(None, models.NoteCreate(title="inbox item"))
+    assert note.opportunity_id is None
+
+    attached = notes.update_note(note.id, models.NoteUpdate(opportunity_id=opp_id))
+    assert attached is not None
+    assert attached.opportunity_id == opp_id
+
+    detached = notes.update_note(note.id, models.NoteUpdate(opportunity_id=None))
+    assert detached is not None
+    assert detached.opportunity_id is None
+
+
+def test_update_note_unknown_id_returns_none() -> None:
+    assert notes.update_note(999_999, models.NoteUpdate(title="x")) is None
+
+
+# ── delete_note ─────────────────────────────────────────────────────────────
+
+
+def test_delete_note() -> None:
+    note = notes.create_note(None, models.NoteCreate(title="to delete"))
+    assert notes.delete_note(note.id) is True
+    assert notes.get_note(note.id) is None
+    assert notes.delete_note(note.id) is False
+
+
+# ── dismiss_note ─────────────────────────────────────────────────────────────
+
+
+def test_dismiss_note_is_idempotent() -> None:
+    note = notes.create_note(None, models.NoteCreate(title="dismiss me"))
+    first = notes.dismiss_note(note.id)
+    second = notes.dismiss_note(note.id)
+    assert first is not None and first.dismissed_at is not None
+    assert second is not None and second.dismissed_at is not None
+
+
+def test_dismiss_note_unknown_id_returns_none() -> None:
+    assert notes.dismiss_note(999_999) is None
+
+
+# ── attach_note ─────────────────────────────────────────────────────────────
+
+
+def test_attach_note_to_existing_opportunity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import opportunities as opportunities_service
+
+    opp_id = _insert_opportunity("Acme")
+
+    def fake_get_opportunity(opportunity_id: int) -> models.OpportunityOut | None:
+        row = db.query_one("SELECT * FROM opportunities WHERE id = %s", (opportunity_id,))
+        return models.OpportunityOut(**row) if row else None
+
+    monkeypatch.setattr(opportunities_service, "get_opportunity", fake_get_opportunity)
+
+    note, _ = notes.upsert_external_note(
+        models.NoteCreate(source=enums.Source.GRANOLA, external_id="doc-3", title="meeting")
+    )
+    notes.dismiss_note(note.id)  # attach must un-dismiss it too
+
+    result = notes.attach_note(note.id, models.NoteAttachRequest(opportunity_id=opp_id))
+    assert result is not None
+    assert result.created_opportunity is False
+    assert result.note.opportunity_id == opp_id
+    assert result.note.dismissed_at is None
+    assert result.opportunity.id == opp_id
+
+
+def test_attach_note_creates_new_opportunity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import opportunities as opportunities_service
+
+    def fake_create_opportunity(payload: models.OpportunityCreate) -> models.OpportunityOut:
+        opp_id = _insert_opportunity(payload.company)
+        row = db.query_one("SELECT * FROM opportunities WHERE id = %s", (opp_id,))
+        assert row is not None
+        return models.OpportunityOut(**row)
+
+    monkeypatch.setattr(opportunities_service, "create_opportunity", fake_create_opportunity)
+
+    note = notes.create_note(None, models.NoteCreate(title="Inbound ping"))
+    result = notes.attach_note(
+        note.id,
+        models.NoteAttachRequest(new_opportunity=models.OpportunityCreate(company="NewCo")),
+    )
+    assert result is not None
+    assert result.created_opportunity is True
+    assert result.opportunity.company == "NewCo"
+    assert result.note.opportunity_id == result.opportunity.id
+
+
+def test_attach_note_creates_new_opportunity_with_poc() -> None:
+    """End-to-end (REAL create_opportunity, no monkeypatch): attaching an inbox note
+    and creating a new opportunity with poc_name creates + links the primary POC.
+    This is the Granola-sync half of PRD Amendment A."""
+    from app.services import opportunities as opportunities_service
+
+    note = notes.create_note(None, models.NoteCreate(title="Inbound ping"))
+    result = notes.attach_note(
+        note.id,
+        models.NoteAttachRequest(
+            new_opportunity=models.OpportunityCreate(company="Granola Co", poc_name="Sam Ortiz")
+        ),
+    )
+    assert result is not None
+    assert result.created_opportunity is True
+    assert result.opportunity.primary_contact_id is not None
+    contacts = opportunities_service.list_contacts(result.opportunity.id)
+    assert [c.name for c in contacts] == ["Sam Ortiz"]
+
+
+def test_attach_note_unknown_note_returns_none() -> None:
+    result = notes.attach_note(999_999, models.NoteAttachRequest(opportunity_id=1))
+    assert result is None
+
+
+def test_attach_note_unknown_opportunity_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import opportunities as opportunities_service
+
+    monkeypatch.setattr(opportunities_service, "get_opportunity", lambda _id: None)
+
+    note = notes.create_note(None, models.NoteCreate(title="x"))
+    result = notes.attach_note(note.id, models.NoteAttachRequest(opportunity_id=999_999))
+    assert result is None
+
+
+# ── upsert_external_note ─────────────────────────────────────────────────────
+
+
+def test_upsert_external_note_requires_external_id() -> None:
+    with pytest.raises(ValueError):
+        notes.upsert_external_note(models.NoteCreate(source=enums.Source.GRANOLA))
+
+
+def test_upsert_external_note_creates_then_dedups() -> None:
+    payload = models.NoteCreate(
+        kind=enums.Kind.MEETING,
+        title="First sync",
+        source=enums.Source.GRANOLA,
+        external_id="doc-42",
+        source_updated_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    note1, created1 = notes.upsert_external_note(payload)
+    assert created1 is True
+    assert note1.title == "First sync"
+
+    # Re-sync with "newer" upstream content: MVP must NOT overwrite.
+    resync_payload = payload.model_copy(
+        update={"title": "Updated title", "source_updated_at": datetime(2026, 2, 1, tzinfo=UTC)}
+    )
+    note2, created2 = notes.upsert_external_note(resync_payload)
+    assert created2 is False
+    assert note2.id == note1.id
+    assert note2.title == "First sync"  # untouched
+
+
+def test_upsert_external_note_never_resurrects_attach_or_dismiss(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import opportunities as opportunities_service
+
+    opp_id = _insert_opportunity()
+
+    def fake_get_opportunity(opportunity_id: int) -> models.OpportunityOut | None:
+        row = db.query_one("SELECT * FROM opportunities WHERE id = %s", (opportunity_id,))
+        return models.OpportunityOut(**row) if row else None
+
+    monkeypatch.setattr(opportunities_service, "get_opportunity", fake_get_opportunity)
+
+    payload = models.NoteCreate(source=enums.Source.GRANOLA, external_id="doc-99")
+    note, _ = notes.upsert_external_note(payload)
+    notes.attach_note(note.id, models.NoteAttachRequest(opportunity_id=opp_id))
+
+    note_again, created_again = notes.upsert_external_note(payload)
+    assert created_again is False
+    assert note_again.opportunity_id == opp_id  # still attached, not detached back to inbox

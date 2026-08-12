@@ -1,0 +1,53 @@
+"""Programmatic Alembic runner — shared by `app.seed` and the test suite.
+
+Wraps the Alembic Python API so dev tooling doesn't shell out to the CLI. The
+connection URL still comes from `app.config` (see `alembic/env.py`), so whichever
+database the settings point at is the one that gets migrated.
+"""
+
+from pathlib import Path
+
+from alembic.config import Config
+
+from alembic import command
+
+_BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+# Reverse dependency order + Alembic's own bookkeeping table. Used by reset().
+_ALL_TABLES = (
+    "opportunity_contacts",
+    "sync_state",
+    "status_changes",
+    "emails",
+    "notes",
+    "contacts",
+    "opportunities",
+    "alembic_version",
+)
+
+
+def _config() -> Config:
+    cfg = Config(str(_BACKEND_DIR / "alembic.ini"))
+    # Make script discovery + app import work regardless of the caller's cwd.
+    cfg.set_main_option("script_location", str(_BACKEND_DIR / "alembic"))
+    cfg.set_main_option("prepend_sys_path", str(_BACKEND_DIR))
+    return cfg
+
+
+def upgrade_head() -> None:
+    """Bring the configured database up to the latest revision (idempotent)."""
+    command.upgrade(_config(), "head")
+
+
+def reset() -> None:
+    """Drop every app table (incl. `alembic_version`), then rebuild to head.
+
+    A clean-slate rebuild for dev seeding and the test database. Destructive.
+    """
+    from app.db import get_conn
+
+    with get_conn() as conn:
+        for table in _ALL_TABLES:
+            conn.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
+        conn.execute("DROP FUNCTION IF EXISTS set_updated_at() CASCADE")
+    upgrade_head()

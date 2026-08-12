@@ -1,0 +1,35 @@
+{
+  "_fixture_note": "BONUS fixture (not one of the two required deliverables) \u2014 captured live from GET {GRANOLA_BASE_URL}/folders. Included because folder representation is a SPIKE-2 question. Names redacted; ids/shape exact. NOTE: the `cursor` value is SYNTHETIC \u2014 the live cursor is a base64 blob that embeds real folder/document identifiers, so it was replaced. Shape and encoding are faithful; contents are fake.",
+  "folders": [
+    {
+      "object": "folder",
+      "id": "fol_y2FP5TsHNmR7rg",
+      "name": "Acme Inc \u2013 Sr SE \u2013 Recruiter A",
+      "parent_folder_id": "fol_Kbqe1Uz1y1Psr4",
+      "space_id": null
+    },
+    {
+      "object": "folder",
+      "id": "fol_uvCcq4woT3RKYQ",
+      "name": "Widget Co - Lead SWE - Recruiter B",
+      "parent_folder_id": "fol_GNooGqNH3fEo2D",
+      "space_id": null
+    },
+    {
+      "object": "folder",
+      "id": "fol_GNooGqNH3fEo2D",
+      "name": "Jobs Active",
+      "parent_folder_id": null,
+      "space_id": null
+    },
+    {
+      "object": "folder",
+      "id": "fol_9Wzn9xLxfTfIvD",
+      "name": "tbd - Acme Recruiter Contact",
+      "parent_folder_id": "fol_GNooGqNH3fEo2D",
+      "space_id": null
+    }
+  ],
+  "hasMore": true,
+  "cursor": "eyJuYW1lIjoiRXhhbXBsZSBDbyAtIEV4YW1wbGUgUm9sZSAtIEV4YW1wbGUgQ29udGFjdCIsImlkIjoiMDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAwIn0"
+}

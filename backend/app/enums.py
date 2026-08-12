@@ -1,0 +1,148 @@
+"""Shared closed sets — the single Python source of truth.
+
+FROZEN CONTRACT (WP0.2). Mirrored by hand in `frontend/src/lib/enums.ts`.
+**If you change anything here, change the TS file in the same commit.**
+
+Why app-layer enums stored as TEXT instead of Postgres ENUM types: adding or
+renaming a status becomes a one-file code change instead of a DDL migration
+(PRD §4). The DB stores plain TEXT; validation lives in Pydantic.
+"""
+
+from enum import StrEnum
+
+
+class Status(StrEnum):
+    """`opportunities.status` — the pipeline stage (PRD §5)."""
+
+    # --- pipeline (funnel columns, in this order) ---
+    BOOKMARK = "bookmark"
+    APPLYING = "applying"
+    APPLIED = "applied"
+    INTERVIEWING = "interviewing"
+    NEGOTIATING = "negotiating"
+
+    # --- terminal / parked (collapsed into the funnel's "other" bucket) ---
+    ON_HOLD = "on_hold"
+    NOT_INTERESTED = "not_interested"
+    RECRUITER_LOOKING = "recruiter_looking"
+    NOT_SELECTED = "not_selected"
+    NO_RESPONSE = "no_response"
+    ARCHIVED = "archived"
+
+
+#: Funnel columns, left → right. Order is meaningful — the UI renders it as-is.
+PIPELINE_STATUSES: tuple[Status, ...] = (
+    Status.BOOKMARK,
+    Status.APPLYING,
+    Status.APPLIED,
+    Status.INTERVIEWING,
+    Status.NEGOTIATING,
+)
+
+#: Terminal / parked. Hidden from the grid unless `include_terminal=true`,
+#: and collapsed into a single "other" bucket in the funnel bar.
+TERMINAL_STATUSES: tuple[Status, ...] = (
+    Status.ON_HOLD,
+    Status.NOT_INTERESTED,
+    Status.RECRUITER_LOOKING,
+    Status.NOT_SELECTED,
+    Status.NO_RESPONSE,
+    Status.ARCHIVED,
+)
+
+DEFAULT_STATUS: Status = Status.BOOKMARK
+
+
+def is_terminal(status: Status | str) -> bool:
+    """True for terminal/parked statuses (hidden from the default grid view)."""
+    return Status(status) in TERMINAL_STATUSES
+
+
+class Kind(StrEnum):
+    """`notes.kind` — single-table inheritance discriminator (PRD §2.5).
+
+    A meeting IS a note with extra columns. `kind='note'` → meeting-only columns
+    (meeting_type, attendees, transcript) are NULL.
+    """
+
+    NOTE = "note"
+    MEETING = "meeting"
+
+
+class MeetingType(StrEnum):
+    """`notes.meeting_type` — only set when `kind='meeting'`."""
+
+    IN_PERSON = "in_person"
+    ZOOM = "zoom"
+    TEAMS = "teams"
+    PHONE = "phone"
+    OTHER = "other"
+
+
+class WorkMode(StrEnum):
+    """`opportunities.work_mode`."""
+
+    REMOTE = "remote"
+    HYBRID = "hybrid"
+    ONSITE = "onsite"
+
+
+class Source(StrEnum):
+    """PROVENANCE — which writer created the row (`notes.source`, `emails.source`).
+
+    This is the "N writers, one service layer" column from PRD §2.3: manual form,
+    Granola ingester, future email sync, future LLM extractor all write the same
+    tables and stamp who they were. Buys dedup, safe re-ingest, and debugging.
+
+    Valid per table:
+      * notes.source  → manual | granola | email | llm
+      * emails.source → manual | gmail
+
+    NOT to be confused with `OpportunitySource` (how the *lead* arrived).
+    """
+
+    MANUAL = "manual"
+    GRANOLA = "granola"
+    EMAIL = "email"
+    LLM = "llm"
+    GMAIL = "gmail"
+
+
+class OpportunitySource(StrEnum):
+    """`opportunities.source` — how the lead arrived (PRD §4).
+
+    Distinct from `Source` (provenance). Kept separate so the two never blur.
+    """
+
+    RECRUITER = "recruiter"
+    INBOUND = "inbound"
+    REFERRAL = "referral"
+    JOB_BOARD = "job_board"
+
+
+class SyncStatus(StrEnum):
+    """Per-item categorization returned by `POST /api/granola/sync` (PRD §8).
+
+    * NEW              — external_id not in the DB → row was inserted.
+    * UPDATE_AVAILABLE — row exists but Granola's updated_at is newer than the
+                         stored `source_updated_at`. MVP does NOT overwrite;
+                         it only badges. (Reconciliation is PRD §10, Phase 2.)
+    * UP_TO_DATE       — row exists and is current. No write.
+    """
+
+    NEW = "new"
+    UPDATE_AVAILABLE = "update_available"
+    UP_TO_DATE = "up_to_date"
+
+
+class TimelineEventType(StrEnum):
+    """Discriminator for the merged activity timeline (see `models.TimelineEvent`).
+
+    `note` and `meeting` both come from the `notes` table, split by `notes.kind`
+    so the frontend can switch on one field and render distinct cards.
+    """
+
+    NOTE = "note"
+    MEETING = "meeting"
+    EMAIL = "email"
+    STATUS_CHANGE = "status_change"

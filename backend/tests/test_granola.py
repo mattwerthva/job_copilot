@@ -192,6 +192,78 @@ def test_list_documents_clamps_page_size_to_the_live_api_maximum(
     assert seen_page_sizes == ["30"]
 
 
+def test_list_documents_retries_on_429_and_honours_retry_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Granola documents 25 req/5s burst / 5 req/s sustained and sends no
+    `X-RateLimit-*` headers, so a 429 is the only signal we get. Today's
+    sequential sync runs at ~3 req/s and never trips it — this is the insurance
+    that has to exist before the N+1 detail loop is ever parallelised."""
+    monkeypatch.setattr(
+        granola_client, "get_settings", lambda: Settings(granola_api_key="grn_testkey")
+    )
+    slept: list[float] = []
+    monkeypatch.setattr(granola_client.time, "sleep", slept.append)
+
+    responses = [
+        httpx.Response(429, headers={"Retry-After": "2"}, json={"error": "rate_limited"}),
+        httpx.Response(429, json={"error": "rate_limited"}),  # no header -> backoff
+        httpx.Response(200, json={"notes": [], "hasMore": False, "cursor": None}),
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return responses.pop(0)
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(httpx, "Client", functools.partial(httpx.Client, transport=transport))
+
+    assert granola_client.list_documents() == []
+    assert slept == [2.0, 2.0]  # Retry-After, then 1.0 * 2**1
+
+
+def test_list_documents_gives_up_after_max_retries_on_429(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        granola_client, "get_settings", lambda: Settings(granola_api_key="grn_testkey")
+    )
+    monkeypatch.setattr(granola_client.time, "sleep", lambda _seconds: None)
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(429, json={"error": "rate_limited"})
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(httpx, "Client", functools.partial(httpx.Client, transport=transport))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        granola_client.list_documents()
+    assert attempts == 4
+
+
+def test_server_errors_are_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only 429 is retried — a genuine failure must surface immediately rather
+    than stalling the sync for tens of seconds first."""
+    monkeypatch.setattr(
+        granola_client, "get_settings", lambda: Settings(granola_api_key="grn_testkey")
+    )
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(500, json={"error": "boom"})
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(httpx, "Client", functools.partial(httpx.Client, transport=transport))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        granola_client.list_documents()
+    assert attempts == 1
+
+
 def test_get_document_returns_none_on_404(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         granola_client, "get_settings", lambda: Settings(granola_api_key="grn_testkey")
@@ -354,49 +426,119 @@ def test_sync_never_resurrects_attached_or_dismissed_note(
     assert still_attached.dismissed_at is None
 
 
-def test_sync_advances_cursor_and_second_run_passes_it_through(
+def _recording_list_documents(
+    monkeypatch: pytest.MonkeyPatch, docs: list[dict]
+) -> list[datetime | None]:
+    """Stub `list_documents` to return `docs`, recording each `updated_since`."""
+    seen: list[datetime | None] = []
+
+    def fake_list_documents(updated_since: datetime | None = None, limit: int = 100) -> list:
+        seen.append(updated_since)
+        return docs
+
+    monkeypatch.setattr(granola_client, "list_documents", fake_list_documents)
+    return seen
+
+
+def test_sync_cursor_comes_from_the_newest_document_not_the_local_clock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cursor bug: it used to be `datetime.now()` at run start — a local
+    wall clock compared against Granola's server-side `updated_at`, so anything
+    behind it (clock skew, a mid-run edit, an over-eager seed) was permanently
+    unreachable. It must now be derived from the data we actually received."""
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    newest = datetime(2026, 8, 2, 10, 0, tzinfo=UTC)
+    docs = [
+        _doc("not_a", "Meeting A", "2026-08-01T10:00:00.000Z"),
+        _doc("not_b", "Meeting B", "2026-08-02T10:00:00.000Z"),
+    ]
+    _recording_list_documents(monkeypatch, docs)
+
+    result = granola.sync()
+
+    overlap = timedelta(minutes=Settings().granola_cursor_overlap_minutes)
+    assert granola.get_last_synced_at() == newest - overlap
+    assert result.cursor_to == newest - overlap
+    assert result.cursor_to < result.ran_at  # NOT the run's start time
+
+
+def test_sync_leaves_the_cursor_untouched_when_nothing_comes_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A zero-document run is not evidence that we are caught up to *now*."""
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    stored = datetime(2026, 8, 1, tzinfo=UTC)
+    granola.set_last_synced_at(stored)
+    _recording_list_documents(monkeypatch, [])
+
+    result = granola.sync()
+
+    assert granola.get_last_synced_at() == stored
+    assert result.cursor_to == stored
+
+
+def test_sync_second_run_passes_the_stored_cursor_back_through(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(granola_client, "is_configured", lambda: True)
     assert granola.get_last_synced_at() is None
 
-    seen_updated_since: list[datetime | None] = []
-
-    def fake_list_documents(updated_since: datetime | None = None, limit: int = 100) -> list:
-        seen_updated_since.append(updated_since)
-        return []
-
-    monkeypatch.setattr(granola_client, "list_documents", fake_list_documents)
+    docs = [_doc("not_a", "Meeting A", "2026-08-01T10:00:00.000Z")]
+    seen = _recording_list_documents(monkeypatch, docs)
 
     first = granola.sync()
     cursor_after_first = granola.get_last_synced_at()
     assert cursor_after_first is not None
-    # first run had no stored cursor -> falls back to the lookback window
-    assert seen_updated_since[0] is not None
-    assert seen_updated_since[0] < first.ran_at
+    # first run had no stored cursor -> falls back to the initial lookback window
+    assert seen[0] is not None
+    assert seen[0] < first.ran_at
 
     granola.sync()
-    # second run's cursor is exactly what the first run wrote
-    assert seen_updated_since[1] == cursor_after_first
+    assert seen[1] == cursor_after_first
 
 
-def test_sync_force_full_ignores_stored_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sync_lookback_everything_sends_no_filter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The recovery setting: no `updated_after` bound at all."""
     monkeypatch.setattr(granola_client, "is_configured", lambda: True)
     granola.set_last_synced_at(datetime.now(UTC))
+    seen = _recording_list_documents(monkeypatch, [])
 
-    seen_updated_since: list[datetime | None] = []
+    result = granola.sync(lookback=enums.SyncLookback.EVERYTHING)
 
-    def fake_list_documents(updated_since: datetime | None = None, limit: int = 100) -> list:
-        seen_updated_since.append(updated_since)
-        return []
+    assert seen == [None]
+    assert result.cursor_from is None
 
-    monkeypatch.setattr(granola_client, "list_documents", fake_list_documents)
 
-    granola.sync(force_full=True)
+@pytest.mark.parametrize(
+    ("lookback", "days"),
+    [(enums.SyncLookback.DAYS_7, 7), (enums.SyncLookback.DAYS_90, 90)],
+)
+def test_sync_fixed_lookback_windows_ignore_the_stored_cursor(
+    monkeypatch: pytest.MonkeyPatch, lookback: enums.SyncLookback, days: int
+) -> None:
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    granola.set_last_synced_at(datetime.now(UTC))  # a cursor that would return nothing
+    seen = _recording_list_documents(monkeypatch, [])
 
-    lookback_floor = datetime.now(UTC) - timedelta(days=31)
-    assert seen_updated_since[0] is not None
-    assert seen_updated_since[0] > lookback_floor  # used the lookback window, not the stored cursor
+    granola.sync(lookback=lookback)
+
+    assert seen[0] is not None
+    expected = datetime.now(UTC) - timedelta(days=days)
+    assert abs((seen[0] - expected).total_seconds()) < 60
+
+
+def test_sync_router_accepts_the_lookback_dial(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    seen = _recording_list_documents(monkeypatch, [])
+    client = TestClient(app)
+
+    assert client.post("/api/granola/sync?lookback=everything").status_code == 200
+    assert client.post("/api/granola/sync").status_code == 200  # defaults to the cursor
+    assert client.post("/api/granola/sync?lookback=nonsense").status_code == 422
+
+    assert seen[0] is None  # everything -> unfiltered
+    assert seen[1] is not None  # since_last_sync -> initial lookback (no cursor stored)
 
 
 # ══════════════════════════════════════════════════════════════════════════

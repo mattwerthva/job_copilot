@@ -9,7 +9,7 @@ and writing back is an explicit non-goal (PRD §1).
 
 from fastapi import APIRouter, Query
 
-from app.enums import Source
+from app.enums import DEFAULT_SYNC_LOOKBACK, Source, SyncLookback
 from app.models import GranolaSyncResult, InboxItem
 from app.services import granola as granola_service
 from app.services import notes as notes_service
@@ -19,14 +19,17 @@ router = APIRouter(prefix="/api/granola", tags=["granola"])
 
 @router.post("/sync", response_model=GranolaSyncResult)
 def sync(
-    force_full: bool = Query(default=False, description="ignore the cursor and re-scan"),
+    lookback: SyncLookback = Query(
+        default=DEFAULT_SYNC_LOOKBACK,
+        description="how far back to reach: since_last_sync | 7d | 90d | everything",
+    ),
 ) -> GranolaSyncResult:
     """Pull recent meetings into the unassigned inbox.
 
     Returns 200 even with no `grn_` key — the result carries `skipped_reason`.
     → `services.granola.sync`
     """
-    return granola_service.sync(force_full=force_full)
+    return granola_service.sync(lookback=lookback)
 
 
 @router.get("/inbox", response_model=list[InboxItem])

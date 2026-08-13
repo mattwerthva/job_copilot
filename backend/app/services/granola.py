@@ -30,7 +30,14 @@ from datetime import UTC, datetime, timedelta
 from app import granola_client
 from app.config import get_settings
 from app.db import execute, query_one
-from app.enums import Kind, Source, SyncStatus
+from app.enums import (
+    DEFAULT_SYNC_LOOKBACK,
+    SYNC_LOOKBACK_DAYS,
+    Kind,
+    Source,
+    SyncLookback,
+    SyncStatus,
+)
 from app.models import Attendee, GranolaSyncItem, GranolaSyncResult, NoteCreate
 from app.services import notes as notes_service
 
@@ -93,15 +100,61 @@ def _map_document(doc: dict) -> NoteCreate:
     )
 
 
-def sync(force_full: bool = False) -> GranolaSyncResult:
+def _resolve_cursor_from(lookback: SyncLookback, ran_at: datetime) -> datetime | None:
+    """Turn a lookback-dial setting into the `updated_after` bound to request.
+
+    `None` means "no filter at all" (EVERYTHING) — the recovery setting.
+    """
+    if lookback is SyncLookback.EVERYTHING:
+        return None
+
+    days = SYNC_LOOKBACK_DAYS.get(lookback)
+    if days is not None:
+        return ran_at - timedelta(days=days)
+
+    # SINCE_LAST_SYNC: the stored cursor, or the initial lookback on a first run.
+    stored = get_last_synced_at()
+    if stored is not None:
+        return stored
+    return ran_at - timedelta(days=get_settings().granola_initial_lookback_days)
+
+
+def _next_cursor(payloads: list[NoteCreate]) -> datetime | None:
+    """The cursor to store after a run: newest `updated_at` received − overlap.
+
+    Derived from the DATA, never from the local wall clock. The old code stored
+    the run's start time, which is a one-way ratchet measured on a different
+    clock than the `updated_at` values it gets compared against: anything behind
+    it — a note updated mid-run, a note the cursor skipped past, plain clock
+    skew — became permanently unreachable, because the cursor only ever moved
+    forward. Basing it on what we actually received makes the cursor a fact
+    about the feed instead of a guess about time.
+
+    Returns `None` when the run received nothing datable, in which case the
+    caller must leave the stored cursor alone: a zero-document run is not
+    evidence that we are caught up to *now*.
+
+    Note this deliberately does NOT ratchet forward. A wide lookback whose
+    newest note is old will pull the cursor backwards, and that is fine — the
+    upsert is idempotent and re-fetching cannot un-attach or un-dismiss
+    anything, so the only cost of overlap is a few seconds.
+    """
+    stamps = [p.source_updated_at for p in payloads if p.source_updated_at is not None]
+    if not stamps:
+        return None
+    overlap = timedelta(minutes=get_settings().granola_cursor_overlap_minutes)
+    return max(stamps) - overlap
+
+
+def sync(lookback: SyncLookback = DEFAULT_SYNC_LOOKBACK) -> GranolaSyncResult:
     """`POST /api/granola/sync` — pull recent meetings into the inbox (PRD §8).
 
     Steps:
       1. If no `grn_` key is configured, return a 200-shaped result with
          `skipped_reason` set and empty `items`. Never raise for a missing key.
-      2. Cursor: `get_last_synced_at()`, or `now - granola_initial_lookback_days`
-         when it is null / `force_full=True`. Record it as `cursor_from`.
-      3. Fetch documents updated since the cursor via `granola_client`
+      2. Resolve the lookback dial to an `updated_after` bound (`cursor_from`):
+         the stored cursor, a fixed window, or `None` for "everything".
+      3. Fetch documents updated since that bound via `granola_client`
          (paginating until exhausted).
       4. Map each document to a `NoteCreate` with `kind='meeting'`,
          `source='granola'`, `external_id=<granola doc id>`,
@@ -113,8 +166,9 @@ def sync(force_full: bool = False) -> GranolaSyncResult:
                               than the stored `source_updated_at`. MVP badges
                               only; it does NOT overwrite (Phase 2 reconciles).
            UP_TO_DATE       — row existed and is current
-      6. Write `cursor_to` (the run start time) back to `sync_state` and return
-         the tallied `GranolaSyncResult`.
+      6. Store `cursor_to` — the newest `updated_at` received minus a small
+         overlap (`_next_cursor`) — and return the tallied `GranolaSyncResult`.
+         A run that received nothing leaves the stored cursor untouched.
 
     Idempotent: running twice in a row yields zero NEW and no duplicate rows.
     Latency caveat (PRD §8): Granola only exposes notes once it has generated a
@@ -125,10 +179,7 @@ def sync(force_full: bool = False) -> GranolaSyncResult:
     if not granola_client.is_configured():
         return GranolaSyncResult(ran_at=ran_at, skipped_reason=_SKIPPED_NO_KEY)
 
-    settings = get_settings()
-    cursor_from = None if force_full else get_last_synced_at()
-    if cursor_from is None:
-        cursor_from = ran_at - timedelta(days=settings.granola_initial_lookback_days)
+    cursor_from = _resolve_cursor_from(lookback, ran_at)
 
     try:
         documents = granola_client.list_documents(updated_since=cursor_from, limit=100)
@@ -138,10 +189,12 @@ def sync(force_full: bool = False) -> GranolaSyncResult:
         return GranolaSyncResult(ran_at=ran_at, skipped_reason=_SKIPPED_NO_KEY)
 
     items: list[GranolaSyncItem] = []
+    payloads: list[NoteCreate] = []
     new_count = update_available_count = up_to_date_count = 0
 
     for doc in documents:
         payload = _map_document(doc)
+        payloads.append(payload)
         note, created = notes_service.upsert_external_note(payload)
 
         if created:
@@ -178,12 +231,18 @@ def sync(force_full: bool = False) -> GranolaSyncResult:
             )
         )
 
-    set_last_synced_at(ran_at)
+    cursor_to = _next_cursor(payloads)
+    if cursor_to is not None:
+        set_last_synced_at(cursor_to)
+    else:
+        # Nothing datable came back — report the cursor that is still stored,
+        # rather than pretending this run advanced anything.
+        cursor_to = get_last_synced_at()
 
     return GranolaSyncResult(
         ran_at=ran_at,
         cursor_from=cursor_from,
-        cursor_to=ran_at,
+        cursor_to=cursor_to,
         fetched=len(documents),
         new_count=new_count,
         update_available_count=update_available_count,

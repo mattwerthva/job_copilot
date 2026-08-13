@@ -274,7 +274,17 @@ Frontend calls go through `frontend/src/lib/api.ts`; dev proxy sends `/api/*` �
 
 - **Auth:** workspace API key prefixed `grn_`, from `backend/.env` (`GRANOLA_API_KEY`), never committed. Base: `https://public-api.granola.ai/v1`.
 - **Pull model:** on-demand (a "Sync now" button; optional interval later). No webhooks — the read API doesn't push.
-- **Cursor:** store `last_synced_at`; request notes updated since then.
+- **Cursor:** store `last_synced_at`; request notes updated since then. The stored
+  value is the newest `updated_at` actually received minus a small overlap — never
+  the local clock (which is a different clock than the one those stamps come from,
+  so a forward-only cursor silently strands anything behind it). A run that returns
+  nothing leaves the cursor where it is.
+- **Lookback dial:** "Sync now" takes `lookback` — `since_last_sync` (default) |
+  `7d` | `90d` | `everything`. A fixed lookback *is* a cursor with a larger overlap,
+  so the overlap is exposed as the knob rather than hidden behind a boolean.
+  `everything` drops the filter entirely and is the recovery path; reaching too far
+  back is always safe (the upsert is idempotent and never un-attaches or
+  un-dismisses).
 - **Categorization on sync** (per pulled item): not in DB → **New**; in DB but Granola `source_updated_at` is newer → **Update available**; else **Up to date**.
 - **Dedup:** `(source='granola', external_id=<granola doc id>)`.
 - **Latency caveat:** the API only returns notes that already have a generated

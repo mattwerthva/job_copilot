@@ -139,16 +139,36 @@ Hand-typed notes (no calendar event) come back with full summaries, so they inge
 identically to recorded meetings. Re-sync is idempotent: an existing row is never
 overwritten, and attaching or dismissing a note survives future syncs.
 
+**The sync cursor.** `sync_state.last_synced_at` is derived from the newest
+`updated_at` we actually received, minus a small overlap
+(`granola_cursor_overlap_minutes`, default 5) — never from the local clock, and
+never advanced by a run that came back empty. Comparing a local wall clock against
+Granola's server-side `updated_at` made the cursor a one-way ratchet: anything
+behind it (clock skew, a note edited mid-run, a cursor planted before we had ever
+read the workspace) was unreachable forever, since the cursor only moved forward.
+Seeding therefore plants **no** cursor — an empty `sync_state` is what makes the
+first sync a real first sync.
+
+**The lookback dial.** "Sync now" takes a `lookback` — `since_last_sync` (default,
+the stored cursor), `7d`, `90d`, or `everything` (no filter). A fixed lookback and
+a high-water-mark cursor are the same mechanism at different settings, so the
+overlap is simply the knob. `everything` is the recovery setting: reaching further
+back is always safe because the upsert is idempotent and can't un-attach or
+un-dismiss anything.
+
 ## Known limitations (deferred to Phase 2)
 
 * **`update_available` is a badge with no resolve action.** Sync flags that Granola
   has a newer version but never overwrites the stored row — reconciliation is the
   Phase 2 feature, and half-building it is worse than an honest badge.
-* **`force_full` sync is ~20s** for 53 notes: Granola's list envelope is thin, so
-  each row needs its own `GET /notes/{id}`. The UI never triggers it; don't add a
-  "full resync" button without concurrency.
-* **`force_full` resets untriaged `new` badges** to `up_to_date`. Incremental syncs
-  don't.
+* **A wide lookback is slow — ~20s for 57 notes.** Granola's list envelope is thin,
+  so every row needs its own `GET /notes/{id}`, and that loop is sequential (~3
+  req/s). Parallelising it would blow the documented 25-req/5s burst limit
+  immediately; the 429 backoff in `granola_client` exists so that change is
+  survivable, but it hasn't been made.
+* **A re-sync resets untriaged `new` badges** to `up_to_date`: the badge records
+  what the last sync did, not what you've triaged. Widening the dial re-reads notes
+  you already have and clears their `new` flag.
 * **`attach → new_opportunity` isn't transactional** across service modules, since
   connections are per-call. Ordered safely (the opportunity is created first), but a
   failure mid-way can leave an empty opportunity.

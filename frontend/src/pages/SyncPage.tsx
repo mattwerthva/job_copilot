@@ -4,7 +4,9 @@
 //  - `update_available` is a BADGE ONLY — the MVP never overwrites an existing
 //    row on re-sync, so there is intentionally no "pull update" action here.
 //  - Re-running sync is idempotent — running it twice should look boring, not
-//    duplicate the inbox (the query is simply invalidated + refetched).
+//    duplicate the inbox (the query is simply invalidated + refetched). That is
+//    also what makes the lookback dial safe: a wider window just re-reads notes
+//    we already have, it never re-opens attached or dismissed ones.
 //  - `POST /granola/sync` always returns 200, even with no API key configured
 //    (`skipped_reason` set, `items` empty) — that's rendered as a clear
 //    "Granola not configured" state, never as an error.
@@ -31,6 +33,7 @@ import {
   type NoteAttachRequest,
   type OpportunityListItem,
 } from "../lib/api";
+import { SYNC_LOOKBACKS, SYNC_LOOKBACK_LABELS, type SyncLookback } from "../lib/enums";
 import SyncInboxList from "../components/SyncInboxList";
 import { MOCK_INBOX_ITEMS, MOCK_OPPORTUNITIES } from "../components/SyncMockData";
 
@@ -49,6 +52,7 @@ function errorMessage(error: unknown): string {
 export default function SyncPage() {
   const queryClient = useQueryClient();
   const [lastSyncResult, setLastSyncResult] = useState<GranolaSyncResult | null>(null);
+  const [lookback, setLookback] = useState<SyncLookback>("since_last_sync");
 
   const healthQuery = useQuery({ queryKey: queryKeys.health, queryFn: getHealth });
 
@@ -81,7 +85,7 @@ export default function SyncPage() {
   });
 
   const syncMutation = useMutation({
-    mutationFn: () => syncGranola(),
+    mutationFn: () => syncGranola({ lookback }),
     onSuccess: (result) => {
       setLastSyncResult(result);
       queryClient.invalidateQueries({ queryKey: queryKeys.inbox() });
@@ -124,14 +128,31 @@ export default function SyncPage() {
             Pull recorded meetings from Granola, then attach them to an opportunity.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => syncMutation.mutate()}
-          disabled={syncMutation.isPending}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:bg-slate-400"
-        >
-          {syncMutation.isPending ? "Syncing..." : "Sync now"}
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => syncMutation.mutate()}
+            disabled={syncMutation.isPending}
+            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:bg-slate-400"
+          >
+            {syncMutation.isPending ? "Syncing..." : "Sync now"}
+          </button>
+          <label className="flex items-center gap-2 text-sm text-slate-500">
+            looking back
+            <select
+              value={lookback}
+              onChange={(event) => setLookback(event.target.value as SyncLookback)}
+              disabled={syncMutation.isPending}
+              className="rounded-md border border-slate-300 px-2 py-1.5 text-sm text-slate-700 disabled:cursor-not-allowed disabled:bg-slate-100"
+            >
+              {SYNC_LOOKBACKS.map((option) => (
+                <option key={option} value={option}>
+                  {SYNC_LOOKBACK_LABELS[option]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
 
       {syncMutation.isError && (

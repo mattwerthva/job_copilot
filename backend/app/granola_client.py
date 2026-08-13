@@ -28,6 +28,7 @@ were corrected to match the above.
 """
 
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,43 @@ def _iso(value: datetime) -> str:
     return value.strftime("%Y-%m-%dT%H:%M:%S") + f".{value.microsecond // 1000:03d}Z"
 
 
+#: Documented limits (docs.granola.ai/introduction): 25 requests / 5s burst,
+#: 5 req/s sustained, `429` on exceed, and *no* `X-RateLimit-*` headers — a live
+#: probe on 2026-08-13 confirmed none come back. A full sync currently runs at
+#: ~3.1 req/s (the N+1 detail loop is sequential), comfortably under the burst
+#: budget, so this backoff is insurance rather than a hot path: the moment that
+#: loop is parallelised it blows the burst limit immediately.
+_MAX_RETRIES = 4
+_BACKOFF_BASE_SECONDS = 1.0
+
+
+def _retry_delay(response: httpx.Response, attempt: int) -> float:
+    """Seconds to wait before retry `attempt` (0-based), honouring `Retry-After`."""
+    retry_after = response.headers.get("Retry-After")
+    if retry_after:
+        try:
+            return max(0.0, float(retry_after))
+        except ValueError:
+            pass  # HTTP-date form — fall through to exponential backoff
+    return _BACKOFF_BASE_SECONDS * (2**attempt)
+
+
+def _get(client: httpx.Client, url: str, params: dict[str, Any] | None = None) -> httpx.Response:
+    """`client.get` with exponential backoff on `429 Too Many Requests`.
+
+    Retries only on 429 — every other status (including 5xx) is returned as-is
+    for the caller to raise on, so a genuine API failure surfaces immediately
+    instead of being retried into a 30s stall. Returns the final response after
+    `_MAX_RETRIES` attempts, still 429, and lets `raise_for_status` complain.
+    """
+    for attempt in range(_MAX_RETRIES):
+        response = client.get(url, params=params)
+        if response.status_code != 429 or attempt == _MAX_RETRIES - 1:
+            return response
+        time.sleep(_retry_delay(response, attempt))
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
 #: Live probe found beyond SPIKE-2 (during WP1.4 build): `page_size` above 30
 #: 400s with `{"code": "VALIDATION_ERROR", ..., "issue": "Number must be less
 #: than or equal to 30"}`. Not in the spike's documented findings (they only
@@ -102,7 +140,7 @@ def _list_note_summaries(
         request_params = dict(params)
         if cursor:
             request_params["cursor"] = cursor
-        resp = client.get("notes", params=request_params)
+        resp = _get(client, "notes", params=request_params)
         resp.raise_for_status()
         data = resp.json()
         items.extend(data.get("notes", []))
@@ -144,7 +182,7 @@ def list_documents(
 
 
 def _get_document(client: httpx.Client, document_id: str) -> dict[str, Any] | None:
-    resp = client.get(f"notes/{document_id}")
+    resp = _get(client, f"notes/{document_id}")
     if resp.status_code == 404:
         return None
     resp.raise_for_status()

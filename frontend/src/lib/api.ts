@@ -13,6 +13,7 @@ import type {
   OpportunitySource,
   Source,
   Status,
+  SyncLookback,
   SyncStatus,
   WorkMode,
 } from "./enums";
@@ -484,8 +485,14 @@ export const getFunnel = () => get<Funnel>("/funnel");
 
 // ── Granola (read-only) ─────────────────────────────────────────────────────
 
-/** Returns 200 even with no key configured — check `skipped_reason`. */
-export const syncGranola = (params?: { force_full?: boolean }) =>
+/**
+ * Returns 200 even with no key configured — check `skipped_reason`.
+ *
+ * `lookback` is the dial: how far back this run reaches. Defaults to
+ * `since_last_sync` (the stored cursor); `everything` drops the filter entirely
+ * and is the recovery setting.
+ */
+export const syncGranola = (params?: { lookback?: SyncLookback }) =>
   post<GranolaSyncResult>(`/granola/sync${qs({ ...params })}`);
 
 export const getGranolaInbox = (params?: { include_dismissed?: boolean }) =>

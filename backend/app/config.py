@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     granola_base_url: str = "https://public-api.granola.ai/v1"
     # How many days back the first sync (no cursor yet) reaches.
     granola_initial_lookback_days: int = 30
+    # Safety margin subtracted when the cursor is derived from the newest
+    # `updated_at` we actually received: covers notes edited *during* a run and
+    # any clock skew between us and Granola. Re-fetching is free (the upsert is
+    # idempotent); missing a note is not.
+    granola_cursor_overlap_minutes: int = 5
 
     @property
     def cors_origin_list(self) -> list[str]:

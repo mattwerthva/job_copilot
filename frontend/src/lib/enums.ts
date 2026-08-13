@@ -121,6 +121,17 @@ export const SYNC_STATUS_LABELS: Record<SyncStatus, string> = {
   up_to_date: "Up to date",
 };
 
+/** How far back "Sync now" reaches — the lookback dial (PRD §8). */
+export const SYNC_LOOKBACKS = ["since_last_sync", "7d", "90d", "everything"] as const;
+export type SyncLookback = (typeof SYNC_LOOKBACKS)[number];
+
+export const SYNC_LOOKBACK_LABELS: Record<SyncLookback, string> = {
+  since_last_sync: "since last sync",
+  "7d": "last 7 days",
+  "90d": "last 90 days",
+  everything: "everything",
+};
+
 // ── Timeline ────────────────────────────────────────────────────────────────
 
 /** Discriminator for the merged activity timeline (see `TimelineEvent` in api.ts). */

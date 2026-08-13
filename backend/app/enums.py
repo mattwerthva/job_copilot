@@ -135,6 +135,36 @@ class SyncStatus(StrEnum):
     UP_TO_DATE = "up_to_date"
 
 
+class SyncLookback(StrEnum):
+    """How far back `POST /api/granola/sync` reaches — the "lookback dial".
+
+    A fixed lookback and a high-water-mark cursor are the same mechanism at
+    different settings (a lookback is a cursor with an infinite overlap), so the
+    overlap is the knob and the user gets to turn it. Replaces the old
+    `force_full` boolean, which secretly meant "30 days" and was unreachable
+    from the UI.
+
+    * SINCE_LAST_SYNC — the stored `sync_state` cursor (falls back to
+                        `granola_initial_lookback_days` when there is none).
+    * DAYS_7 / DAYS_90 — a fixed window ending now, ignoring the cursor.
+    * EVERYTHING      — no `updated_after` filter at all; the recovery setting.
+    """
+
+    SINCE_LAST_SYNC = "since_last_sync"
+    DAYS_7 = "7d"
+    DAYS_90 = "90d"
+    EVERYTHING = "everything"
+
+
+DEFAULT_SYNC_LOOKBACK: SyncLookback = SyncLookback.SINCE_LAST_SYNC
+
+#: Fixed-window lookbacks → their length in days. Absent = not a fixed window.
+SYNC_LOOKBACK_DAYS: dict[SyncLookback, int] = {
+    SyncLookback.DAYS_7: 7,
+    SyncLookback.DAYS_90: 90,
+}
+
+
 class TimelineEventType(StrEnum):
     """Discriminator for the merged activity timeline (see `models.TimelineEvent`).
 

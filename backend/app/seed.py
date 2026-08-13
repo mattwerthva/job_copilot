@@ -211,13 +211,13 @@ def seed() -> None:
             ),
         )
 
-        # Cursor so the first real sync doesn't re-scan 30 days.
-        conn.execute(
-            """INSERT INTO sync_state (source, last_synced_at) VALUES ('granola', %s)
-               ON CONFLICT (source) DO UPDATE SET last_synced_at=EXCLUDED.last_synced_at,
-                                                  updated_at=now()""",
-            (_days_ago(1),),
-        )
+        # NO `sync_state` cursor is planted here. Seeding one (it used to be
+        # "yesterday", to save the first sync a 30-day re-scan) meant
+        # `get_last_synced_at()` was never null, so the first *real* sync was
+        # never treated as a first sync — it started from a cursor covering a
+        # workspace it had never actually read, and every note older than a day
+        # was skipped. Leaving the table empty is what makes the initial
+        # lookback window fire.
 
     print("  seeded 3 opportunities, 2 contacts, 3 notes (1 unassigned), 1 email")
 

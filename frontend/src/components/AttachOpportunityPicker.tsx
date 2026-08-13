@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import type { OpportunityListItem } from "../lib/api";
+import { opportunitySlug } from "../lib/display";
 
 interface AttachOpportunityPickerProps {
   opportunities: OpportunityListItem[];
@@ -38,8 +39,7 @@ export default function AttachOpportunityPicker({
         </option>
         {opportunities.map((opp) => (
           <option key={opp.id} value={opp.id}>
-            {opp.company}
-            {opp.job_title ? ` — ${opp.job_title}` : ""}
+            {opportunitySlug(opp)}
           </option>
         ))}
       </select>

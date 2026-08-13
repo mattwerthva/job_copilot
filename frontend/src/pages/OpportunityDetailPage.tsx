@@ -34,6 +34,7 @@ import {
   type OpportunityUpdate,
   type TimelineEvent,
 } from "../lib/api";
+import { opportunitySlug } from "../lib/display";
 import { buildMockOpportunityDetail } from "../components/DetailMock";
 import DetailHeader from "../components/DetailHeader";
 import JdPanel from "../components/JdPanel";
@@ -302,7 +303,9 @@ export default function OpportunityDetailPage() {
         <Link to="/" className="text-sm text-slate-500 hover:underline">
           ← Pipeline
         </Link>
-        <h1 className="text-xl font-semibold">{opportunity.company}</h1>
+        {/* Read-only label. Company stays editable in DetailHeader and the POC
+            in ContactsPanel — this line is composed from both, never edited. */}
+        <h1 className="text-xl font-semibold">{opportunitySlug(opportunity)}</h1>
         <div />
       </div>
 

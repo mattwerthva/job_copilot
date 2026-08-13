@@ -3,6 +3,7 @@
 
 import { Link } from "react-router-dom";
 import type { OpportunityListItem } from "../lib/api";
+import { opportunitySlug } from "../lib/display";
 import { STATUS_LABELS, STATUSES, type Status } from "../lib/enums";
 
 interface OpportunityGridProps {
@@ -31,12 +32,11 @@ export default function OpportunityGrid({
       <table className="min-w-full divide-y divide-slate-200 text-sm">
         <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
           <tr>
-            <th className="px-3 py-2">Company</th>
+            <th className="px-3 py-2">Opportunity</th>
             <th className="px-3 py-2">Job title</th>
             <th className="px-3 py-2">Status</th>
             <th className="px-3 py-2">Salary</th>
             <th className="px-3 py-2">Excitement</th>
-            <th className="px-3 py-2">Primary contact</th>
             <th className="px-3 py-2">Updated</th>
           </tr>
         </thead>
@@ -45,7 +45,7 @@ export default function OpportunityGrid({
             <tr key={row.id} className="hover:bg-slate-50">
               <td className="px-3 py-2 font-medium">
                 <Link to={`/opportunities/${row.id}`} className="text-slate-900 hover:underline">
-                  {row.company}
+                  {opportunitySlug(row)}
                 </Link>
               </td>
               <td className="px-3 py-2 text-slate-700">{row.job_title ?? "—"}</td>
@@ -67,7 +67,6 @@ export default function OpportunityGrid({
               <td className="px-3 py-2 text-slate-700">
                 {row.excitement != null ? "★".repeat(row.excitement) : "—"}
               </td>
-              <td className="px-3 py-2 text-slate-700">{row.primary_contact?.name ?? "—"}</td>
               <td className="px-3 py-2 text-slate-500">{formatUpdated(row.updated_at)}</td>
             </tr>
           ))}

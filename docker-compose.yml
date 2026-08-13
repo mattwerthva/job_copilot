@@ -3,9 +3,8 @@
 # IMPORTANT: always bring this up with an explicit project name:
 #     docker compose -p job_copilot up -d
 #
-# Without -p, Compose names the project after the folder, which would collide
-# with the sibling stacks (job_copilot_legacy, property_maintenance). The -p flag
-# keeps this stack fully independent (own containers, own network).
+# Without -p, Compose names the project after the folder. The -p flag keeps this
+# stack fully independent of sibling stacks (own containers, network, volume).
 services:
   postgres:
     # pgvector image = stock Postgres 17 + the `vector` extension preinstalled.
@@ -20,7 +19,7 @@ services:
       POSTGRES_DB: job_copilot
     ports:
       # host:container. Host port 5435 so this DB coexists with:
-      #   property_maintenance (5432), a native Postgres (5433), job_copilot_legacy (5434).
+      #   property_maintenance (5432) and a native Postgres (5433).
       - "5435:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -31,10 +30,6 @@ services:
       retries: 5
 
 volumes:
-  # Data continuity: this dev DB's real data lives in the volume created under the
-  # ORIGINAL 'job_copilot2' compose project. It is pinned here as `external` so the
-  # rebranded stack reuses the SAME data instead of starting empty. A pg_dump backup
-  # exists if you ever want to migrate to a fresh, clean-named volume.
+  # Compose-managed: resolves to `job_copilot_pgdata` under the -p job_copilot project.
+  # (Data was migrated here from the original 'job_copilot2' project volume.)
   pgdata:
-    external: true
-    name: job_copilot2_job_copilot2_pg_data

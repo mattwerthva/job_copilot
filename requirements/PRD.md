@@ -285,7 +285,14 @@ Frontend calls go through `frontend/src/lib/api.ts`; dev proxy sends `/api/*` �
   `everything` drops the filter entirely and is the recovery path; reaching too far
   back is always safe (the upsert is idempotent and never un-attaches or
   un-dismisses).
-- **Categorization on sync** (per pulled item): not in DB → **New**; in DB but Granola `source_updated_at` is newer → **Update available**; else **Up to date**.
+- **Categorization on sync** (per pulled item): not in DB → **New**; in DB but Granola `source_updated_at` is newer → **Updated**; else **Up to date**.
+- **Update semantics — column ownership.** On a newer stamp the ingest upsert
+  refreshes what the source produced (`title`, `ai_summary`, `occurred_at`,
+  `attendees`, `transcript`, `source_updated_at`) and never touches what the human
+  owns (`opportunity_id`, `dismissed_at`, `contact_id`, `kind`). The badge is
+  self-resolving: the refresh advances the stored stamp, so the next sync reports
+  Up to date. *(Supersedes the MVP "badge only, never overwrite" rule — detection
+  worked, the write was simply missing, which left the badge stuck on forever.)*
 - **Dedup:** `(source='granola', external_id=<granola doc id>)`.
 - **Latency caveat:** the API only returns notes that already have a generated
   summary + transcript, so a just-ended meeting won't appear until Granola finishes

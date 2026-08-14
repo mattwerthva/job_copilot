@@ -168,8 +168,19 @@ Read-only, GET only, never writes back. Verified against the live API:
 | Transcripts | always `null` via the public API — `notes.transcript` stays NULL |
 
 Hand-typed notes (no calendar event) come back with full summaries, so they ingest
-identically to recorded meetings. Re-sync is idempotent: an existing row is never
-overwritten, and attaching or dismissing a note survives future syncs.
+identically to recorded meetings.
+
+**Re-sync applies updates, split by ownership.** When Granola's `updated_at` beats
+the stored `source_updated_at`, the columns Granola produced — `title`,
+`ai_summary`, `occurred_at`, `attendees`, `transcript` — are refreshed in place.
+The columns a human owns — `opportunity_id`, `dismissed_at`, `contact_id`, `kind` —
+are never written, so attaching or dismissing a note survives every future sync.
+Still idempotent: no duplicate rows, and a run that finds nothing newer writes
+nothing at all.
+
+The `Updated` badge marks a row that was just refreshed, and clears itself on the
+next sync (the write advances the stored stamp, so the comparison stops firing).
+It used to be permanently stuck on, because the stamp was never advanced.
 
 **The sync cursor.** `sync_state.last_synced_at` is derived from the newest
 `updated_at` we actually received, minus a small overlap
@@ -190,9 +201,11 @@ un-dismiss anything.
 
 ## Known limitations (deferred to Phase 2)
 
-* **`update_available` is a badge with no resolve action.** Sync flags that Granola
-  has a newer version but never overwrites the stored row — reconciliation is the
-  Phase 2 feature, and half-building it is worse than an honest badge.
+* **A refresh beats a hand-edit.** Granola owns `title` / `ai_summary` /
+  `occurred_at` / `attendees` / `transcript` on a `source='granola'` row, so if you
+  rename one of those meetings in the UI and Granola later bumps that note, your
+  edit is replaced. Per-field dirty tracking would fix it; it isn't worth the
+  machinery yet. `body` and `meeting_type` are never touched.
 * **A wide lookback is slow — ~20s for 57 notes.** Granola's list envelope is thin,
   so every row needs its own `GET /notes/{id}`, and that loop is sequential (~3
   req/s). Parallelising it would blow the documented 25-req/5s burst limit

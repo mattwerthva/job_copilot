@@ -115,9 +115,12 @@ export type Source = (typeof SOURCES)[number];
 export const SYNC_STATUSES = ["new", "update_available", "up_to_date"] as const;
 export type SyncStatus = (typeof SYNC_STATUSES)[number];
 
+// `update_available` reads "Updated" because sync now APPLIES the change rather
+// than only noticing it. The enum value is unchanged (it's persisted in
+// notes.sync_status and mirrored in enums.py) — only the display string moved.
 export const SYNC_STATUS_LABELS: Record<SyncStatus, string> = {
   new: "New",
-  update_available: "Update available",
+  update_available: "Updated",
   up_to_date: "Up to date",
 };
 

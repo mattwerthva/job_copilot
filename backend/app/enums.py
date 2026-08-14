@@ -124,9 +124,11 @@ class SyncStatus(StrEnum):
     """Per-item categorization returned by `POST /api/granola/sync` (PRD §8).
 
     * NEW              — external_id not in the DB → row was inserted.
-    * UPDATE_AVAILABLE — row exists but Granola's updated_at is newer than the
-                         stored `source_updated_at`. MVP does NOT overwrite;
-                         it only badges. (Reconciliation is PRD §10, Phase 2.)
+    * UPDATE_AVAILABLE — row existed, Granola's updated_at was newer, and the
+                         source-owned columns were REFRESHED from it. Displayed
+                         as "Updated": the change is applied, not merely offered.
+                         Self-resolving — the write advances the stored stamp, so
+                         the next sync reports UP_TO_DATE.
     * UP_TO_DATE       — row exists and is current. No write.
     """
 

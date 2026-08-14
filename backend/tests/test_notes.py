@@ -327,26 +327,110 @@ def test_upsert_external_note_requires_external_id() -> None:
         notes.upsert_external_note(models.NoteCreate(source=enums.Source.GRANOLA))
 
 
-def test_upsert_external_note_creates_then_dedups() -> None:
+def test_upsert_external_note_creates_then_refreshes_on_a_newer_stamp() -> None:
     payload = models.NoteCreate(
         kind=enums.Kind.MEETING,
         title="First sync",
+        ai_summary="first summary",
         source=enums.Source.GRANOLA,
         external_id="doc-42",
         source_updated_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
-    note1, created1 = notes.upsert_external_note(payload)
-    assert created1 is True
+    note1, status1 = notes.upsert_external_note(payload)
+    assert status1 is enums.SyncStatus.NEW
     assert note1.title == "First sync"
 
-    # Re-sync with "newer" upstream content: MVP must NOT overwrite.
-    resync_payload = payload.model_copy(
-        update={"title": "Updated title", "source_updated_at": datetime(2026, 2, 1, tzinfo=UTC)}
+    newer = payload.model_copy(
+        update={
+            "title": "Upstream renamed this",
+            "ai_summary": "rewritten summary",
+            "source_updated_at": datetime(2026, 2, 1, tzinfo=UTC),
+        }
     )
-    note2, created2 = notes.upsert_external_note(resync_payload)
-    assert created2 is False
-    assert note2.id == note1.id
-    assert note2.title == "First sync"  # untouched
+    note2, status2 = notes.upsert_external_note(newer)
+    assert status2 is enums.SyncStatus.UPDATE_AVAILABLE
+    assert note2.id == note1.id  # same row, not a duplicate
+    assert note2.title == "Upstream renamed this"
+    assert note2.ai_summary == "rewritten summary"
+    # The stamp advanced WITH the content — this is what makes the badge resolve
+    # instead of re-firing forever.
+    assert note2.source_updated_at == datetime(2026, 2, 1, tzinfo=UTC)
+
+    # Replaying the same stamp is now a no-op, so the badge falls back.
+    note3, status3 = notes.upsert_external_note(newer)
+    assert status3 is enums.SyncStatus.UP_TO_DATE
+    assert note3.title == "Upstream renamed this"
+
+
+def test_upsert_external_note_ignores_an_older_stamp() -> None:
+    """Out-of-order delivery must not roll content backwards."""
+    payload = models.NoteCreate(
+        source=enums.Source.GRANOLA,
+        external_id="doc-43",
+        title="current",
+        source_updated_at=datetime(2026, 2, 1, tzinfo=UTC),
+    )
+    notes.upsert_external_note(payload)
+
+    stale = payload.model_copy(
+        update={"title": "stale", "source_updated_at": datetime(2026, 1, 1, tzinfo=UTC)}
+    )
+    note, status = notes.upsert_external_note(stale)
+
+    assert status is enums.SyncStatus.UP_TO_DATE
+    assert note.title == "current"
+
+
+def test_upsert_external_note_without_a_stamp_never_overwrites() -> None:
+    """No `source_updated_at` = no evidence anything changed. Writing anyway
+    would re-badge the row on every single run — the sticky-badge bug."""
+    payload = models.NoteCreate(source=enums.Source.GRANOLA, external_id="doc-44", title="original")
+    _, status1 = notes.upsert_external_note(payload)
+    assert status1 is enums.SyncStatus.NEW
+
+    note, status2 = notes.upsert_external_note(payload.model_copy(update={"title": "changed"}))
+    assert status2 is enums.SyncStatus.UP_TO_DATE
+    assert note.title == "original"
+
+
+def test_upsert_external_note_refresh_leaves_human_owned_columns_alone() -> None:
+    """The ownership split: Granola owns the content, the human owns the
+    triage. A refresh must not detach, un-dismiss, re-file or re-kind a row."""
+    opp_id = _insert_opportunity()
+    contact = db.execute("INSERT INTO contacts (name) VALUES ('Dana') RETURNING id")
+    assert contact is not None
+
+    payload = models.NoteCreate(
+        kind=enums.Kind.MEETING,
+        title="before",
+        body="notes I typed myself",
+        meeting_type=enums.MeetingType.ZOOM,
+        source=enums.Source.GRANOLA,
+        external_id="doc-45",
+        source_updated_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    note, _ = notes.upsert_external_note(payload)
+    db.execute(
+        "UPDATE notes SET opportunity_id = %s, contact_id = %s, dismissed_at = now() WHERE id = %s",
+        (opp_id, contact["id"], note.id),
+    )
+
+    refreshed, status = notes.upsert_external_note(
+        payload.model_copy(
+            update={"title": "after", "source_updated_at": datetime(2026, 2, 1, tzinfo=UTC)}
+        )
+    )
+
+    assert status is enums.SyncStatus.UPDATE_AVAILABLE
+    assert refreshed.title == "after"  # source-owned: refreshed
+    assert refreshed.opportunity_id == opp_id  # human-owned: survived
+    assert refreshed.contact_id == contact["id"]
+    assert refreshed.dismissed_at is not None
+    assert refreshed.kind == enums.Kind.MEETING
+    # Not in the source-owned set: the mapper never populates these, so a
+    # refresh must not blank what was typed in the UI.
+    assert refreshed.body == "notes I typed myself"
+    assert refreshed.meeting_type == enums.MeetingType.ZOOM
 
 
 def test_upsert_external_note_never_resurrects_attach_or_dismiss(
@@ -366,6 +450,6 @@ def test_upsert_external_note_never_resurrects_attach_or_dismiss(
     note, _ = notes.upsert_external_note(payload)
     notes.attach_note(note.id, models.NoteAttachRequest(opportunity_id=opp_id))
 
-    note_again, created_again = notes.upsert_external_note(payload)
-    assert created_again is False
+    note_again, status_again = notes.upsert_external_note(payload)
+    assert status_again is enums.SyncStatus.UP_TO_DATE
     assert note_again.opportunity_id == opp_id  # still attached, not detached back to inbox

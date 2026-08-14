@@ -372,7 +372,7 @@ def test_sync_is_idempotent_no_duplicates_second_run_all_up_to_date(
     assert len(notes.list_inbox()) == 1  # no duplicate row
 
 
-def test_sync_flags_update_available_without_overwriting_content(
+def test_sync_applies_the_update_instead_of_only_badging_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(granola_client, "is_configured", lambda: True)
@@ -380,7 +380,14 @@ def test_sync_flags_update_available_without_overwriting_content(
     monkeypatch.setattr(granola_client, "list_documents", lambda **kw: original)
     granola.sync()
 
-    newer = [_doc("not_a", "Upstream renamed this", "2026-08-05T10:00:00.000Z")]
+    newer = [
+        _doc(
+            "not_a",
+            "Upstream renamed this",
+            "2026-08-05T10:00:00.000Z",
+            summary_text="upstream rewrote the summary",
+        )
+    ]
     monkeypatch.setattr(granola_client, "list_documents", lambda **kw: newer)
     result = granola.sync()
 
@@ -390,8 +397,52 @@ def test_sync_flags_update_available_without_overwriting_content(
 
     inbox = notes.list_inbox()
     assert len(inbox) == 1
-    assert inbox[0].title == "Original title"  # NOT overwritten (MVP: badge only)
+    assert inbox[0].title == "Upstream renamed this"  # actually applied now
+    assert inbox[0].ai_summary == "upstream rewrote the summary"
     assert inbox[0].sync_status == enums.SyncStatus.UPDATE_AVAILABLE
+
+
+def test_sync_update_badge_resolves_on_the_next_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sticky-badge bug: the old code never advanced the stored stamp, so
+    `fetched > stored` stayed true forever and the badge re-fired every sync
+    with no path back to `up_to_date`."""
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    first = [_doc("not_a", "v1", "2026-08-01T10:00:00.000Z")]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: first)
+    granola.sync()
+
+    newer = [_doc("not_a", "v2", "2026-08-05T10:00:00.000Z")]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: newer)
+    assert granola.sync().update_available_count == 1
+
+    # Same payload again: nothing upstream moved, so the badge must clear.
+    third = granola.sync()
+    assert third.update_available_count == 0
+    assert third.up_to_date_count == 1
+    assert notes.list_inbox()[0].sync_status == enums.SyncStatus.UP_TO_DATE
+
+
+def test_sync_does_not_touch_updated_at_when_nothing_changed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The badge write is guarded by `IS DISTINCT FROM`. Without it every row
+    takes an UPDATE every sync, the `notes_set_updated_at` trigger fires, and
+    `updated_at` stops meaning "when did this note actually change"."""
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    docs = [_doc("not_a", "Meeting A", "2026-08-01T10:00:00.000Z")]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: docs)
+    granola.sync()  # inserts, badge 'new'
+    granola.sync()  # badge 'new' -> 'up_to_date', one real write
+
+    row = db.query_one("SELECT updated_at FROM notes WHERE external_id = 'not_a'")
+    assert row is not None
+    settled_at = row["updated_at"]
+
+    granola.sync()  # nothing changed: no content write, no badge write
+
+    row = db.query_one("SELECT updated_at FROM notes WHERE external_id = 'not_a'")
+    assert row is not None
+    assert row["updated_at"] == settled_at
 
 
 def test_sync_never_resurrects_attached_or_dismissed_note(

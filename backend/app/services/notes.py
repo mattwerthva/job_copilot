@@ -15,7 +15,7 @@ from enum import Enum
 from psycopg.types.json import Jsonb
 
 from app.db import execute, query, query_one
-from app.enums import Kind, Source
+from app.enums import Kind, Source, SyncStatus
 from app.models import (
     InboxItem,
     NoteAttachRequest,
@@ -47,6 +47,42 @@ _INSERT_SQL = f"""
     INSERT INTO notes ({", ".join(_INSERT_COLUMNS)})
     VALUES ({", ".join(f"%({col})s" for col in _INSERT_COLUMNS)})
 """
+
+#: Columns an external writer OWNS: it produced them, so a newer upstream
+#: version replaces what we hold (requirements/granola_sync_fix.md §4).
+#:
+#: `body` and `meeting_type` are deliberately ABSENT. No ingest writer populates
+#: them today — `services.granola._map_document` leaves both null — so listing
+#: them here would write NULL over anything a human typed in the UI on every
+#: refresh. A writer that starts populating one adds it here at that point.
+#:
+#: `opportunity_id`, `dismissed_at`, `contact_id` and `kind` are the human's and
+#: are never in this list.
+_EXTERNAL_OWNED_COLUMNS = (
+    "title",
+    "ai_summary",
+    "occurred_at",
+    "attendees",
+    "transcript",
+    "source_updated_at",
+)
+
+_UPSERT_SQL = (
+    _INSERT_SQL
+    + " ON CONFLICT (source, external_id) WHERE external_id IS NOT NULL"
+    + " DO UPDATE SET "
+    + ", ".join(f"{col} = EXCLUDED.{col}" for col in _EXTERNAL_OWNED_COLUMNS)
+    # Refresh only when the incoming stamp is newer, or when we hold none at
+    # all. No stamp incoming = no evidence anything changed, so write nothing.
+    + """
+        WHERE EXCLUDED.source_updated_at IS NOT NULL
+          AND (
+            notes.source_updated_at IS NULL
+            OR EXCLUDED.source_updated_at > notes.source_updated_at
+          )
+    RETURNING *, (xmax = 0) AS inserted
+"""
+)
 
 
 def _pg(value: object) -> object:
@@ -282,41 +318,59 @@ def dismiss_note(note_id: int) -> NoteOut | None:
     return NoteOut(**row) if row else None
 
 
-def upsert_external_note(payload: NoteCreate) -> tuple[NoteOut, bool]:
-    """THE shared ingest write point. Returns `(note, created)`.
+def upsert_external_note(payload: NoteCreate) -> tuple[NoteOut, SyncStatus]:
+    """THE shared ingest write point. Returns `(note, status)`.
 
     Used by `services.granola` today and by the future email/LLM writers, so
     every ingest path dedups identically. Requires `payload.external_id` to be
     set; raises ValueError otherwise.
 
     Behaviour, keyed on the partial unique index `(source, external_id)`:
-      * no matching row  → INSERT, return `(note, True)`.
-      * matching row     → DO NOT overwrite the content. Return `(note, False)`.
-                           MVP treats a newer upstream version as a *badge*, not
-                           an overwrite (PRD §8; reconciliation is Phase 2).
+      * no matching row       → INSERT             → `SyncStatus.NEW`
+      * row exists, newer     → refresh the columns the source owns
+                                                   → `SyncStatus.UPDATE_AVAILABLE`
+      * row exists, not newer → write nothing      → `SyncStatus.UP_TO_DATE`
 
-    Never clears `opportunity_id` or `dismissed_at` on an existing row — a
-    re-sync must not detach or un-dismiss anything a human already handled.
+    "Newer" means the incoming `source_updated_at` is non-null AND either beats
+    the stored one or the stored one is null. A writer that reports no stamp at
+    all therefore never overwrites — we have no evidence its content changed,
+    and re-badging it every run is exactly the sticky-badge bug this replaces.
+
+    CONTRACT CORRECTION (authorized, requirements/granola_sync_fix.md §4): this
+    used to be `ON CONFLICT DO NOTHING`, returning `(note, created: bool)` with
+    the existing row untouched. Sync then compared stamps and set a badge —
+    detection worked, the write never happened, and because the stored stamp was
+    never advanced either, the badge re-fired forever with no way to resolve. The
+    return is now three-state because the caller can no longer derive it: the
+    returned row already carries the NEW stamp, so only the statement that did
+    the write knows what happened.
+
+    Column ownership on refresh:
+      * the SOURCE owns `_EXTERNAL_OWNED_COLUMNS` — it produced them.
+      * the HUMAN owns `opportunity_id`, `dismissed_at`, `contact_id`, `kind`.
+        A re-sync must never detach, un-dismiss, or re-file anything a human
+        already handled — there are tests pinning exactly that.
     """
     if not payload.external_id:
         raise ValueError("external_id is required for upsert_external_note")
     _validate_kind(payload)
 
     params = _insert_params(None, payload)
-    # ON CONFLICT DO NOTHING is race-safe (two overlapping syncs can't double
-    # insert) and, by construction, never touches opportunity_id/dismissed_at
-    # on an existing row because it writes nothing at all on conflict.
-    row = execute(
-        _INSERT_SQL + " ON CONFLICT (source, external_id) WHERE external_id IS NOT NULL DO NOTHING"
-        " RETURNING *",
-        params,
-    )
+    # One statement, so two overlapping syncs can neither double-insert nor
+    # interleave a read-then-write. When the DO UPDATE guard fails, Postgres
+    # returns NO row at all — that absence is how UP_TO_DATE is detected.
+    row = execute(_UPSERT_SQL, params)
+
     if row is not None:
-        return NoteOut(**row), True
+        # `xmax = 0` distinguishes a fresh INSERT from a conflict-UPDATE: on an
+        # inserted tuple no transaction has superseded it yet, so its xmax is 0.
+        inserted = row.pop("inserted")
+        status = SyncStatus.NEW if inserted else SyncStatus.UPDATE_AVAILABLE
+        return NoteOut(**row), status
 
     existing = query_one(
         "SELECT * FROM notes WHERE source = %(source)s AND external_id = %(external_id)s",
         {"source": params["source"], "external_id": params["external_id"]},
     )
     assert existing is not None
-    return NoteOut(**existing), False
+    return NoteOut(**existing), SyncStatus.UP_TO_DATE

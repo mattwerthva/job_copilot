@@ -160,12 +160,14 @@ def sync(lookback: SyncLookback = DEFAULT_SYNC_LOOKBACK) -> GranolaSyncResult:
          `source='granola'`, `external_id=<granola doc id>`,
          `source_updated_at=<granola updated_at>`, and hand it to
          `services.notes.upsert_external_note`.
-      5. Categorize each item (`enums.SyncStatus`):
+      5. Categorize each item — the upsert reports it (`enums.SyncStatus`):
            NEW              — inserted this run
-           UPDATE_AVAILABLE — row existed and the Granola `updated_at` is newer
-                              than the stored `source_updated_at`. MVP badges
-                              only; it does NOT overwrite (Phase 2 reconciles).
-           UP_TO_DATE       — row existed and is current
+           UPDATE_AVAILABLE — row existed, Granola's `updated_at` was newer, and
+                              the Granola-owned columns were REFRESHED from it.
+                              The badge is a "this changed upstream" marker that
+                              now resolves: the stamp advanced with the write, so
+                              the next sync sees them equal and says UP_TO_DATE.
+           UP_TO_DATE       — row existed and is current; nothing was written
       6. Store `cursor_to` — the newest `updated_at` received minus a small
          overlap (`_next_cursor`) — and return the tallied `GranolaSyncResult`.
          A run that received nothing leaves the stored cursor untouched.
@@ -195,29 +197,27 @@ def sync(lookback: SyncLookback = DEFAULT_SYNC_LOOKBACK) -> GranolaSyncResult:
     for doc in documents:
         payload = _map_document(doc)
         payloads.append(payload)
-        note, created = notes_service.upsert_external_note(payload)
+        # The upsert now decides the category, because it is the thing that
+        # writes: the row it hands back already carries the refreshed stamp, so
+        # comparing stamps out here could no longer tell a refresh from a no-op.
+        note, status = notes_service.upsert_external_note(payload)
 
-        if created:
-            status = SyncStatus.NEW
+        if status is SyncStatus.NEW:
             new_count += 1
+        elif status is SyncStatus.UPDATE_AVAILABLE:
+            update_available_count += 1
         else:
-            # `note` here is the EXISTING stored row (upsert never overwrites on
-            # conflict), so `note.source_updated_at` is the OLD stamp to compare
-            # against what Granola reported this run.
-            stored_updated_at = note.source_updated_at
-            fetched_updated_at = payload.source_updated_at
-            if (
-                stored_updated_at is not None
-                and fetched_updated_at is not None
-                and fetched_updated_at > stored_updated_at
-            ):
-                status = SyncStatus.UPDATE_AVAILABLE
-                update_available_count += 1
-            else:
-                status = SyncStatus.UP_TO_DATE
-                up_to_date_count += 1
+            up_to_date_count += 1
 
-        execute("UPDATE notes SET sync_status = %s WHERE id = %s", (status.value, note.id))
+        # `IS DISTINCT FROM` so an unchanged badge is not rewritten. Without it
+        # every row takes an UPDATE on every sync, and the `notes_set_updated_at`
+        # trigger bumps `updated_at` — leaving the whole table looking freshly
+        # modified after any sync, and `updated_at` unable to answer "when did
+        # this note actually change?".
+        execute(
+            "UPDATE notes SET sync_status = %s WHERE id = %s AND sync_status IS DISTINCT FROM %s",
+            (status.value, note.id, status.value),
+        )
 
         items.append(
             GranolaSyncItem(

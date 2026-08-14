@@ -1,8 +1,12 @@
 // Sync (Granola) — "Sync now" + the unassigned-meeting inbox (WP2.3, PRD §7C).
 //
 // Sync semantics are contractual (see agent_work_packages.md WP2.3 + PRD §8):
-//  - `update_available` is a BADGE ONLY — the MVP never overwrites an existing
-//    row on re-sync, so there is intentionally no "pull update" action here.
+//  - `update_available` (shown as "Updated") means sync APPLIED a newer upstream
+//    version to the Granola-owned columns — title, summary, occurred_at,
+//    attendees, transcript. There is no "pull update" action because there is
+//    nothing left to pull; the badge is a marker that it happened, and it clears
+//    itself on the next sync. Your attach / dismiss / contact choices are never
+//    touched by a refresh.
 //  - Re-running sync is idempotent — running it twice should look boring, not
 //    duplicate the inbox (the query is simply invalidated + refetched). That is
 //    also what makes the lookback dial safe: a wider window just re-reads notes

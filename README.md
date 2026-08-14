@@ -46,10 +46,11 @@ cp backend/.env.example backend/.env     # then paste your grn_ Granola key (opt
 # 1. database  — ALWAYS pass -p job_copilot
 docker compose -p job_copilot up -d
 
-# 2. schema (idempotent; --reset drops everything first)
-cd backend && uv sync && uv run python -m app.apply_schema
+# 2. schema — Alembic migrations (idempotent; safe to re-run after every pull)
+cd backend && uv sync && uv run alembic upgrade head
 #   or, with dev fixture data:
-#   uv run python -m app.seed          # apply schema + insert sample rows
+#   uv run python -m app.seed          # migrate to head + insert sample rows
+#   uv run python -m app.seed --reset  # drop every table first, then rebuild
 
 # 3. backend  → http://localhost:8002   (docs at /docs)
 uv run fastapi dev app/main.py --port 8002
@@ -64,12 +65,41 @@ Verify: `curl http://localhost:8002/api/health` →
 Tests: `cd backend && uv run pytest` · Types: `cd frontend && npm run lint`
 
 Tests run against their own `job_copilot_test` database, never the dev one.
-`tests/conftest.py` creates it if missing and applies the schema, so a fresh clone
-needs nothing but the compose stack up. Override with `JOB_COPILOT_TEST_DATABASE_URL`.
+`tests/conftest.py` creates it if missing and builds it by running the real
+migrations (0001 → head), so a fresh clone needs nothing but the compose stack up,
+and a broken migration fails the suite instead of hiding. Override with
+`JOB_COPILOT_TEST_DATABASE_URL`.
 
 Lint note: `ruff check` and `ruff format --check` catch different things — run both.
 
 Stop the DB: `docker compose -p job_copilot down` (add `-v` to delete the volume).
+
+## Database migrations
+
+**Every schema change is an Alembic revision. There is no other path.**
+
+```bash
+cd backend
+uv run alembic upgrade head                       # apply outstanding migrations
+uv run alembic current                            # what this DB is at
+uv run alembic revision -m "add notes.folder_id"  # new (empty) revision to fill in
+```
+
+There is **no SQLAlchemy ORM here**, so `--autogenerate` cannot work: `env.py` sets
+`target_metadata = None` and there is no model layer for Alembic to diff a database
+against. Migrations are hand-written raw SQL through `op.execute` — write both
+`upgrade()` and `downgrade()` yourself.
+
+`app/schema.sql` is **frozen** as the revision-0001 baseline: it's the snapshot 0001
+replays for a brand-new database, not a live description of the schema. Editing it
+changes nothing about any existing database and silently desynchronizes the baseline
+from the migration chain. To change the schema, add a revision.
+
+The old `python -m app.apply_schema` entry point has been **deleted**. It applied the
+baseline `schema.sql` directly, which produced a database missing every migration
+after 0001 *and* carrying no `alembic_version` row — so the next `alembic upgrade
+head` would try to replay the baseline over existing tables. Use `alembic upgrade
+head`, or `python -m app.seed --reset` for a clean dev rebuild.
 
 ## Secrets
 
@@ -86,9 +116,11 @@ backend/app/
   db.py               psycopg helpers: query / query_one / execute / transaction
   enums.py            FROZEN shared enums  ← mirrored by frontend/src/lib/enums.ts
   models.py           FROZEN Pydantic request/response shapes + the timeline union
-  schema.sql          FROZEN DDL (PRD §4)
-  apply_schema.py     `python -m app.apply_schema [--reset]`
+  schema.sql          the revision-0001 baseline snapshot — DO NOT edit (see below)
+  db_migrate.py       programmatic Alembic runner (used by seed.py + the tests)
   seed.py             `python -m app.seed [--reset]` — dev fixture data
+backend/alembic/
+  versions/           ONE FILE PER SCHEMA CHANGE — hand-written raw SQL
   granola_client.py   read-only Granola HTTP client (WP1.4)
   routers/            one file per work package; no SQL, no business logic
   services/           THE service layer — the only place SQL lives, split per domain

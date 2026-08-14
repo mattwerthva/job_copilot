@@ -371,3 +371,7 @@ history; each amendment names the section(s) it changes.
   change. `app/apply_schema.py` is superseded; `schema.sql` is frozen as the
   0001 baseline. No SQLAlchemy ORM → migrations are hand-written raw SQL
   (autogenerate is intentionally not used).
+- *(2026-08-13)* `app/apply_schema.py` has now been **deleted** rather than merely
+  superseded — leaving it runnable was a live trap: it built a database missing
+  every post-0001 migration and with no `alembic_version` row. `python -m app.seed
+  --reset` is the clean-rebuild path.

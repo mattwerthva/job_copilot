@@ -7,11 +7,10 @@
 --
 --         cd backend && uv run alembic upgrade head
 --
---     (The old `python -m app.apply_schema` path is superseded by Alembic.)
---
--- Historical apply commands (pre-Alembic, kept for reference):
---   cd backend && uv run python -m app.apply_schema
---   cd backend && uv run python -m app.apply_schema --reset
+--     The pre-Alembic `python -m app.apply_schema` entry point has been DELETED:
+--     applying this file directly builds a database missing every migration after
+--     0001 and with no `alembic_version` row, which then breaks the next upgrade.
+--     For a clean dev rebuild use `python -m app.seed --reset`.
 --
 -- Design notes:
 --  * Closed sets (status, kind, meeting_type, work_mode, source) are stored as

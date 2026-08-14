@@ -3,7 +3,7 @@
 Features needed:
 
 - [x] display "{company_name} - {primary contact}" in pipeline and sync drop down
-- [ ] sync isnt finding Notes
+- [x] sync isnt finding Notes
 - [ ] sync should bring in the folder
 - [ ] sync should bring in transcript
 - [ ] sync should update existing

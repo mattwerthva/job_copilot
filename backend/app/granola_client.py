@@ -23,6 +23,11 @@ the frozen docstrings above named the wrong resource/params. The live probe
     boundary) (NOT `since` — silently ignored).
   * Pagination envelope: `{"notes": [...], "hasMore": <bool>, "cursor": <str|null>}`
     — `cursor` is an opaque token, round-tripped via `?cursor=<token>`.
+Re-probed 2026-08-15 (see the banner in spike_findings_granola.md):
+  * Transcripts ARE exposed — the spike's `/notes/{id}/transcript` → 404 was
+    wrong. `?include=transcript` embeds them inline with no extra request.
+  * `/notes/{id}/transcript` pages at 50 segments behind the same
+    `{hasMore, cursor}` envelope — ignoring the cursor truncates silently.
 Function *names* here are unchanged (frozen); only their internal HTTP calls
 were corrected to match the above.
 """
@@ -181,10 +186,52 @@ def list_documents(
         return documents
 
 
+def _get_transcript_segments(client: httpx.Client, document_id: str) -> list[dict[str, Any]]:
+    """Page `GET /notes/{id}/transcript` to completion.
+
+    Live probe 2026-08-15: this endpoint caps each page at **50 segments** and
+    reports more via the same `{hasMore, cursor}` envelope as `GET /notes`.
+    Reading only the first page silently truncates a long meeting to its first
+    few minutes while still returning 200 — so the cursor must be followed.
+    """
+    segments: list[dict[str, Any]] = []
+    cursor: str | None = None
+    while True:
+        params = {"cursor": cursor} if cursor else None
+        resp = _get(client, f"notes/{document_id}/transcript", params=params)
+        if resp.status_code == 404:
+            break
+        resp.raise_for_status()
+        data = resp.json()
+        segments.extend(data.get("transcript") or [])
+        cursor = data.get("cursor")
+        if not data.get("hasMore") or not cursor:
+            break
+    return segments
+
+
 def _get_document(client: httpx.Client, document_id: str) -> dict[str, Any] | None:
-    resp = _get(client, f"notes/{document_id}")
+    """One full document, with its transcript segments under `transcript`.
+
+    `?include=transcript` embeds the whole transcript in the same response — no
+    second request, no paging (verified live 2026-08-15 against notes with 94
+    and 185 segments). Granola's docs say very large transcripts answer
+    `413 TRANSCRIPT_TOO_LARGE`; in that case fetch the document plain and page
+    the dedicated endpoint instead.
+    """
+    resp = _get(client, f"notes/{document_id}", params={"include": "transcript"})
     if resp.status_code == 404:
         return None
+
+    if resp.status_code == 413:
+        plain = _get(client, f"notes/{document_id}")
+        if plain.status_code == 404:
+            return None
+        plain.raise_for_status()
+        doc = plain.json()
+        doc["transcript"] = _get_transcript_segments(client, document_id)
+        return doc
+
     resp.raise_for_status()
     return resp.json()
 

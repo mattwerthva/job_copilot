@@ -180,7 +180,9 @@ Read-only, GET only, never writes back. Verified against the live API:
 | Page size | `page_size` (max 30) — `limit`/`per_page` are **silently ignored** |
 | Cursor | `updated_after=<iso8601, ms precision>` — `since` is **silently ignored** |
 | Dedup key | note `id` → `notes.external_id` with `source='granola'` |
-| Transcripts | always `null` via the public API — `notes.transcript` stays NULL |
+| Transcripts | `GET /notes/{id}?include=transcript` — inline, one request. The dedicated `/transcript` endpoint pages at **50 segments** |
+| Summaries | `summary_markdown` (preferred, keeps structure) and `summary_text` (same content, markup stripped) |
+| Raw typed notes | **not exposed** as of 2026-08-15 — the API returns only Granola's AI output, so `notes.body` stays NULL |
 
 Hand-typed notes (no calendar event) come back with full summaries, so they ingest
 identically to recorded meetings.
@@ -213,6 +215,35 @@ a high-water-mark cursor are the same mechanism at different settings, so the
 overlap is simply the knob. `everything` is the recovery setting: reaching further
 back is always safe because the upsert is idempotent and can't un-attach or
 un-dismiss anything.
+
+**`force_refresh`.** The lookback dial controls *which notes we fetch*;
+`force_refresh=true` controls *whether we rewrite what we already hold*. It exists
+because the stamp gate can't see **our own** schema changing: when we start
+ingesting a field we used to drop (transcripts, folders), every stored row is stale
+in a way `source_updated_at` cannot express — Granola's copy never changed, ours
+just never had the data. A normal re-sync reports `up_to_date` and writes nothing.
+
+```bash
+# full re-ingest, e.g. after adding a new ingested field
+curl -X POST 'localhost:8002/api/granola/sync?lookback=everything&force_refresh=true'
+```
+
+Human-owned columns are still never written, so this is safe to run at any time.
+
+**Transcripts** are stored as readable turns, not raw segments:
+
+```
+Them: Hey Matt, how are you?
+
+Me: Good thanks. Shall we start?
+```
+
+Consecutive same-speaker segments are merged (Granola emits utterance-level
+fragments — 185 for a 45-minute call, many of them a single word), and timestamps
+are dropped. Both choices target the Phase 4 RAG source: an embedding of `"Yeah."`
+carries no signal, and `occurred_at` already anchors the meeting in time. Speaker
+labels are only `Me` / `Them` — the API's `speaker` object carries attribution, not
+names.
 
 ## Known limitations (deferred to Phase 2)
 

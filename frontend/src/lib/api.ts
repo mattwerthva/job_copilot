@@ -492,7 +492,7 @@ export const getFunnel = () => get<Funnel>("/funnel");
  * `since_last_sync` (the stored cursor); `everything` drops the filter entirely
  * and is the recovery setting.
  */
-export const syncGranola = (params?: { lookback?: SyncLookback }) =>
+export const syncGranola = (params?: { lookback?: SyncLookback; force_refresh?: boolean }) =>
   post<GranolaSyncResult>(`/granola/sync${qs({ ...params })}`);
 
 export const getGranolaInbox = (params?: { include_dismissed?: boolean }) =>

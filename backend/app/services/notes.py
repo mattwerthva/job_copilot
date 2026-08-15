@@ -67,22 +67,37 @@ _EXTERNAL_OWNED_COLUMNS = (
     "source_updated_at",
 )
 
-_UPSERT_SQL = (
+_UPSERT_HEAD = (
     _INSERT_SQL
     + " ON CONFLICT (source, external_id) WHERE external_id IS NOT NULL"
     + " DO UPDATE SET "
     + ", ".join(f"{col} = EXCLUDED.{col}" for col in _EXTERNAL_OWNED_COLUMNS)
-    # Refresh only when the incoming stamp is newer, or when we hold none at
-    # all. No stamp incoming = no evidence anything changed, so write nothing.
+)
+_RETURNING = " RETURNING *, (xmax = 0) AS inserted"
+
+# Refresh only when the incoming stamp is newer, or when we hold none at all.
+# No stamp incoming = no evidence anything changed, so write nothing.
+_UPSERT_SQL = (
+    _UPSERT_HEAD
     + """
         WHERE EXCLUDED.source_updated_at IS NOT NULL
           AND (
             notes.source_updated_at IS NULL
             OR EXCLUDED.source_updated_at > notes.source_updated_at
           )
-    RETURNING *, (xmax = 0) AS inserted
 """
+    + _RETURNING
 )
+
+# `force_refresh`: same write, no stamp gate.
+#
+# Needed because the gate can't see OUR OWN schema changing. When we start
+# ingesting a field we previously ignored — transcripts here, folders next,
+# whatever Phase 4 adds — every already-stored row is stale in a way no
+# comparison of `source_updated_at` can detect: Granola's copy never changed,
+# ours simply never had the data. Without this, those rows stay empty until a
+# human edits each note in Granola to bump its stamp.
+_UPSERT_FORCE_SQL = _UPSERT_HEAD + _RETURNING
 
 
 def _pg(value: object) -> object:
@@ -318,8 +333,16 @@ def dismiss_note(note_id: int) -> NoteOut | None:
     return NoteOut(**row) if row else None
 
 
-def upsert_external_note(payload: NoteCreate) -> tuple[NoteOut, SyncStatus]:
+def upsert_external_note(
+    payload: NoteCreate, force_refresh: bool = False
+) -> tuple[NoteOut, SyncStatus]:
     """THE shared ingest write point. Returns `(note, status)`.
+
+    `force_refresh=True` skips the "is the incoming stamp newer?" gate and
+    rewrites the source-owned columns unconditionally. Use it when *we* started
+    ingesting a field we previously dropped, which no stamp comparison can
+    detect — see `_UPSERT_FORCE_SQL`. It still never touches a human-owned
+    column, so a forced re-ingest cannot detach or un-dismiss anything.
 
     Used by `services.granola` today and by the future email/LLM writers, so
     every ingest path dedups identically. Requires `payload.external_id` to be
@@ -359,7 +382,8 @@ def upsert_external_note(payload: NoteCreate) -> tuple[NoteOut, SyncStatus]:
     # One statement, so two overlapping syncs can neither double-insert nor
     # interleave a read-then-write. When the DO UPDATE guard fails, Postgres
     # returns NO row at all — that absence is how UP_TO_DATE is detected.
-    row = execute(_UPSERT_SQL, params)
+    # (The forced variant has no guard, so it always returns a row.)
+    row = execute(_UPSERT_FORCE_SQL if force_refresh else _UPSERT_SQL, params)
 
     if row is not None:
         # `xmax = 0` distinguishes a fresh INSERT from a conflict-UPDATE: on an

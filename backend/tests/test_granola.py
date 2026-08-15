@@ -264,6 +264,82 @@ def test_server_errors_are_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     assert attempts == 1
 
 
+def _segment(text: str, attribution: str = "them") -> dict:
+    return {
+        "text": text,
+        "start_time": "2026-08-12T18:39:42.826Z",
+        "end_time": "2026-08-12T18:39:43.906Z",
+        "speaker": {"source": "speaker", "attribution": attribution},
+    }
+
+
+def test_get_document_requests_the_transcript_inline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One request, not two: `?include=transcript` embeds the segments."""
+    monkeypatch.setattr(
+        granola_client, "get_settings", lambda: Settings(granola_api_key="grn_testkey")
+    )
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"id": "not_a", "transcript": [_segment("hi")]})
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(httpx, "Client", functools.partial(httpx.Client, transport=transport))
+
+    doc = granola_client.get_document("not_a")
+
+    assert doc is not None and len(doc["transcript"]) == 1
+    assert len(seen) == 1  # no follow-up call to /transcript
+    assert seen[0].url.params["include"] == "transcript"
+
+
+def test_get_document_falls_back_to_the_paged_endpoint_on_413(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transcript too large to inline must still arrive COMPLETE.
+
+    The dedicated endpoint caps each page at 50 segments and signals more via
+    `hasMore`/`cursor` (live probe 2026-08-15) — reading only the first page
+    would silently store a third of the meeting while returning 200.
+    """
+    monkeypatch.setattr(
+        granola_client, "get_settings", lambda: Settings(granola_api_key="grn_testkey")
+    )
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/v1/notes/not_big":
+            if request.url.params.get("include") == "transcript":
+                return httpx.Response(413, json={"code": "TRANSCRIPT_TOO_LARGE"})
+            return httpx.Response(200, json={"id": "not_big", "title": "Long call"})
+        # dedicated transcript endpoint — two pages
+        if "cursor" not in request.url.params:
+            return httpx.Response(
+                200,
+                json={
+                    "transcript": [_segment(f"page1-{i}") for i in range(50)],
+                    "hasMore": True,
+                    "cursor": "page-2",
+                },
+            )
+        return httpx.Response(
+            200,
+            json={"transcript": [_segment("page2-0")], "hasMore": False, "cursor": None},
+        )
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(httpx, "Client", functools.partial(httpx.Client, transport=transport))
+
+    doc = granola_client.get_document("not_big")
+
+    assert doc is not None
+    assert len(doc["transcript"]) == 51  # BOTH pages, not just the first 50
+    assert doc["title"] == "Long call"
+    assert paths.count("/v1/notes/not_big/transcript") == 2
+
+
 def test_get_document_returns_none_on_404(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         granola_client, "get_settings", lambda: Settings(granola_api_key="grn_testkey")
@@ -341,8 +417,11 @@ def test_sync_maps_summary_attendees_and_occurred_at(monkeypatch: pytest.MonkeyP
     inbox = {i.external_id: i for i in notes.list_inbox()}
 
     hand_typed = inbox[FIXTURE_GET["id"]]
-    assert hand_typed.ai_summary == FIXTURE_GET["summary_text"]
-    assert hand_typed.transcript is None  # SPIKE-1: never populated
+    # `summary_markdown` is preferred — same content as `summary_text`, but it
+    # keeps the headings and bullets (2026-08-15 re-probe).
+    assert hand_typed.ai_summary == FIXTURE_GET["summary_markdown"]
+    # These captures predate transcript support and have `transcript: null`.
+    assert hand_typed.transcript is None
     assert [a.email for a in hand_typed.attendees] == [a["email"] for a in FIXTURE_GET["attendees"]]
     # no calendar_event -> falls back to created_at
     assert hand_typed.occurred_at.isoformat().startswith("2026-08-07T16:10:39")
@@ -385,7 +464,7 @@ def test_sync_applies_the_update_instead_of_only_badging_it(
             "not_a",
             "Upstream renamed this",
             "2026-08-05T10:00:00.000Z",
-            summary_text="upstream rewrote the summary",
+            summary_markdown="upstream rewrote the summary",
         )
     ]
     monkeypatch.setattr(granola_client, "list_documents", lambda **kw: newer)
@@ -590,6 +669,120 @@ def test_sync_router_accepts_the_lookback_dial(monkeypatch: pytest.MonkeyPatch) 
 
     assert seen[0] is None  # everything -> unfiltered
     assert seen[1] is not None  # since_last_sync -> initial lookback (no cursor stored)
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# transcripts + summary markdown + force_refresh
+# ══════════════════════════════════════════════════════════════════════════
+
+
+def test_render_transcript_merges_consecutive_turns_and_labels_speakers() -> None:
+    rendered = granola.render_transcript(
+        [
+            _segment("Hey Matt,", "them"),
+            _segment("how are you?", "them"),
+            _segment("Good thanks.", "me"),
+            _segment("Shall we start?", "them"),
+        ]
+    )
+
+    # Consecutive same-speaker segments collapse into one turn; no timestamps.
+    assert rendered == "Them: Hey Matt, how are you?\n\nMe: Good thanks.\n\nThem: Shall we start?"
+
+
+def test_render_transcript_handles_empty_and_unknown_speakers() -> None:
+    assert granola.render_transcript(None) is None
+    assert granola.render_transcript([]) is None
+    assert granola.render_transcript([_segment("   ", "me")]) is None
+
+    unknown = granola.render_transcript([{"text": "who said this?"}])
+    assert unknown == "Unknown: who said this?"
+
+
+def test_sync_stores_the_transcript_and_prefers_markdown(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    docs = [
+        _doc(
+            "not_a",
+            "Meeting A",
+            "2026-08-01T10:00:00.000Z",
+            summary_text="flat summary",
+            summary_markdown="# Heading\n\n- bullet",
+            transcript=[_segment("Hello.", "them"), _segment("Hi.", "me")],
+        )
+    ]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: docs)
+
+    granola.sync()
+
+    note = notes.list_inbox()[0]
+    assert note.transcript == "Them: Hello.\n\nMe: Hi."
+    # markdown wins: same content as summary_text but keeps the structure
+    assert note.ai_summary == "# Heading\n\n- bullet"
+
+
+def test_force_refresh_backfills_a_field_we_started_ingesting_late(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stamp gate cannot see OUR schema changing.
+
+    A note ingested before transcripts were supported has `transcript = NULL`
+    and an unchanged upstream `updated_at`, so a normal re-sync reports
+    UP_TO_DATE and writes nothing. `force_refresh` is the only way back.
+    """
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    stamp = "2026-08-01T10:00:00.000Z"
+
+    # First ingest: pretend the client didn't ask for transcripts yet.
+    without = [_doc("not_a", "Meeting A", stamp, transcript=None)]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: without)
+    granola.sync()
+    assert notes.list_inbox()[0].transcript is None
+
+    # Same stamp, but now the payload carries a transcript.
+    with_transcript = [_doc("not_a", "Meeting A", stamp, transcript=[_segment("Hello.", "them")])]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: with_transcript)
+
+    plain = granola.sync()
+    assert plain.up_to_date_count == 1
+    assert notes.list_inbox()[0].transcript is None  # gate blocked it, as designed
+
+    forced = granola.sync(force_refresh=True)
+    assert forced.update_available_count == 1
+    assert notes.list_inbox()[0].transcript == "Them: Hello."
+
+
+def test_force_refresh_still_never_touches_human_owned_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    opp = db.execute("INSERT INTO opportunities (company) VALUES ('Acme') RETURNING id")
+    assert opp is not None
+
+    docs = [_doc("not_a", "Meeting A", "2026-08-01T10:00:00.000Z")]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: docs)
+    granola.sync()
+
+    note = notes.list_inbox()[0]
+    notes.attach_note(note.id, models.NoteAttachRequest(opportunity_id=opp["id"]))
+    notes.dismiss_note(note.id)
+
+    granola.sync(force_refresh=True)
+
+    after = notes.get_note(note.id)
+    assert after is not None
+    assert after.opportunity_id == opp["id"]  # still attached
+    assert after.dismissed_at is not None  # still dismissed
+
+
+def test_sync_router_accepts_force_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    _recording_list_documents(monkeypatch, [])
+    client = TestClient(app)
+
+    resp = client.post("/api/granola/sync?lookback=everything&force_refresh=true")
+
+    assert resp.status_code == 200
 
 
 # ══════════════════════════════════════════════════════════════════════════

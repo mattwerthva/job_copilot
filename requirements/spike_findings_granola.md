@@ -1,5 +1,67 @@
 # SPIKE-1 / SPIKE-2 findings — Granola public API (read-only)
 
+> ## ⚠️ SUPERSEDED IN PLACES — re-probed 2026-08-15
+>
+> This document is dated **2026-08-07**. A second live audit on **2026-08-15**
+> (same key, GET only) contradicts it on two points. Where they disagree, the
+> 2026-08-15 findings below win.
+>
+> ### 1. Transcripts ARE exposed. (This doc says they never are.)
+>
+> `GET /notes/{id}/transcript` returns **200**, not 404. So does
+> `GET /notes/{id}?include=transcript`, which embeds the segments inline at no
+> extra request. Every note sampled had real transcript content. The original
+> conclusion — "`notes.transcript` should simply stay `NULL` for all
+> Granola-sourced rows" — is wrong and is the reason that column sat empty.
+>
+> Segment shape:
+> ```json
+> {"text": "Hey Matt, how are you?",
+>  "start_time": "2026-08-14T18:30:39.312Z",
+>  "end_time": "2026-08-14T18:30:40.112Z",
+>  "speaker": {"source": "microphone", "attribution": "me"}}
+> ```
+> `speaker` carries **no names** — only `attribution` (`me` | `them`) and
+> `source` (`microphone` | `speaker`). Renderable as `Me:` / `Them:`, nothing finer.
+>
+> **The dedicated endpoint pages at 50 segments.** It returns the same
+> `{hasMore, cursor}` envelope as `GET /notes`, so it is complete *only if you
+> follow the cursor*:
+>
+> | note | `?include=transcript` | `/transcript` (first page) |
+> |---|---|---|
+> | `not_LciwhQP7YQAnhx` | 185 | 50 + `hasMore: true` |
+> | `not_BNnVNTnVG0jNdl` | 94 | 50 + `hasMore: true` |
+>
+> Inline is preferred: one request, no paging. The dedicated endpoint is the
+> fallback for `413 TRANSCRIPT_TOO_LARGE`, and **must** be paged.
+>
+> ### 2. `folder_membership` ordering is NOT leaf-first.
+>
+> Sampled live, the leaf appears at either end:
+> ```
+> not_BNnVNTnVG0jNdl: [0] 'Jobs Active' (root)  [1] 'Northwind - Riley Chen'
+> not_2pdq14maqzaWdi: [0] 'Initech - Dana Whitfield'   [1] 'Jobs Not Selected' (root)
+> ```
+> Never key on array position. The leaf is **the entry that no other entry names
+> as its `parent_folder_id`**. Each entry carries `id`, `name`, `parent_folder_id`.
+>
+> ### 3. Full top-level field set, `GET /notes/{id}`
+> ```
+> attendees, calendar_event, created_at, folder_membership, id, object, owner,
+> space_membership, summary_markdown, summary_text, title, transcript,
+> updated_at, web_url
+> ```
+> - **No raw user-typed text.** There is no field carrying what the human typed
+>   in Granola — only Granola's AI output. `notes.body` therefore stays NULL for
+>   Granola rows. *This is a finding as of 2026-08-15, not a permanent law —
+>   worth re-checking when the API adds fields.*
+> - `summary_markdown` and `summary_text` are the same content; the latter is
+>   the former with markdown stripped. Prefer `summary_markdown` — it keeps
+>   headings and bullets, which helps display and future RAG chunking.
+> - `web_url` (`https://notes.granola.ai/d/<uuid>`) deep-links to the note.
+> - `space_membership` was `[]` on every note sampled.
+
 Status: **live-verified**. A real `grn_`-prefixed workspace key from `backend/.env`
 was reachable and all findings below are from live GET calls against
 `https://public-api.granola.ai/v1`, run on 2026-08-07. This is a throwaway

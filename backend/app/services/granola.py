@@ -65,17 +65,75 @@ def set_last_synced_at(value: datetime) -> None:
     )
 
 
-def _map_document(doc: dict) -> NoteCreate:
-    """Map one raw Granola document (SPIKE-1/2 shape) to a `NoteCreate`.
+#: Granola's `speaker.attribution` -> the label written into the transcript.
+_SPEAKER_LABELS = {"me": "Me", "them": "Them"}
+_UNKNOWN_SPEAKER = "Unknown"
 
-    Field mappings confirmed by the spike:
-      id                                    -> external_id (source='granola')
-      updated_at                            -> source_updated_at (the sync cursor field)
-      summary_text (falls back to markdown) -> ai_summary
-      attendees                             -> attendees, straight into the JSONB column
-      calendar_event.scheduled_start_time   -> occurred_at, else created_at
-      transcript                            -> always NULL for Granola rows (never
-                                                exposed by the public API, SPIKE-1)
+
+def render_transcript(segments: list[dict] | None) -> str | None:
+    """Granola transcript segments -> readable text, or None if there is none.
+
+    Segments are utterance-level (`{text, start_time, end_time, speaker}`) and
+    often only a few words each — 185 of them for a 45-minute call. Two choices
+    here, both aimed at the same target:
+
+    * **Consecutive same-speaker segments are merged into one turn.** Raw
+      segments break mid-sentence, which reads badly and, more importantly,
+      chunks badly: the Phase 4 RAG source is this column, and an embedding of
+      "Yeah." carries no signal. Merging produces turn-level paragraphs.
+    * **Timestamps are dropped.** They would be ~40% of the stored bytes and
+      pure noise for both reading and retrieval. `occurred_at` already anchors
+      the meeting in time.
+
+    `speaker` carries no names — only `attribution` (`me`/`them`), so labels
+    are exactly "Me" and "Them" (2026-08-15 probe).
+    """
+    if not segments:
+        return None
+
+    turns: list[str] = []
+    label: str | None = None
+    buffer: list[str] = []
+
+    def flush() -> None:
+        if buffer:
+            turns.append(f"{label}: {' '.join(buffer)}")
+
+    for segment in segments:
+        text = (segment.get("text") or "").strip()
+        if not text:
+            continue
+        speaker = segment.get("speaker") or {}
+        seg_label = _SPEAKER_LABELS.get(speaker.get("attribution"), _UNKNOWN_SPEAKER)
+        if seg_label != label:
+            flush()
+            label, buffer = seg_label, [text]
+        else:
+            buffer.append(text)
+    flush()
+
+    return "\n\n".join(turns) or None
+
+
+def _map_document(doc: dict) -> NoteCreate:
+    """Map one raw Granola document to a `NoteCreate`.
+
+    Field mappings (re-verified live 2026-08-15):
+      id                                        -> external_id (source='granola')
+      updated_at                                -> source_updated_at (the cursor field)
+      summary_markdown (falls back to _text)    -> ai_summary
+      attendees                                 -> attendees, straight into JSONB
+      calendar_event.scheduled_start_time       -> occurred_at, else created_at
+      transcript segments                       -> transcript, rendered to text
+
+    `summary_markdown` is preferred over `summary_text`: they are the same
+    content, but `_text` is `_markdown` with the markup stripped, losing the
+    headings and bullets Granola's summariser produces. Keeping the structure
+    helps both the UI and the eventual RAG chunker.
+
+    `body` stays NULL: as of 2026-08-15 the public API exposes no field holding
+    what the human actually typed in Granola, only its AI output. Worth
+    re-checking if the payload ever grows a `raw_text`-style field.
     """
     attendees_raw = doc.get("attendees") or []
     attendees = [Attendee(name=a.get("name"), email=a.get("email")) for a in attendees_raw] or None
@@ -90,10 +148,10 @@ def _map_document(doc: dict) -> NoteCreate:
     return NoteCreate(
         kind=Kind.MEETING,
         title=doc.get("title"),
-        ai_summary=doc.get("summary_text") or doc.get("summary_markdown"),
+        ai_summary=doc.get("summary_markdown") or doc.get("summary_text"),
         occurred_at=occurred_at,
         attendees=attendees,
-        transcript=None,  # SPIKE-1: never exposed by the public API
+        transcript=render_transcript(doc.get("transcript")),
         source=Source.GRANOLA,
         external_id=doc["id"],
         source_updated_at=doc.get("updated_at"),
@@ -146,7 +204,10 @@ def _next_cursor(payloads: list[NoteCreate]) -> datetime | None:
     return max(stamps) - overlap
 
 
-def sync(lookback: SyncLookback = DEFAULT_SYNC_LOOKBACK) -> GranolaSyncResult:
+def sync(
+    lookback: SyncLookback = DEFAULT_SYNC_LOOKBACK,
+    force_refresh: bool = False,
+) -> GranolaSyncResult:
     """`POST /api/granola/sync` — pull recent meetings into the inbox (PRD §8).
 
     Steps:
@@ -171,6 +232,13 @@ def sync(lookback: SyncLookback = DEFAULT_SYNC_LOOKBACK) -> GranolaSyncResult:
       6. Store `cursor_to` — the newest `updated_at` received minus a small
          overlap (`_next_cursor`) — and return the tallied `GranolaSyncResult`.
          A run that received nothing leaves the stored cursor untouched.
+
+    `force_refresh=True` rewrites every fetched row's source-owned columns even
+    when Granola reports nothing new. That is the recovery path for a field WE
+    started ingesting late (transcripts, folders): those rows are stale in a way
+    `source_updated_at` cannot express, since Granola's copy never changed.
+    Pair it with `lookback=EVERYTHING` for a full re-ingest. Human-owned columns
+    are still never touched, so it is safe to run at any time.
 
     Idempotent: running twice in a row yields zero NEW and no duplicate rows.
     Latency caveat (PRD §8): Granola only exposes notes once it has generated a
@@ -200,7 +268,7 @@ def sync(lookback: SyncLookback = DEFAULT_SYNC_LOOKBACK) -> GranolaSyncResult:
         # The upsert now decides the category, because it is the thing that
         # writes: the row it hands back already carries the refreshed stamp, so
         # comparing stamps out here could no longer tell a refresh from a no-op.
-        note, status = notes_service.upsert_external_note(payload)
+        note, status = notes_service.upsert_external_note(payload, force_refresh=force_refresh)
 
         if status is SyncStatus.NEW:
             new_count += 1

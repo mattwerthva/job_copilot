@@ -23,13 +23,17 @@ def sync(
         default=DEFAULT_SYNC_LOOKBACK,
         description="how far back to reach: since_last_sync | 7d | 90d | everything",
     ),
+    force_refresh: bool = Query(
+        default=False,
+        description="rewrite source-owned columns even when Granola reports nothing newer",
+    ),
 ) -> GranolaSyncResult:
     """Pull recent meetings into the unassigned inbox.
 
     Returns 200 even with no `grn_` key — the result carries `skipped_reason`.
     → `services.granola.sync`
     """
-    return granola_service.sync(lookback=lookback)
+    return granola_service.sync(lookback=lookback, force_refresh=force_refresh)
 
 
 @router.get("/inbox", response_model=list[InboxItem])

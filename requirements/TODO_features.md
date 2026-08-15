@@ -8,6 +8,8 @@ Features needed:
 - [x] sync should bring in the folder
 - [x] sync should bring in transcript
 - [ ] handle long URLs in UI
-- [ ] sync import formatting.  should we handle markdown?  What does api offer?
+- [x] sync import formatting.  should we handle markdown?  What does api offer?
+      → API offers `summary_markdown` (structured) and `summary_text` (same content,
+        markup stripped). We store markdown and render it. No raw typed notes exist.
 - [ ] make other pipeline grid cell editable
 - [ ] make UI a little more stylish and less black and white

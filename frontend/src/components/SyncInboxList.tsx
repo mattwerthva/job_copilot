@@ -11,6 +11,7 @@ import { useState } from "react";
 import type { InboxItem, OpportunityListItem } from "../lib/api";
 import { SYNC_STATUS_LABELS, MEETING_TYPE_LABELS, type SyncStatus } from "../lib/enums";
 import AttachOpportunityPicker from "./AttachOpportunityPicker";
+import Markdown from "./Markdown";
 import PocCombobox from "./PocCombobox";
 
 const BADGE_CLASSES: Record<SyncStatus, string> = {
@@ -118,13 +119,13 @@ function InboxRow({
           by default and let the user expand the one they're triaging. */}
       {item.ai_summary && (
         <div className="mt-2">
-          <p
-            className={`whitespace-pre-line text-sm text-slate-700 ${
-              expanded ? "" : "line-clamp-3"
-            }`}
+          {/* line-clamp needs a block it can truncate, so the clamp lives on a
+              wrapper rather than the rendered markdown's many child elements. */}
+          <div
+            className={`text-sm text-slate-700 ${expanded ? "" : "line-clamp-3 overflow-hidden"}`}
           >
-            {item.ai_summary}
-          </p>
+            <Markdown>{item.ai_summary}</Markdown>
+          </div>
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}

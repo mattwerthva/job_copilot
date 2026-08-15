@@ -10,6 +10,7 @@
 import { useState, type ReactNode } from "react";
 import type { Contact, EmailCreate, NoteCreate, TimelineEvent } from "../lib/api";
 import { MEETING_TYPES, MEETING_TYPE_LABELS, type Kind, type MeetingType } from "../lib/enums";
+import Markdown from "./Markdown";
 
 interface ActivityTimelineProps {
   timeline: TimelineEvent[];
@@ -123,7 +124,10 @@ function TimelineRow({ event }: { event: TimelineEvent }) {
           {event.note.title && <p className="font-medium">{event.note.title}</p>}
           {event.note.body && <p className="whitespace-pre-wrap text-sm text-slate-700">{event.note.body}</p>}
           {event.note.ai_summary && (
-            <p className="mt-1 text-sm text-slate-500">Summary: {event.note.ai_summary}</p>
+            <div className="mt-1 text-sm text-slate-500">
+              <p className="font-medium text-slate-400">Summary</p>
+              <Markdown>{event.note.ai_summary}</Markdown>
+            </div>
           )}
           {event.note.attendees && event.note.attendees.length > 0 && (
             <p className="mt-1 text-xs text-slate-400">

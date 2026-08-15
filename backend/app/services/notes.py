@@ -41,6 +41,9 @@ _INSERT_COLUMNS = (
     "source",
     "external_id",
     "source_updated_at",
+    "external_folder_id",
+    "external_folder_name",
+    "web_url",
 )
 
 _INSERT_SQL = f"""
@@ -65,6 +68,11 @@ _EXTERNAL_OWNED_COLUMNS = (
     "attendees",
     "transcript",
     "source_updated_at",
+    # The source decides where its own note is filed, so a folder move or
+    # rename upstream should follow through on the next sync.
+    "external_folder_id",
+    "external_folder_name",
+    "web_url",
 )
 
 _UPSERT_HEAD = (
@@ -144,6 +152,9 @@ def _insert_params(opportunity_id: int | None, payload: NoteCreate) -> dict:
         "source": _pg(payload.source),
         "external_id": payload.external_id,
         "source_updated_at": payload.source_updated_at,
+        "external_folder_id": payload.external_folder_id,
+        "external_folder_name": payload.external_folder_name,
+        "web_url": payload.web_url,
     }
 
 

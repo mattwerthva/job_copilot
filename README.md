@@ -180,6 +180,7 @@ Read-only, GET only, never writes back. Verified against the live API:
 | Page size | `page_size` (max 30) — `limit`/`per_page` are **silently ignored** |
 | Cursor | `updated_after=<iso8601, ms precision>` — `since` is **silently ignored** |
 | Dedup key | note `id` → `notes.external_id` with `source='granola'` |
+| Folders | `folder_membership` → the **leaf** only, as `external_folder_id` + cached `_name`. Array order is **not** leaf-first — derive it structurally |
 | Transcripts | `GET /notes/{id}?include=transcript` — inline, one request. The dedicated `/transcript` endpoint pages at **50 segments** |
 | Summaries | `summary_markdown` (preferred, keeps structure) and `summary_text` (same content, markup stripped) |
 | Raw typed notes | **not exposed** as of 2026-08-15 — the API returns only Granola's AI output, so `notes.body` stays NULL |
@@ -229,6 +230,17 @@ curl -X POST 'localhost:8002/api/granola/sync?lookback=everything&force_refresh=
 ```
 
 Human-owned columns are still never written, so this is safe to run at any time.
+
+**Folders are a hint, never an attachment.** Granola files notes under leaf folders
+named `{company} - {POC}` — the same shape as the Add-Opportunity form — beneath
+funnel-ish parents (`Jobs Active`, `Applied`, `Jobs Not Selected`). Sync caches the
+**leaf** as `external_folder_id` (identity) plus `external_folder_name` (a display
+cache refreshed each sync). The parent is deliberately ignored: `opportunities.status`
+owns pipeline stage, and a second source of truth for it would only drift.
+
+Keying on the id rather than the name means renaming a folder in Granola — which is
+exactly what happens as `tbd - Sam Ortiz` becomes a real company — is a non-event.
+Not every note has a folder, and attaching stays a human decision.
 
 **Transcripts** are stored as readable turns, not raw segments:
 

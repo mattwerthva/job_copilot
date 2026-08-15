@@ -115,6 +115,39 @@ def render_transcript(segments: list[dict] | None) -> str | None:
     return "\n\n".join(turns) or None
 
 
+def leaf_folder(folder_membership: list[dict] | None) -> dict | None:
+    """The most specific folder a note is filed under, or None.
+
+    `folder_membership` is a note's folder plus its ancestors — for us that is
+    the opportunity folder (`{company} - {POC}`) and its funnel-ish parent
+    (`Jobs Active`, `Applied`, …). We want the leaf; the parent is ignored on
+    purpose, because `opportunities.status` already owns pipeline stage and a
+    second source of truth for it would only drift.
+
+    ⚠️ Array position is NOT reliable. spike_findings_granola.md claimed
+    `[leaf, ...ancestors]`; the 2026-08-15 probe found both orders in the same
+    workspace:
+
+        not_BNnVNTnVG0jNdl: [0] 'Jobs Active' (root)  [1] 'Northwind…'
+        not_2pdq14maqzaWdi: [0] 'Initech - Dana Whitfield'   [1] 'Jobs Not Selected'
+
+    Taking `[0]` would have filed three of four sampled notes under "Jobs
+    Active" — a plausible-looking value, silently wrong. So derive it
+    structurally instead: the leaf is the entry that no other entry claims as
+    its parent. With a single entry that is trivially the entry itself.
+    """
+    if not folder_membership:
+        return None
+
+    parent_ids = {f.get("parent_folder_id") for f in folder_membership}
+    leaves = [f for f in folder_membership if f.get("id") not in parent_ids]
+    # A cycle or an unexpected shape shouldn't lose the folder entirely; fall
+    # back to the deepest-looking entry (one that has a parent) or the first.
+    if not leaves:
+        leaves = [f for f in folder_membership if f.get("parent_folder_id")] or folder_membership
+    return leaves[0]
+
+
 def _map_document(doc: dict) -> NoteCreate:
     """Map one raw Granola document to a `NoteCreate`.
 
@@ -125,6 +158,8 @@ def _map_document(doc: dict) -> NoteCreate:
       attendees                                 -> attendees, straight into JSONB
       calendar_event.scheduled_start_time       -> occurred_at, else created_at
       transcript segments                       -> transcript, rendered to text
+      folder_membership LEAF                    -> external_folder_id / _name
+      web_url                                   -> web_url
 
     `summary_markdown` is preferred over `summary_text`: they are the same
     content, but `_text` is `_markdown` with the markup stripped, losing the
@@ -145,6 +180,8 @@ def _map_document(doc: dict) -> NoteCreate:
         else doc.get("created_at")
     )
 
+    folder = leaf_folder(doc.get("folder_membership"))
+
     return NoteCreate(
         kind=Kind.MEETING,
         title=doc.get("title"),
@@ -155,6 +192,9 @@ def _map_document(doc: dict) -> NoteCreate:
         source=Source.GRANOLA,
         external_id=doc["id"],
         source_updated_at=doc.get("updated_at"),
+        external_folder_id=folder.get("id") if folder else None,
+        external_folder_name=folder.get("name") if folder else None,
+        web_url=doc.get("web_url"),
     )
 
 

@@ -775,6 +775,106 @@ def test_force_refresh_still_never_touches_human_owned_columns(
     assert after.dismissed_at is not None  # still dismissed
 
 
+def _folder(fid: str, name: str, parent: str | None = None) -> dict:
+    return {"object": "folder", "id": fid, "name": name, "parent_folder_id": parent}
+
+
+def test_leaf_folder_ignores_array_position() -> None:
+    """The live API returns both orders, so position must not decide.
+
+    spike_findings_granola.md claimed `[leaf, ...ancestors]`; taking [0] would
+    have filed three of four sampled notes under "Jobs Active".
+    """
+    root = _folder("fol_root", "Jobs Active")
+    child = _folder("fol_leaf", "Northwind - Nathan", parent="fol_root")
+
+    assert granola.leaf_folder([root, child])["id"] == "fol_leaf"  # leaf last
+    assert granola.leaf_folder([child, root])["id"] == "fol_leaf"  # leaf first
+
+
+def test_leaf_folder_edge_cases() -> None:
+    assert granola.leaf_folder(None) is None
+    assert granola.leaf_folder([]) is None
+    solo = _folder("fol_only", "tbd - Sam Ortiz")
+    assert granola.leaf_folder([solo])["id"] == "fol_only"
+
+    # Three levels: only the deepest is the leaf.
+    a = _folder("fol_a", "root")
+    b = _folder("fol_b", "mid", parent="fol_a")
+    c = _folder("fol_c", "leaf", parent="fol_b")
+    assert granola.leaf_folder([a, b, c])["id"] == "fol_c"
+
+
+def test_sync_stores_the_leaf_folder_and_web_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    docs = [
+        _doc(
+            "not_a",
+            "Meeting A",
+            "2026-08-01T10:00:00.000Z",
+            folder_membership=[
+                _folder("fol_root", "Jobs Active"),
+                _folder("fol_leaf", "Acme - Dana Scully", parent="fol_root"),
+            ],
+            web_url="https://notes.granola.ai/d/abc-123",
+        )
+    ]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: docs)
+
+    granola.sync()
+
+    note = notes.list_inbox()[0]
+    assert note.external_folder_id == "fol_leaf"
+    assert note.external_folder_name == "Acme - Dana Scully"  # NOT "Jobs Active"
+    assert note.web_url == "https://notes.granola.ai/d/abc-123"
+
+
+def test_sync_follows_a_folder_rename_because_identity_is_the_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rename must refresh the cached name, not orphan the association —
+    which is exactly what keying on the name would have done."""
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    before = [
+        _doc(
+            "not_a",
+            "Meeting A",
+            "2026-08-01T10:00:00.000Z",
+            folder_membership=[_folder("fol_leaf", "tbd - Sam Ortiz")],
+        )
+    ]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: before)
+    granola.sync()
+
+    after = [
+        _doc(
+            "not_a",
+            "Meeting A",
+            "2026-08-05T10:00:00.000Z",
+            folder_membership=[_folder("fol_leaf", "Helix Systems - Sam Ortiz")],
+        )
+    ]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: after)
+    granola.sync()
+
+    note = notes.list_inbox()[0]
+    assert note.external_folder_id == "fol_leaf"  # identity unchanged
+    assert note.external_folder_name == "Helix Systems - Sam Ortiz"  # cache refreshed
+
+
+def test_sync_handles_a_note_with_no_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Folders are a hint, never a requirement — 2 of 6 sampled had none."""
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    docs = [_doc("not_a", "Meeting A", "2026-08-01T10:00:00.000Z", folder_membership=[])]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: docs)
+
+    granola.sync()
+
+    note = notes.list_inbox()[0]
+    assert note.external_folder_id is None
+    assert note.external_folder_name is None
+
+
 def test_sync_router_accepts_force_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(granola_client, "is_configured", lambda: True)
     _recording_list_documents(monkeypatch, [])

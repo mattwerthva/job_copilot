@@ -139,6 +139,11 @@ CREATE TABLE IF NOT EXISTS notes (
     -- `InboxItem.sync_status`'s NOT NULL enum field.
     sync_status          TEXT DEFAULT 'up_to_date',
 
+    -- NOTE: revision 0003 adds external_folder_id / external_folder_name /
+    -- web_url here. They are NOT in this file because it is frozen as the 0001
+    -- baseline — see the banner at the top. A fresh database gets them by
+    -- running the migrations, never by applying this file.
+
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );

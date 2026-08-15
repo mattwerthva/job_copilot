@@ -234,6 +234,12 @@ class NoteCreate(BaseModel):
     external_id: str | None = None
     source_updated_at: datetime | None = None
 
+    # Ingest-only cache of where the source filed this note (migration 0003).
+    # The id is the identity; the name is a display label refreshed each sync.
+    external_folder_id: str | None = None
+    external_folder_name: str | None = None
+    web_url: str | None = None
+
 
 class NoteUpdate(BaseModel):
     """`PATCH /api/notes/{id}` — edit, attach or detach.
@@ -274,6 +280,12 @@ class NoteOut(BaseModel):
     source: Source
     external_id: str | None = None
     source_updated_at: datetime | None = None
+    # Where the source filed it — the leaf folder only (migration 0003).
+    # For Granola these look like "{company} - {POC}", so they're a HINT about
+    # which opportunity the note belongs to, never an automatic attachment.
+    external_folder_id: str | None = None
+    external_folder_name: str | None = None
+    web_url: str | None = None
     dismissed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime

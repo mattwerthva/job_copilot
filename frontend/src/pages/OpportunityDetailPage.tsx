@@ -211,6 +211,10 @@ export default function OpportunityDetailPage() {
             source: "manual",
             external_id: null,
             source_updated_at: null,
+            // Ingest-only: a hand-written note has no upstream folder or URL.
+            external_folder_id: null,
+            external_folder_name: null,
+            web_url: null,
             dismissed_at: null,
             created_at: now,
             updated_at: now,

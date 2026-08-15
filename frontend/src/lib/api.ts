@@ -170,6 +170,15 @@ export interface Note {
   source: Source;
   external_id: string | null;
   source_updated_at: IsoDateTime | null;
+  /**
+   * Leaf folder the source filed this note under. For Granola these are named
+   * `{company} - {POC}`, so they HINT at the right opportunity — the id is the
+   * identity, the name is a cache refreshed each sync.
+   */
+  external_folder_id: string | null;
+  external_folder_name: string | null;
+  /** Deep link back to the note in Granola. */
+  web_url: string | null;
   dismissed_at: IsoDateTime | null;
   created_at: IsoDateTime;
   updated_at: IsoDateTime;
@@ -193,6 +202,9 @@ export interface NoteCreate {
   source?: Source;
   external_id?: string | null;
   source_updated_at?: IsoDateTime | null;
+  external_folder_id?: string | null;
+  external_folder_name?: string | null;
+  web_url?: string | null;
 }
 
 /** Setting `opportunity_id` attaches the note; `null` detaches it to the inbox. */

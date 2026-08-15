@@ -152,7 +152,12 @@ future embedding/RAG source.
 | **provenance ↓** | | |
 | source | TEXT NOT NULL DEFAULT `'manual'` | `manual \| granola \| email \| llm` |
 | external_id | TEXT null | e.g. Granola document id (dedup key) |
-| source_updated_at | TIMESTAMPTZ null | powers new / update-available / up-to-date |
+| source_updated_at | TIMESTAMPTZ null | powers new / updated / up-to-date |
+| sync_status | TEXT null DEFAULT `'up_to_date'` | *(WP1.4)* persisted inbox badge; app enum `SyncStatus` |
+| **ingest cache ↓** | | *(Amendment C)* written by ingest, display-only |
+| external_folder_id | TEXT null | leaf folder at the source (`fol_…`) — the identity |
+| external_folder_name | TEXT null | that folder's label at last sync — a cache, never a key |
+| web_url | TEXT null | deep link back to the source note |
 | created_at | TIMESTAMPTZ NOT NULL DEFAULT now() | |
 | updated_at | TIMESTAMPTZ NOT NULL DEFAULT now() | |
 
@@ -288,18 +293,33 @@ Frontend calls go through `frontend/src/lib/api.ts`; dev proxy sends `/api/*` �
 - **Categorization on sync** (per pulled item): not in DB → **New**; in DB but Granola `source_updated_at` is newer → **Updated**; else **Up to date**.
 - **Update semantics — column ownership.** On a newer stamp the ingest upsert
   refreshes what the source produced (`title`, `ai_summary`, `occurred_at`,
-  `attendees`, `transcript`, `source_updated_at`) and never touches what the human
-  owns (`opportunity_id`, `dismissed_at`, `contact_id`, `kind`). The badge is
-  self-resolving: the refresh advances the stored stamp, so the next sync reports
-  Up to date. *(Supersedes the MVP "badge only, never overwrite" rule — detection
-  worked, the write was simply missing, which left the badge stuck on forever.)*
+  `attendees`, `transcript`, `source_updated_at`, folder cache, `web_url`) and never
+  touches what the human owns (`opportunity_id`, `dismissed_at`, `contact_id`,
+  `kind`). The badge is self-resolving: the refresh advances the stored stamp, so
+  the next sync reports Up to date. *(Supersedes the MVP "badge only, never
+  overwrite" rule — detection worked, the write was simply missing, which left the
+  badge stuck on forever.)*
+- **`force_refresh`:** rewrites the source-owned columns even when nothing upstream
+  changed. Needed because the stamp gate cannot see *our own* schema growing — when
+  we begin ingesting a field we previously dropped, every stored row is stale in a
+  way `source_updated_at` cannot express. Orthogonal to the dial: the dial chooses
+  *which notes to fetch*, this chooses *whether to rewrite what we hold*.
+- **Content ingested:** `summary_markdown` → `ai_summary` (preferred over
+  `summary_text`, which is the same content with the markup stripped); transcript
+  segments → `transcript`, rendered as merged `Me:`/`Them:` turns with timestamps
+  dropped. **There is no raw user-typed text in the API** (verified 2026-08-15), so
+  `body` stays NULL on Granola rows — re-check if the payload ever grows one.
+- **Folders are a hint, never an attachment.** Only the **leaf** folder is cached
+  (`{company} - {POC}`); the funnel-level parent is ignored because
+  `opportunities.status` owns pipeline stage. Identity is the folder **id** — the
+  name is a display cache, so a rename upstream is a non-event. Not every note has
+  a folder, and attaching stays a human decision.
 - **Dedup:** `(source='granola', external_id=<granola doc id>)`.
 - **Latency caveat:** the API only returns notes that already have a generated
   summary + transcript, so a just-ended meeting won't appear until Granola finishes
   processing. On-demand sync absorbs this; don't design for "instant."
-- **⚠️ Spike required (see §11):** whether hand-typed (transcript-less) Granola notes
-  are returned at all is unverified. The `notes` table is ready for them regardless;
-  if the API omits them, that one ingest path simply stays manual for now.
+- **~~⚠️ Spike required~~ — resolved.** Hand-typed notes *are* returned and carry
+  full summaries; they ingest identically to recorded meetings. See §11.
 
 ---
 
@@ -321,7 +341,15 @@ Cloned from `react_boiler`, matching the sibling POCs.
 
 ## 10. Roadmap beyond MVP
 
-- **Phase 2 — smarter ingest:** attendee-email → opportunity auto-suggest; Granola folder-name association hint; Teal CSV import; Granola note-update reconciliation.
+- **Phase 2 — smarter ingest:**
+  - ✅ *done* — Granola note-update reconciliation (the ingest upsert applies
+    upstream changes under the column-ownership split, §8).
+  - ✅ *done, half* — the folder association hint: the leaf folder is now ingested
+    and stored. **The suggestion itself is not built.** Leaf names are literally
+    `{company} - {POC}`, the same shape as the Add-Opportunity form, so matching
+    them to existing opportunities is the cheapest remaining win on this list.
+  - ⬜ attendee-email → opportunity auto-suggest.
+  - ⬜ Teal CSV import.
 - **Phase 3 — email:** Gmail integration (the `emails` table already fits); detect new-opportunity emails → suggested bookmarks.
 - **Phase 4 — AI copilot (merge `job_copilot`):** embed the `notes`/`jd_text` content into a `documents` table (pgvector), RAG + tool-use agent over the pipeline, action items, skill-gap analysis, bookmark-triage recommendations.
 
@@ -329,11 +357,19 @@ Cloned from `react_boiler`, matching the sibling POCs.
 
 ## 11. Open questions / spikes
 
-1. **[SPIKE-1] Do hand-typed Granola notes appear in the read API, and do they carry
-   a summary?** Auth with the `grn_` key, list documents, report shapes. Decides
-   whether ad-hoc-note ingest is real for MVP or deferred. *(No model impact either way.)*
-2. **[SPIKE-2] Granola API shape:** confirm the exact list/get endpoints, pagination,
-   folder representation, and `updated_at` field name so the sync cursor + categorization are precise.
+1. ✅ **[SPIKE-1] — RESOLVED (2026-08-07), partly WRONG, corrected 2026-08-15.**
+   Hand-typed notes *are* returned and carry full summaries, so ad-hoc ingest is
+   real. But the spike also concluded transcripts are never exposed
+   (`/notes/{id}/transcript` → 404) and that conclusion was **wrong** — it returns
+   200, and `?include=transcript` embeds them inline. `notes.transcript` sat empty
+   for weeks because of it. See the SUPERSEDED banner in
+   `spike_findings_granola.md`. *Lesson: a negative API finding deserves a re-probe
+   before it becomes a design constraint.*
+2. ✅ **[SPIKE-2] — RESOLVED (2026-08-07), one correction 2026-08-15.** Endpoints,
+   `page_size`, `updated_after`, and the `{hasMore, cursor}` envelope all confirmed.
+   Correction: `folder_membership` is **not** ordered `[leaf, ...ancestors]` — both
+   orders occur, so the leaf must be derived structurally (the entry no other entry
+   claims as its parent).
 3. **Funnel "other" bucket** — one collapsed bucket, or show terminal statuses individually behind a toggle? (Default: one bucket.)
 4. **Attach → create-new-opportunity** — how much can we prefill from a Granola
    meeting (title, attendees → contact)? Cheap win; confirm fields available post SPIKE-1/2.
@@ -342,8 +378,20 @@ Cloned from `react_boiler`, matching the sibling POCs.
 
 ## 12. Amendments / Change Log
 
-Post-freeze decisions. Original numbered sections above are left intact for
-history; each amendment names the section(s) it changes.
+Post-freeze decisions. **Each amendment names the section(s) it changes and
+records *why*.**
+
+*Policy change (2026-08-15):* this log originally said the numbered sections were
+"left intact for history". That was abandoned in practice — §8 was edited inline
+during the sync fixes before anyone noticed the rule — and on reflection it was
+the wrong rule. An append-only PRD means §4's data model silently omits real
+columns, and a document that is wrong at a glance stops being read, which makes
+its amendment log worthless too. **The numbered sections are now kept current;
+the amendments hold the reasoning and the history of the change.** Sections
+altered after the freeze carry a marker pointing at their amendment.
+
+The as-built reference is `README.md`, not this file — this one is *why*, that
+one is *how to run it*. Deliberately not duplicated.
 
 ### Amendment A — Every opportunity is associated with a primary POC (2026-08-09)
 
@@ -382,3 +430,51 @@ history; each amendment names the section(s) it changes.
   superseded — leaving it runnable was a live trap: it built a database missing
   every post-0001 migration and with no `alembic_version` row. `python -m app.seed
   --reset` is the clean-rebuild path.
+
+### Amendment C — Granola ingest is content-complete (2026-08-13 → 2026-08-15)
+
+*Amends §4 (`notes`), §8 (Granola integration), §10 (Phase 2), §11 (spikes).*
+
+Four defects and two missed capabilities, found while chasing "Sync now only
+finds one note at a time". Full diagnosis in `requirements/granola_sync_fix.md`;
+corrected API facts in `requirements/spike_findings_granola.md`.
+
+**The cursor was measured on the wrong clock.** `sync_state.last_synced_at` was
+set from local wall-clock at run start and compared against Granola's
+server-side `updated_at` — a one-way ratchet that permanently stranded anything
+behind it. Combined with a cursor `seed.py` planted before the workspace had
+ever been read, ~43 of 57 notes were unreachable. It is now derived from the
+newest `updated_at` actually received, minus a small overlap, and a run that
+returns nothing leaves it alone. **Never build a cursor on a clock you don't
+own.**
+
+**A lookback dial replaces `force_full`.** A fixed lookback *is* a
+high-water-mark cursor with a larger overlap, so the overlap became the knob:
+`since_last_sync | 7d | 90d | everything`. This also gave recovery a path
+through the UI instead of a hidden boolean.
+
+**Updates are now applied, not just badged.** The upsert was `ON CONFLICT DO
+NOTHING`, so detection worked while the write never happened — and because the
+stored stamp never advanced, the badge re-fired forever with no resolve path.
+Refreshing is governed by a **column-ownership split**: the source owns the
+content it produced, the human owns `opportunity_id` / `dismissed_at` /
+`contact_id` / `kind`, and a re-sync can never detach or un-dismiss anything.
+
+**`force_refresh` exists because the stamp gate cannot see our own schema
+growing.** When we start ingesting a field we previously dropped, every stored
+row is stale in a way `source_updated_at` cannot express — Granola's copy never
+changed; ours simply never had the data. This will recur every time Phase 4 adds
+a derived field.
+
+**Transcripts and folders are ingested.** Both were available all along;
+SPIKE-1 recorded a 404 that returns 200 today, and that single wrong negative
+kept `notes.transcript` empty for weeks. Transcripts store as merged
+`Me:`/`Them:` turns — the Phase 4 RAG source wants turn-level paragraphs, not
+utterance fragments. Folders cache the **leaf** by **id**, never by name:
+renaming a folder is routine as an opportunity firms up, and keying on a mutable
+label would silently orphan every association — the same lesson as the cursor.
+
+**Recorded negative result:** the API exposes no raw user-typed text, only
+Granola's AI output, so `notes.body` stays NULL on Granola rows. True as of
+2026-08-15; worth re-checking rather than treating as permanent — which is
+exactly the mistake SPIKE-1 made about transcripts.

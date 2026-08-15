@@ -16,7 +16,8 @@ progression of smarter writers into the same tables through one service layer. S
   Typed Pydantic models; routers under `backend/app/routers/`; settings in
   `backend/app/config.py` (pydantic-settings).
 - **Frontend:** Vite + React 19 + TypeScript + Tailwind v4 + TanStack Query. Node 22.
-- **Ports:** backend **8002**, frontend **5175**, Postgres host **5435** (container 5432).
+- **Ports:** backend **8002**, frontend **5175**, Postgres **5435** dev / **5436** test
+  (both container 5432). Two Postgres instances on purpose — see Testing below.
 - **Docker compose project:** `job_copilot` (`docker compose -p job_copilot ...`).
 - No AI/LLM dependencies in the MVP (they arrive in a later phase — PRD §10).
 
@@ -47,11 +48,15 @@ are hand-written raw SQL via `op.execute` (`target_metadata = None`, no autogene
 `app/schema.sql` is frozen as the revision-0001 baseline; new changes are new revisions.
 
 ## Testing
-`cd backend && uv run pytest` (runs against a dedicated `job_copilot_test` DB, built by
-running the real migrations — never the dev DB). `cd backend && uv run ruff check`.
+`cd backend && uv run pytest` — runs against a **separate Postgres container**
+(`job_copilot_pg_test`, port 5436, user `test`), built by running the real migrations.
+The suite drops every table each run, so it must never point at dev: `conftest.py`
+refuses any database whose name doesn't end in `_test`. `cd backend && uv run ruff check`.
 Frontend: `cd frontend && npm run build` (tsc + vite).
 
 ## Workflow conventions
-- **Version control:** the maintainer commits and pushes; assistants may stage, run
-  read-only git, and edit files, but do not push.
+- **Version control:** see the workspace `ai_learning/CLAUDE.md` — assistants may
+  commit here *after the maintainer approves the drafted message*, and never push.
+  Don't restate the rule in this file; one source of truth, same reason migrations
+  beat editing `schema.sql`.
 - **Keep changes focused** — this is a real app grown incrementally, not a monolith rewrite.

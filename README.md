@@ -64,11 +64,26 @@ Verify: `curl http://localhost:8002/api/health` →
 
 Tests: `cd backend && uv run pytest` · Types: `cd frontend && npm run lint`
 
-Tests run against their own `job_copilot_test` database, never the dev one.
-`tests/conftest.py` creates it if missing and builds it by running the real
-migrations (0001 → head), so a fresh clone needs nothing but the compose stack up,
-and a broken migration fails the suite instead of hiding. Override with
-`JOB_COPILOT_TEST_DATABASE_URL`.
+**Tests run against a separate Postgres container**, never the dev one:
+
+| | container | host port | database | credentials |
+|---|---|---|---|---|
+| dev | `job_copilot_pg` | 5435 | `job_copilot` | `dev` / `devpass` |
+| test | `job_copilot_pg_test` | 5436 | `job_copilot_test` | `test` / `testpass` |
+
+Both start with `docker compose -p job_copilot up -d`. The suite **drops every
+table** on each run, so the isolation is deliberate and layered: a different port,
+different credentials (dev's password is rejected outright), and a guard in
+`tests/conftest.py` that refuses any database whose name doesn't end in `_test` —
+a `raise`, not an `assert`, so `python -O` can't strip it.
+
+`conftest.py` builds the test DB by running the real migrations (0001 → head), so a
+fresh clone needs nothing but the compose stack up, and a broken migration fails the
+suite instead of hiding. Override the target with `JOB_COPILOT_TEST_DATABASE_URL`
+(that's the hook CI uses to point at a service container).
+
+The test container has **no named volume** — its data is meant to be disposable and
+goes away with `docker compose down`. Only dev data persists.
 
 Lint note: `ruff check` and `ruff format --check` catch different things — run both.
 

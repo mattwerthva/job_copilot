@@ -111,7 +111,27 @@ function InboxRow({
             {formatDate(item.occurred_at)}
             {item.meeting_type ? ` · ${MEETING_TYPE_LABELS[item.meeting_type]}` : ""}
           </p>
+          {/* The Granola folder is the strongest available hint about which
+              opportunity this belongs to — leaf names are literally
+              "{company} - {POC}". Showing it turns triage from "read the
+              summary and guess" into "read one label". */}
+          {item.external_folder_name && (
+            <p className="mt-1 flex items-center gap-1 text-xs text-slate-600">
+              <span aria-hidden="true">📁</span>
+              <span className="font-medium">{item.external_folder_name}</span>
+            </p>
+          )}
         </div>
+        {item.web_url && (
+          <a
+            href={item.web_url}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="shrink-0 text-xs text-slate-500 underline underline-offset-2 hover:text-slate-900"
+          >
+            Open in Granola
+          </a>
+        )}
       </div>
 
       {/* Granola summaries run to several hundred words. Unclamped, a full sync

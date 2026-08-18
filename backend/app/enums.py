@@ -58,6 +58,37 @@ def is_terminal(status: Status | str) -> bool:
     return Status(status) in TERMINAL_STATUSES
 
 
+class OpportunityKind(StrEnum):
+    """`opportunities.kind` — single-table inheritance discriminator.
+
+    Same pattern as `Kind` on notes (PRD §2.5): one table, a discriminator, and
+    the parts that don't apply simply go unused.
+
+    * PIPELINE  — a real role being tracked through the funnel. The default.
+    * REFERENCE — a container for material that is NOT a job opportunity but
+                  belongs in the same timeline machinery: Matt's resume
+                  variants, skills-and-gaps, tech-project talking points.
+                  Ingested through Granola like everything else, so it needs a
+                  home with notes attached.
+
+    Why not a `background_data` *status*: status answers "how far along is
+    this?", which is meaningless for a resume. Overloading it would force every
+    future reader of `status` to remember that one value isn't really a status —
+    and `status` on a REFERENCE row is simply ignored, exactly as the
+    meeting-only columns are ignored when `notes.kind = 'note'`.
+
+    Reference rows are excluded from the grid and the funnel by default, but
+    NOT from the attach picker: filing a new profile note under a reference
+    opportunity is the whole point.
+    """
+
+    PIPELINE = "pipeline"
+    REFERENCE = "reference"
+
+
+DEFAULT_OPPORTUNITY_KIND: OpportunityKind = OpportunityKind.PIPELINE
+
+
 class Kind(StrEnum):
     """`notes.kind` — single-table inheritance discriminator (PRD §2.5).
 

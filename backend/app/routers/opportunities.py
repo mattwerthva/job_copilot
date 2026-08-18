@@ -37,10 +37,14 @@ def list_opportunities(
     include_terminal: bool = Query(
         default=False, description="include terminal/parked statuses (hidden by default)"
     ),
+    include_reference: bool = Query(
+        default=False,
+        description="include kind='reference' rows (resume/skills containers, not roles)",
+    ),
 ) -> list[OpportunityListItem]:
     """Grid rows, newest-updated first. → `services.opportunities.list_opportunities`"""
     return opportunities_service.list_opportunities(
-        status=status, include_terminal=include_terminal
+        status=status, include_terminal=include_terminal, include_reference=include_reference
     )
 
 

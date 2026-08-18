@@ -78,7 +78,10 @@ export default function SyncPage() {
     queryKey: queryKeys.opportunities(),
     queryFn: async (): Promise<FetchResult<OpportunityListItem>> => {
       try {
-        return { items: await listOpportunities(), mocked: false };
+        // include_reference: profile notes get filed under the `_Matt Data`
+        // reference opportunity, so the picker must offer it even though the
+        // pipeline grid and funnel hide it.
+        return { items: await listOpportunities({ include_reference: true }), mocked: false };
       } catch (err) {
         if (err instanceof ApiError && err.notImplemented) {
           return { items: MOCK_OPPORTUNITIES, mocked: true };

@@ -9,7 +9,7 @@ MVP; provenance lives on `notes` and `emails`.
 """
 
 from app.db import execute, query, query_one, transaction
-from app.enums import PIPELINE_STATUSES, TERMINAL_STATUSES, Status
+from app.enums import PIPELINE_STATUSES, TERMINAL_STATUSES, OpportunityKind, Status
 from app.models import (
     ContactCreate,
     ContactOut,
@@ -29,6 +29,7 @@ from app.models import (
 def list_opportunities(
     status: Status | None = None,
     include_terminal: bool = False,
+    include_reference: bool = False,
 ) -> list[OpportunityListItem]:
     """Grid rows for `GET /api/opportunities`, newest-updated first.
 
@@ -37,6 +38,12 @@ def list_opportunities(
             An explicit terminal status here wins over `include_terminal`.
         include_terminal: when False (the default) rows whose status is in
             `enums.TERMINAL_STATUSES` are hidden — PRD §5 "grid default".
+        include_reference: when False (the default) `kind='reference'` rows are
+            hidden. Those aren't roles — they hold the user's resume, skills and
+            talking points — so they must not appear in the pipeline grid or be
+            ranked as live opportunities. The Sync screen's attach picker DOES
+            pass True: filing a new profile note under a reference opportunity
+            is exactly what it's for.
 
     Each item carries the resolved `primary_contact` plus `note_count` /
     `email_count`, so the grid renders without N+1 requests.
@@ -51,6 +58,10 @@ def list_opportunities(
     elif not include_terminal:
         where_clauses.append("o.status != ALL(%(terminal)s)")
         params["terminal"] = [s.value for s in TERMINAL_STATUSES]
+
+    if not include_reference:
+        where_clauses.append("o.kind = %(pipeline_kind)s")
+        params["pipeline_kind"] = OpportunityKind.PIPELINE.value
 
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
@@ -137,6 +148,7 @@ def create_opportunity(payload: OpportunityCreate) -> OpportunityOut:
     """
     data = payload.model_dump()
     status = data.pop("status")
+    kind = data.pop("kind")
     poc_name = data.pop("poc_name", None)
 
     with transaction() as conn:
@@ -144,15 +156,15 @@ def create_opportunity(payload: OpportunityCreate) -> OpportunityOut:
             """
             INSERT INTO opportunities (
                 company, company_url, job_title, jd_url, jd_text, jd_blurb,
-                salary, location, work_mode, excitement, status, source, notes
+                salary, location, work_mode, excitement, status, kind, source, notes
             ) VALUES (
                 %(company)s, %(company_url)s, %(job_title)s, %(jd_url)s, %(jd_text)s,
                 %(jd_blurb)s, %(salary)s, %(location)s, %(work_mode)s, %(excitement)s,
-                %(status)s, %(source)s, %(notes)s
+                %(status)s, %(kind)s, %(source)s, %(notes)s
             )
             RETURNING *
             """,
-            {**data, "status": status},
+            {**data, "status": status, "kind": kind},
         )
         row = cur.fetchone()
         conn.execute(
@@ -477,7 +489,13 @@ def funnel_counts() -> FunnelOut:
     `enums.PIPELINE_STATUSES`, `other` follows `enums.TERMINAL_STATUSES`. The UI
     renders them in the given order without sorting or filling gaps.
     """
-    rows = query("SELECT status, COUNT(*) AS count FROM opportunities GROUP BY status")
+    # `kind='reference'` rows (resume, skills, talking points) are not roles and
+    # must never appear in a funnel count.
+    rows = query(
+        "SELECT status, COUNT(*) AS count FROM opportunities "
+        "WHERE kind = %(pipeline_kind)s GROUP BY status",
+        {"pipeline_kind": OpportunityKind.PIPELINE.value},
+    )
     counts = {row["status"]: row["count"] for row in rows}
 
     pipeline = [FunnelBucket(status=s, count=counts.get(s.value, 0)) for s in PIPELINE_STATUSES]

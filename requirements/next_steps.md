@@ -11,28 +11,57 @@ Backlog lives in [`TODO_features.md`](./TODO_features.md). Corpus measurements i
 
 ## 1. Where we are
 
-| | 2026-08-14 | 2026-08-16 |
+*Updated 2026-08-18.*
+
+| | 08-14 | 08-18 |
 |---|---|---|
-| opportunities | 17 | **40** |
-| notes attached to an opportunity | 7 | **55** |
-| unattached (inbox) | 55 | **7** |
-| opportunities with `jd_text` | 1 | **3** |
-| notes with a transcript | 60 | 60 |
+| opportunities | 17 | **42** (41 pipeline + 1 reference) |
+| distinct companies | — | 38 |
+| notes attached to an opportunity | 7 | **53** |
+| unattached (inbox) | 55 | 7 |
+| notes with a transcript | 60 | 59 |
+| **profile documents** | 0 | **5** |
+| opportunities with `jd_text` | 1 | 3 |
 
-The ingest pipeline is done and the data is connected. Two days ago the blocker
-was that nothing was attached to anything; Matt fixed that manually. **The corpus
-is now genuinely usable**, and the next constraint has moved.
+The ingest pipeline is done and the data is connected. **The corpus is now
+genuinely usable**, and the constraint has moved twice in four days.
 
-### The new constraint: we know a lot about the conversations and almost nothing about the job
+### The user's own data is in — through Granola, not a new UI
 
-- **`jd_text`: 3 of 40.** Every gap-analysis question — *what does this JD want
-  that I don't have* — is unanswerable without it.
-- **Nothing about Matt is stored at all.** No resume, no skills, no salary floor,
-  no direction. Half of every question he wants answered is *"…that I don't have"*
-  and *"…what I'm seeking"*, and the system has no representation of either.
+Five notes (resume variants, skills-and-gaps, tech projects) were ingested under
+a dedicated Granola folder, landing as a `kind='reference'` opportunity.
+~22K chars / ~5.5K tokens, near-verbatim: **pasted markdown survives Granola's
+summariser far better than typed prose does.**
 
-This is now the binding constraint, not model choice and not retrieval. **The AI
-cannot reason about a comparison when only one side exists.**
+That closes the "we know nothing about the user" gap using the pipeline that
+already exists — no new forms, no double entry. Two consequences:
+
+1. **It is not a role, and the schema now says so.** Migration 0004 added
+   `opportunities.kind` (`pipeline` | `reference`), mirroring `notes.kind`
+   (PRD §2.5). Reference rows are excluded from the grid and funnel — otherwise
+   the first ranking feature would rank a resume as a live job — but are still
+   offered in the attach picker, since filing profile notes there is the point.
+   Flipping it is a normal PATCH from the detail page; no hand-run SQL.
+2. **It contains real PII** (phone, email, home town). Fine in the database,
+   never in the repo. It becomes a live consideration the moment profile text
+   goes into a prompt.
+
+### The remaining constraint: the structured fields are empty, and the answers are already in the transcripts
+
+| field | filled (of 41 pipeline rows) |
+|---|---|
+| job_title | 14 |
+| salary | 7 |
+| jd_url | 4 |
+| jd_text / jd_blurb | 3 |
+| location | 3 |
+| company_url | **2** |
+
+Salary, title and work mode were *discussed on the calls*. They sit in 919K
+chars of transcript we already hold — just not in columns.
+
+**This is an extraction problem, not a retrieval problem**, and it works
+retroactively across all 59 notes.
 
 ---
 
@@ -41,7 +70,7 @@ cannot reason about a comparison when only one side exists.**
 Granola is structurally **per-meeting**. It summarizes one conversation well. It
 cannot see across them, which means it cannot tell Matt:
 
-- this is round 3 with Oyster, and rounds 1–2 both circled systems-design depth
+- this is round 3 with Northwind, and rounds 1–2 both circled systems-design depth
 - you've been asked about fintech experience in four interviews across three
   companies — that's a pattern, not an incident
 - whether outcomes cluster at a particular interview stage
@@ -131,15 +160,70 @@ to *explain that judgment* interviews better than having built it.
 
 ---
 
+## 4c. Don't build a template parser — build an extractor
+
+A tempting idea: type a structured `JD - title` note in Granola (company, URL,
+blurb, salary) and parse the fields out on sync. **It cannot work as stated.**
+
+Granola rewrites what you type. The API returns only `summary_markdown` /
+`summary_text`, which are Granola's *interpretation*. A Tracker note typed as
+free notes came back restructured under Granola's own headings
+(`# Recruiter Call Overview`, `- Target salary: $170,000-$200,000`). Any
+field-parser assuming a fixed typed layout breaks the first time the summariser
+decides differently — and you'd be fighting the tool to keep it happy.
+
+*(Pasted markdown survives far better than typed prose — that's why the profile
+documents came through near-verbatim. But "usually survives" is not a contract.)*
+
+**Use an LLM extractor over the note content instead.** Pydantic schema → one
+call → proposed field values → human confirms. Better on every axis:
+
+- robust to Granola reshaping; write naturally, no template discipline
+- not opinionated about format — the thing to avoid
+- it *is* the AI capability worth learning (structured output, then tool use)
+- it **backfills the 59 notes already held**, not just future ones
+
+**Merge policy**, matching the ingest ownership rules already in place: fill when
+the column is empty, *propose* when the stored value is a placeholder (`TBD`),
+never silently overwrite a human edit.
+
+## 4d. One role per opportunity; companies get their own table
+
+Some companies have several roles worth tracking, each with its own JD, salary
+and fit. The tempting move — make an opportunity a *company* containing roles —
+is wrong: **status is per-role.** You are rejected from a role, not a company,
+and an opportunity that is `interviewing` for role A and `not_selected` for
+role B has no coherent funnel position.
+
+So: **opportunity stays one role and remains the pipeline unit.** Add a
+`companies` table for what is genuinely company-level (blurb, website,
+industry); two roles at one company become two opportunities sharing a
+`company_id`.
+
+- funnel semantics unchanged
+- company blurb entered or extracted **once**, shared by every role
+- "which companies am I talking to" becomes a `GROUP BY`
+- cross-opportunity analysis gains a real company dimension
+
+Precedent exists — Amendment A did exactly this shape to contacts — and the UI
+pattern is the existing POC combobox.
+
+**Decide it before extraction starts writing**, since extraction needs to know
+where company blurb lands; changing that afterwards means redoing the work and
+migrating data. Current data makes it cheap: 38 distinct companies across 41
+pipeline rows, and the only duplicates are placeholder `TBD` rows.
+
 ## 5. Recommended sequence
 
 **Phase A — close the data gaps (nothing AI works well without these)**
 
-1. **JD ingest** — save `jd_url`, fetch and store `jd_text`. 3 of 40 today.
-2. **Matt's profile** — resume, skills, salary floor, direction. Currently absent
-   entirely; it's the other half of every question.
-3. **Auto-match on sync** — folder name → existing opportunity, or propose a new one
-   with company + POC pre-extracted. Folder leaf names already carry both.
+1. **`companies` table** — small additive migration, and it unblocks where
+   extracted company facts land. See §4d.
+2. **JD ingest** — save `jd_url`, fetch and store `jd_text`. 3 of 41 today.
+3. **Auto-match on sync** — folder name → existing opportunity, or propose a new
+   one with company + POC pre-extracted. Folder leaf names already carry both.
+
+*(The user profile is no longer on this list — it landed as reference notes.)*
 
 **Phase B — the first real AI feature**
 
@@ -187,8 +271,13 @@ which makes the story real rather than decorative.
 - **Where does a generated summary live?** `ai_summary` is Granola-owned and gets
   overwritten on re-sync by design. A generated one needs its own column or a
   provenance-aware ownership rule. `Source.LLM` already exists in the enum.
-- **Is the profile (resume/skills) one row, or a document set?** Affects whether
-  it's a table or part of the eventual `documents` table.
+  *(Note: the goal is an intelligence layer ABOVE Granola's summaries, not a
+  replacement for them — so this may stay hypothetical.)*
+- **Extraction confidence + review UX.** Extracted fields need a confirm step.
+  Reuse the attach/dismiss shape from the Sync inbox rather than inventing one.
 - **Embedding provider** — `job_copilot_legacy` used Voyage (Anthropic's
   recommended partner) with a local-model fallback. Reuse unless there's a reason
   not to; note the vector dimension is fixed at column-definition time.
+- ~~Is the profile one row or a document set?~~ **Resolved:** it arrives as
+  Granola notes under a `kind='reference'` opportunity. No new table needed;
+  it flows through the ingest path everything else uses.

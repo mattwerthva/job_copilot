@@ -31,6 +31,7 @@ const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   {
     id: 1,
     company: "Acme Corp",
+    kind: "pipeline",
     company_url: null,
     job_title: "Staff Engineer",
     jd_url: null,
@@ -53,6 +54,7 @@ const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   {
     id: 2,
     company: "TBD — Rasha @ LinkedIn",
+    kind: "pipeline",
     company_url: null,
     job_title: null,
     jd_url: null,
@@ -75,6 +77,7 @@ const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   {
     id: 3,
     company: "Globex",
+    kind: "pipeline",
     company_url: null,
     job_title: "Eng Manager",
     jd_url: null,
@@ -97,6 +100,7 @@ const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   {
     id: 4,
     company: "Initech",
+    kind: "pipeline",
     company_url: null,
     job_title: "Backend Engineer",
     jd_url: null,

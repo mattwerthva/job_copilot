@@ -93,6 +93,7 @@ export const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   {
     id: 101,
     company: "Acme Corp",
+    kind: "pipeline",
     company_url: null,
     job_title: "Staff Engineer",
     jd_url: null,
@@ -115,6 +116,7 @@ export const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   {
     id: 102,
     company: "Globex",
+    kind: "pipeline",
     company_url: null,
     job_title: "Senior Backend Engineer",
     jd_url: null,
@@ -137,6 +139,7 @@ export const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   {
     id: 103,
     company: "Initech",
+    kind: "pipeline",
     company_url: null,
     job_title: "Backend Engineer",
     jd_url: null,

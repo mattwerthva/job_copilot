@@ -1,6 +1,5 @@
 from logging.config import fileConfig
 
-from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import engine_from_config, pool
 
@@ -78,16 +77,36 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
 
-    with connectable.connect() as connection:
-        _backup_before_changing_real_data(connection)
+    # Runs BEFORE the migration connection is opened, deliberately — see the
+    # transaction note in _backup_before_changing_real_data.
+    _backup_before_changing_real_data()
 
+    with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():
             context.run_migrations()
 
 
-def _backup_before_changing_real_data(connection) -> None:
+def _stored_revision() -> str | None:
+    """Read `alembic_version` on its own short-lived connection.
+
+    Plain SQL rather than `MigrationContext.configure(connection)`. Using that
+    against the migration's own connection leaves an uncommitted transaction
+    open, and alembic's DDL then rolls back at close while STILL printing
+    "Running upgrade 0003 -> 0004" — a migration that reports success and
+    changes nothing. Found the hard way on 0004.
+    """
+    from app.db import query_one
+
+    try:
+        row = query_one("SELECT version_num FROM alembic_version")
+    except Exception:
+        return None  # table absent — database has never been migrated
+    return row["version_num"] if row else None
+
+
+def _backup_before_changing_real_data() -> None:
     """`pg_dump` a non-disposable database before any migration touches it.
 
     This lives in `env.py` because EVERY path that runs a migration goes through
@@ -110,8 +129,8 @@ def _backup_before_changing_real_data(connection) -> None:
     if dbsafety.is_disposable(database_url):
         return
 
-    current = MigrationContext.configure(connection).get_current_revision()
     head = ScriptDirectory.from_config(config).get_current_head()
+    current = _stored_revision()
     if current == head:
         return  # nothing pending — no schema change, no backup needed
 

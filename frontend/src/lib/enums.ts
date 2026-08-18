@@ -111,6 +111,20 @@ export type Source = (typeof SOURCES)[number];
 
 // ── Granola sync ────────────────────────────────────────────────────────────
 
+/**
+ * `opportunities.kind` — single-table inheritance discriminator.
+ * `reference` rows hold material that is not a role (resume variants, skills
+ * and gaps, talking points). Hidden from the grid and funnel; still offered in
+ * the attach picker, since filing a profile note there is the point.
+ */
+export const OPPORTUNITY_KINDS = ["pipeline", "reference"] as const;
+export type OpportunityKind = (typeof OPPORTUNITY_KINDS)[number];
+
+export const OPPORTUNITY_KIND_LABELS: Record<OpportunityKind, string> = {
+  pipeline: "Opportunity",
+  reference: "Reference",
+};
+
 /** Badge shown per inbox item on the Sync screen (PRD §7C). */
 export const SYNC_STATUSES = ["new", "update_available", "up_to_date"] as const;
 export type SyncStatus = (typeof SYNC_STATUSES)[number];

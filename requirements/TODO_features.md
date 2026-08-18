@@ -15,6 +15,8 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [x] sync should bring in transcript → inline, paged 413 fallback
 - [x] sync import formatting / markdown → we store `summary_markdown` and render it
 - [x] show the Granola folder on the sync card + "Open in Granola" link
+- [x] ingest the user's own data (resume, skills, projects) — arrives via Granola
+      as a `kind='reference'` opportunity (migration 0004, PRD Amendment D)
 
 ---
 
@@ -44,12 +46,13 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 ## Data in
 
 - [ ] save JD **url**; tool to fetch JD text from that link
-      *(3 of 40 opportunities have `jd_text` — gap analysis is impossible without it)*
-- [ ] company blurb / website summary per opportunity
-- [ ] resume + skills as first-class stored data *(nothing about Matt is in the DB today)*
+      *(3 of 41 pipeline rows have `jd_text` — gap analysis is impossible without it)*
+- [ ] `companies` table — company-level facts shared across roles at the same
+      company. **Decide before extraction writes anything** (next_steps.md §4d)
+- [ ] company blurb / website summary — lands on the company, not the role
 - [ ] email integration — read email, auto-associate to an opportunity, still editable
 - [ ] bootstrap/reconcile opportunities from Granola folders
-      *(47 folders vs 40 opportunities — the folder tree is a near-complete list)*
+      *(47 Granola folders vs 41 pipeline rows — the folder tree is a near-complete list)*
 
 ---
 
@@ -70,6 +73,10 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 
 ## AI — features
 
+- [ ] **LLM field extraction** over note content → company, title, salary, work mode,
+      JD url. Fill when empty, propose when the stored value is `TBD`, never silently
+      overwrite. **Backfills all 59 existing notes.** NOT a template parser — Granola
+      rewrites what you type, so a fixed layout can't be relied on (next_steps.md §4c)
 - [ ] extract/populate Tracker notes from first screening meeting.  Skill?
 - [ ] auto-detect sync items → propose matching an existing opportunity, or propose a new one with company + POC extracted *(folder name already carries both)*
 - [ ] per-opportunity **prep brief** — assemble JD + transcripts + summaries + status history into one call
@@ -77,15 +84,30 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] ongoing cumulative skill-gap assessment
 - [ ] follow-up email drafting, aware of what was already sent
 - [ ] email monitoring — auto-assign, detect needed follow-ups, draft responses
+- [ ] AI chat history per opportunity and global
+- [ ] AI chatbot to ask questions about opps.  streaming, history,etc
+- [ ] automatic meeting prep, not stored anywhere, just sorta popup prep - not sure where or when though
+
 
 ## AI — agentic (later)
 
+- [ ] these seem like future features, yet its a hot topic with interviews so I would like to find a way, within a reasonable fit, to find a an autotonomous agent, multi step, maybe multi agent, feature that is cool, teaches good topics, tells a good story, and ideally helpful (last priority).
 - [ ] autonomous job-board search proposing bookmarks
 - [ ] agent to discover new job boards/sources and recommend adding them
 - [ ] manager agent tracking skill gaps, live interviews, POCs, and a learnin roadmap — guiding focus for the next two weeks
 - [ ] interview-review agent: patterns, corrections, strategy
 
 ---
+
+## Housekeeping
+
+- [ ] **Terminology sweep — one dedicated commit, not smeared across features.**
+      Going forward: code identifiers are always generic (`reference`, not
+      `matt_data`); doc prose says "the user" when describing behaviour, and
+      keeps "Matt" only where it's biographical (decision records, the PRD
+      author line). The sweep back-fills older prose. Deliberately deferred —
+      it's mechanical, low-risk, and would bury real changes in rename noise.
+      Trigger: a second user, or sharing the repo more widely.
 
 ## Open technical questions
 

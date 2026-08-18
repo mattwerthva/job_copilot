@@ -21,8 +21,10 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.enums import (
+    DEFAULT_OPPORTUNITY_KIND,
     Kind,
     MeetingType,
+    OpportunityKind,
     OpportunitySource,
     Source,
     Status,
@@ -125,6 +127,9 @@ class OpportunityCreate(BaseModel):
     work_mode: WorkMode | None = None
     excitement: int | None = Field(default=None, ge=1, le=5)
     status: Status = Status.BOOKMARK
+    #: `reference` rows hold material that is not a role (resume, skills,
+    #: talking points). Excluded from the grid and funnel; see OpportunityKind.
+    kind: OpportunityKind = DEFAULT_OPPORTUNITY_KIND
     source: OpportunitySource | None = None
     notes: str | None = None
     #: Convenience field — NOT a column. When given, the service resolves a POC by
@@ -154,6 +159,7 @@ class OpportunityUpdate(BaseModel):
     work_mode: WorkMode | None = None
     excitement: int | None = Field(default=None, ge=1, le=5)
     status: Status | None = None
+    kind: OpportunityKind | None = None
     source: OpportunitySource | None = None
     primary_contact_id: int | None = None
     notes: str | None = None
@@ -166,6 +172,7 @@ class OpportunityOut(BaseModel):
 
     id: int
     company: str
+    kind: OpportunityKind = DEFAULT_OPPORTUNITY_KIND
     company_url: str | None = None
     job_title: str | None = None
     jd_url: str | None = None

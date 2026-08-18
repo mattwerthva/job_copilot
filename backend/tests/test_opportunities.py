@@ -524,9 +524,7 @@ def test_router_create_contact_unknown_opportunity_is_404():
 
 
 def test_router_create_opportunity_with_poc_links_primary():
-    res = client.post(
-        "/api/opportunities", json={"company": "POC Co", "poc_name": "Dana Scully"}
-    )
+    res = client.post("/api/opportunities", json={"company": "POC Co", "poc_name": "Dana Scully"})
     assert res.status_code == 201
     opp = res.json()
     assert opp["primary_contact_id"] is not None
@@ -564,3 +562,58 @@ def test_company_is_stripped_on_create():
     res = client.post("/api/opportunities", json={"company": "  Acme Corp  "})
     assert res.status_code == 201
     assert res.json()["company"] == "Acme Corp"
+
+
+# ── kind: pipeline vs reference (migration 0004) ─────────────────────────────
+
+
+def test_new_opportunities_default_to_pipeline_kind():
+    res = client.post("/api/opportunities", json={"company": "Northwind"})
+    assert res.status_code == 201
+    assert res.json()["kind"] == "pipeline"
+
+
+def test_reference_rows_are_hidden_from_the_grid_and_funnel():
+    """`reference` rows hold the user's resume/skills material, not roles.
+
+    They must never be counted in the funnel or listed as opportunities — the
+    first ranking feature would otherwise rank a resume as a live job.
+    """
+    client.post("/api/opportunities", json={"company": "Real Role"})
+    ref = client.post("/api/opportunities", json={"company": "_Profile Data"}).json()
+    client.patch(f"/api/opportunities/{ref['id']}", json={"kind": "reference"})
+
+    companies = [o["company"] for o in client.get("/api/opportunities").json()]
+    assert "Real Role" in companies
+    assert "_Profile Data" not in companies
+
+    funnel = client.get("/api/funnel").json()
+    total = sum(b["count"] for b in funnel["pipeline"]) + sum(b["count"] for b in funnel["other"])
+    assert total == 1  # only the real role
+
+
+def test_attach_picker_can_still_see_reference_rows():
+    """The Sync screen passes include_reference=true on purpose: filing a new
+    profile note under the reference opportunity is the whole point."""
+    ref = client.post("/api/opportunities", json={"company": "_Profile Data"}).json()
+    client.patch(f"/api/opportunities/{ref['id']}", json={"kind": "reference"})
+
+    default = [o["company"] for o in client.get("/api/opportunities").json()]
+    picker = [o["company"] for o in client.get("/api/opportunities?include_reference=true").json()]
+
+    assert "_Profile Data" not in default
+    assert "_Profile Data" in picker
+
+
+def test_kind_flips_through_the_service_layer_not_raw_sql():
+    """Marking something as reference is a normal PATCH — no hand-run SQL, and
+    it generalises to future reference containers (job boards, prep material)."""
+    opp = client.post("/api/opportunities", json={"company": "_Learning Roadmap"}).json()
+    assert opp["kind"] == "pipeline"
+
+    res = client.patch(f"/api/opportunities/{opp['id']}", json={"kind": "reference"})
+    assert res.status_code == 200
+    assert res.json()["kind"] == "reference"
+
+    back = client.patch(f"/api/opportunities/{opp['id']}", json={"kind": "pipeline"})
+    assert back.json()["kind"] == "pipeline"

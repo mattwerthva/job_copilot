@@ -11,6 +11,7 @@ import type {
   Kind,
   MeetingType,
   OpportunitySource,
+  OpportunityKind,
   Source,
   Status,
   SyncLookback,
@@ -78,6 +79,8 @@ export interface ContactUpdate {
 
 export interface Opportunity {
   id: number;
+  /** `reference` rows are not roles — hidden from grid + funnel. */
+  kind: OpportunityKind;
   company: string;
   company_url: string | null;
   job_title: string | null;
@@ -126,6 +129,7 @@ export interface OpportunityCreate {
   work_mode?: WorkMode | null;
   excitement?: number | null;
   status?: Status;
+  kind?: OpportunityKind;
   source?: OpportunitySource | null;
   notes?: string | null;
   /**
@@ -437,6 +441,8 @@ export const getHealth = () => get<Health>("/health");
 export const listOpportunities = (params?: {
   status?: Status;
   include_terminal?: boolean;
+  /** Include `kind='reference'` rows — the attach picker wants these. */
+  include_reference?: boolean;
 }) => get<OpportunityListItem[]>(`/opportunities${qs({ ...params })}`);
 
 export const createOpportunity = (body: OpportunityCreate) =>
@@ -523,7 +529,11 @@ export const getGranolaInbox = (params?: { include_dismissed?: boolean }) =>
 
 export const queryKeys = {
   health: ["health"] as const,
-  opportunities: (params?: { status?: Status; include_terminal?: boolean }) =>
+  opportunities: (params?: {
+    status?: Status;
+    include_terminal?: boolean;
+    include_reference?: boolean;
+  }) =>
     ["opportunities", params ?? {}] as const,
   opportunity: (id: number) => ["opportunity", id] as const,
   contacts: ["contacts"] as const,

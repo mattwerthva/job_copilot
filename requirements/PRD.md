@@ -111,6 +111,7 @@ The pipeline row. Almost everything nullable to support create-with-nothing.
 | work_mode | TEXT null | `remote \| hybrid \| onsite` (app enum) |
 | excitement | INTEGER null | 1–5 |
 | status | TEXT NOT NULL DEFAULT `'bookmark'` | app enum, see §5 |
+| kind | TEXT NOT NULL DEFAULT `'pipeline'` | *(Amendment D)* app enum `OpportunityKind`: `pipeline \| reference`. `reference` rows hold non-role material (resume, skills, talking points) and are hidden from grid + funnel |
 | source | TEXT null | how it came in: `recruiter \| inbound \| referral \| job_board` |
 | primary_contact_id | INTEGER null | FK → contacts.id (the main/initial POC) |
 | notes | TEXT null | opportunity-level free text |
@@ -478,3 +479,43 @@ label would silently orphan every association — the same lesson as the cursor.
 Granola's AI output, so `notes.body` stays NULL on Granola rows. True as of
 2026-08-15; worth re-checking rather than treating as permanent — which is
 exactly the mistake SPIKE-1 made about transcripts.
+
+### Amendment D — opportunities gain a `kind`; the user's own data is ingested (2026-08-18)
+
+*Amends §4 (`opportunities`), §8, §10.*
+
+The user's resume variants, a skills-and-gaps document and tech-project talking
+points now arrive through the **same Granola ingest path as everything else**,
+filed under a dedicated folder. No new form, no double entry — the pipeline
+built for meetings turned out to carry profile documents unchanged.
+
+That produced a row the machinery fits but the semantics do not: it wants notes
+on a timeline, yet it is not a role, has no pipeline stage, and would be counted
+in the funnel and ranked as a live job by the first feature that reasons over
+"my opportunities".
+
+**`opportunities.kind` (`pipeline` | `reference`)** separates the two without a
+second table, mirroring `notes.kind` (§2.5). `status` on a reference row is
+simply unused, exactly as meeting-only columns are unused when `kind='note'`.
+Reference rows are hidden from the grid and funnel but remain in the attach
+picker — filing profile notes there is the point.
+
+Rejected: a `background_data` *status*, which would have needed no migration.
+Status answers "how far along is this?", meaningless for a resume; overloading
+it leaves every future reader of `status` needing to remember that one value
+isn't really a status, and reference rows would still be returned by "list all
+opportunities".
+
+Setting `kind` is a normal `PATCH` from the detail page. **One-off data fixes go
+through the service layer, never hand-run SQL** — and never into a migration:
+migrations carry structural changes and *derivable* backfills (0002's contact
+backfill qualifies), not statements that match one person's data.
+
+**Two API facts recorded here because they shape the AI phase:**
+
+- Granola **rewrites what you type**; only its interpretation is exposed. A
+  fixed-format "template note" cannot be parsed reliably — use LLM extraction
+  over the summary instead. Pasted markdown survives far better than typed
+  prose, but that is a tendency, not a contract.
+- Notes that were **never recorded are not exposed at all**. Triggering a
+  recording in Granola makes them sync.

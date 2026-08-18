@@ -6,7 +6,7 @@
 // OWNER: WP2.2 — do not edit from other screens.
 
 import type { Opportunity, OpportunityUpdate } from "../lib/api";
-import type { Status, WorkMode, OpportunitySource } from "../lib/enums";
+import type { Status, WorkMode, OpportunitySource, OpportunityKind } from "../lib/enums";
 import {
   PIPELINE_STATUSES,
   TERMINAL_STATUSES,
@@ -15,6 +15,8 @@ import {
   WORK_MODE_LABELS,
   OPPORTUNITY_SOURCES,
   OPPORTUNITY_SOURCE_LABELS,
+  OPPORTUNITY_KINDS,
+  OPPORTUNITY_KIND_LABELS,
 } from "../lib/enums";
 import DetailInlineField from "./DetailInlineField";
 
@@ -28,6 +30,7 @@ const SOURCE_OPTIONS = OPPORTUNITY_SOURCES.map((s) => ({
   label: OPPORTUNITY_SOURCE_LABELS[s],
 }));
 const EXCITEMENT_OPTIONS = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: "★".repeat(n) }));
+const KIND_OPTIONS = OPPORTUNITY_KINDS.map((k) => ({ value: k, label: OPPORTUNITY_KIND_LABELS[k] }));
 
 interface DetailHeaderProps {
   opportunity: Opportunity;
@@ -100,6 +103,17 @@ export default function DetailHeader({ opportunity, onPatch }: DetailHeaderProps
           value={opportunity.source}
           options={SOURCE_OPTIONS}
           onSave={(v) => onPatch({ source: v as OpportunitySource | null })}
+        />
+        {/* Reference rows hold material that isn't a role — resume variants,
+            skills-and-gaps, talking points. Marking one here keeps it out of
+            the grid and funnel without anyone hand-running SQL, and works for
+            any future reference container (job boards, prep material). */}
+        <DetailInlineField
+          label="Row type"
+          type="select"
+          value={opportunity.kind}
+          options={KIND_OPTIONS}
+          onSave={(v) => onPatch({ kind: (v ?? "pipeline") as OpportunityKind })}
         />
       </div>
       <div className="mt-4 border-t border-slate-100 pt-4">

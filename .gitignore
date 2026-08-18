@@ -34,3 +34,6 @@ build/
 # --- os / editor ---
 .DS_Store
 *.swp
+
+# Database dumps — real job-search data, never committed.
+backups/

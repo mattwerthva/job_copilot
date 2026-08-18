@@ -39,6 +39,7 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] handle long URLs in the UI (overflow/truncate)
 - [ ] make other pipeline grid cells editable
 - [ ] make the UI more stylish — less black and white
+- [ ] make opp.notes "the tracker" so it accepts and displays markdown.
 
 ## Data in
 
@@ -65,14 +66,13 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] rank opportunities by relevance (skills, salary, goals, attainability)
 - [ ] cross-opportunity patterns — recurring gaps, repeated questions, where I keep stalling
 - [ ] full-time vs contract: what does the evidence say
-- [ ] when to be picky vs. when I need a paycheck
+- [ ] calibrate selectivity against timeline pressure
 
 ## AI — features
 
-- [ ] auto-detect sync items → propose matching an existing opportunity, or propose a
-      new one with company + POC extracted *(folder name already carries both)*
-- [ ] per-opportunity **prep brief** — assemble JD + transcripts + summaries + status
-      history into one call
+- [ ] extract/populate Tracker notes from first screening meeting.  Skill?
+- [ ] auto-detect sync items → propose matching an existing opportunity, or propose a new one with company + POC extracted *(folder name already carries both)*
+- [ ] per-opportunity **prep brief** — assemble JD + transcripts + summaries + status history into one call
 - [ ] ingest company + JD URL → blurb and full text
 - [ ] ongoing cumulative skill-gap assessment
 - [ ] follow-up email drafting, aware of what was already sent
@@ -82,8 +82,7 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 
 - [ ] autonomous job-board search proposing bookmarks
 - [ ] agent to discover new job boards/sources and recommend adding them
-- [ ] manager agent tracking skill gaps, live interviews, POCs, and a learning
-      roadmap — guiding focus for the next two weeks
+- [ ] manager agent tracking skill gaps, live interviews, POCs, and a learnin roadmap — guiding focus for the next two weeks
 - [ ] interview-review agent: patterns, corrections, strategy
 
 ---

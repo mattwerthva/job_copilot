@@ -44,7 +44,7 @@ cannot see across them, which means it cannot tell Matt:
 - this is round 3 with Oyster, and rounds 1–2 both circled systems-design depth
 - you've been asked about fintech experience in four interviews across three
   companies — that's a pattern, not an incident
-- your last three rejections all followed the same stage
+- whether outcomes cluster at a particular interview stage
 - across 40 opportunities, the same missing skill keeps recurring
 
 Teal has the resume and the posting but never heard the conversation. Granola

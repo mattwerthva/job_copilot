@@ -1,8 +1,22 @@
-"""Dev seed data — applies the schema, then inserts a small realistic fixture.
+"""Fixture data for a DISPOSABLE database — never for one holding real data.
 
     cd backend
-    uv run python -m app.seed           # apply schema (idempotent) + insert fixture
-    uv run python -m app.seed --reset   # wipe everything first
+    DATABASE_URL=postgresql://test:testpass@localhost:5436/job_copilot_test \\
+        uv run python -m app.seed           # migrate + insert fixture
+    ... uv run python -m app.seed --reset   # drop every table first
+
+⚠️ **This refuses to run against `job_copilot`.** The target database name must
+end in `_test` (`app.dbsafety`). That is not a suggestion or a default — there
+is no flag to override it.
+
+Why the hard stop: this file used to be documented as step 2 of local setup,
+back when `job_copilot` was genuinely a scratch database. It is now the only
+copy of months of real job-search data — 40 opportunities, 55 hand-attached
+meetings, contacts, statuses — none of which is recoverable from Granola.
+Plain `python -m app.seed` injected fake rows into it (an "Acme Robotics"
+opportunity and two invented meetings had to be cleaned out), and `--reset`
+would have dropped every table. Same class of trap as the deleted
+`apply_schema.py`, with far worse consequences.
 
 DEV TOOL ONLY. This writes raw SQL on purpose: it must work before any Wave-1
 service is implemented, so frontend agents have real data to build against on
@@ -20,7 +34,8 @@ import json
 import sys
 from datetime import UTC, datetime, timedelta
 
-from app import db_migrate
+from app import db_migrate, dbsafety
+from app.config import get_settings
 from app.db import get_conn
 
 NOW = datetime.now(UTC)
@@ -223,6 +238,10 @@ def seed() -> None:
 
 
 def main() -> None:
+    # FIRST statement, before any connection is opened, so a mistake fails with
+    # a clear message rather than a partial write.
+    dbsafety.require_disposable(get_settings().database_url, "seed fixture data into")
+
     reset = "--reset" in sys.argv
     if reset:
         db_migrate.reset()

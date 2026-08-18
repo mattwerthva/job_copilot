@@ -21,6 +21,12 @@ class Settings(BaseSettings):
 
     # --- Database (this project's own Postgres on host port 5435) ---
     database_url: str = "postgresql://dev:devpass@localhost:5435/job_copilot"
+    # Backups shell out to pg_dump INSIDE this container (docker-compose.yml
+    # pins the name). The host's pg_dump is whatever Homebrew installed — on
+    # this machine v13 against a v17 server, which pg_dump refuses outright.
+    # Using the container's binary means the version always matches the server
+    # by construction, with no version detection to get wrong.
+    postgres_container: str = "job_copilot_pg"
 
     # --- Granola (read-only public API) ---
     granola_api_key: str = ""

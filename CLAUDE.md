@@ -54,6 +54,42 @@ The suite drops every table each run, so it must never point at dev: `conftest.p
 refuses any database whose name doesn't end in `_test`. `cd backend && uv run ruff check`.
 Frontend: `cd frontend && npm run build` (tsc + vite).
 
+## This repo is shared — no real people, no live pipeline
+
+**This app ingests real job-search data. None of it belongs in the repo.** The
+repo is shared with selected people; the database is not.
+
+Never write into code, comments, docs, commit messages, tests, or fixtures:
+
+- **Names of real recruiters, interviewers, or hiring managers.**
+- **Companies Matt is actually talking to**, and above all *which stage they
+  reached* — "Initech — Jobs Not Selected" is a public record of a rejection
+  involving someone else's name.
+- Real email addresses or phone numbers, or Matt's own personal details
+  (salary floor, financial pressure, candid self-assessment).
+
+**Use the fictional cast already in this repo** instead — companies: Acme,
+Globex, Initech, Northwind, Contoso, Helix Systems; people: Sam Ortiz, Dana
+Whitfield, Riley Chen, Alex Moreau, Jordan Ellis. Keep the *shape* real
+(`{company} - {POC}` folder names, `.example` domains) because the shape is
+what the docs and tests are teaching; only the values are invented.
+
+Granola note ids (`not_…`) and folder ids (`fol_…`) are fine — opaque without
+the API key.
+
+Before sharing or pushing, sweep for leaks:
+
+```bash
+git grep -niE "<real name>|<real company>" -- .   # tracked files
+git log --all --format='%s%n%b' | grep -iE "..."  # commit messages leak too,
+                                                  # and are far harder to scrub
+```
+
+*This is a real correction, not a hypothetical: 14 occurrences across 7 files
+plus two commit messages had to be scrubbed on 2026-08-17, one of them already
+pushed.* Commit messages are the expensive part — check before committing,
+because fixing them afterwards means rewriting history.
+
 ## Workflow conventions
 - **Version control:** see the workspace `ai_learning/CLAUDE.md` — assistants may
   commit here *after the maintainer approves the drafted message*, and never push.

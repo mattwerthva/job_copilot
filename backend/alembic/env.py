@@ -1,8 +1,11 @@
 from logging.config import fileConfig
 
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
+from app import dbsafety
 from app.config import get_settings
 
 # this is the Alembic Config object, which provides
@@ -76,12 +79,44 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection, target_metadata=target_metadata
-        )
+        _backup_before_changing_real_data(connection)
+
+        context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():
             context.run_migrations()
+
+
+def _backup_before_changing_real_data(connection) -> None:
+    """`pg_dump` a non-disposable database before any migration touches it.
+
+    This lives in `env.py` because EVERY path that runs a migration goes through
+    it — the `alembic` CLI, `app.db_migrate`, the seeder, the test suite. A
+    wrapper script would only protect people who remember to use the wrapper,
+    which is nobody at 11pm.
+
+    Two conditions, both structural rather than judgement calls:
+
+    * disposable databases (`*_test`) are skipped — the suite rebuilds its
+      schema on every run and dumping that would be pure noise.
+    * nothing is dumped unless the schema is actually about to change, so
+      read-only commands and no-op upgrades cost nothing.
+
+    A failure here is deliberately fatal: if the backup cannot be written, the
+    migration does not run. A backup step that silently skips is worse than
+    none, because you will trust it.
+    """
+    database_url = get_settings().database_url
+    if dbsafety.is_disposable(database_url):
+        return
+
+    current = MigrationContext.configure(connection).get_current_revision()
+    head = ScriptDirectory.from_config(config).get_current_head()
+    if current == head:
+        return  # nothing pending — no schema change, no backup needed
+
+    path = dbsafety.dump(database_url, label=f"premigration_{current or 'base'}")
+    print(f"  backup written before migrating: {path}")
 
 
 if context.is_offline_mode():

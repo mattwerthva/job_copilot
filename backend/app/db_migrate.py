@@ -42,9 +42,18 @@ def upgrade_head() -> None:
 def reset() -> None:
     """Drop every app table (incl. `alembic_version`), then rebuild to head.
 
-    A clean-slate rebuild for dev seeding and the test database. Destructive.
+    A clean-slate rebuild for the test database. **Destructive.**
+
+    Guarded independently of its callers: this is the function that actually
+    issues the DROPs, so protecting it protects every entry point, including
+    ones that don't exist yet. Only databases named `*_test` may be reset
+    (`app.dbsafety`) — there is no override.
     """
+    from app import dbsafety
+    from app.config import get_settings
     from app.db import get_conn
+
+    dbsafety.require_disposable(get_settings().database_url, "DROP every table in")
 
     with get_conn() as conn:
         for table in _ALL_TABLES:

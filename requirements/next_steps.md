@@ -225,7 +225,43 @@ pipeline rows, and the only duplicates are placeholder `TBD` rows.
 
 *(The user profile is no longer on this list — it landed as reference notes.)*
 
-**Phase B — the first real AI feature**
+**Phase B — the first real AI feature: extract-and-approve**
+
+§4c (LLM extraction) and A.2 (JD ingest) are **one feature, not two**. The loop:
+
+```
+sync → for each new/changed note, extract candidate field values
+     → show a before/after diff per field, in the UI
+     → human approves per field (or all)  → write through the service layer
+```
+
+Why this is the right first build — it lands all three priorities at once:
+
+- **useful now:** fills columns that are 90% empty, and runs retroactively over
+  the 59 notes already held. It pays off the day it ships, not on the next sync.
+- **AI-native:** forced-schema structured output is the foundational technique,
+  and the approval UI is the pattern every later AI write reuses (propose →
+  human confirms → service layer writes). Same shape as attach/dismiss.
+- **a real stepping stone:** structured output → tool use → multi-step agents.
+  Extraction is built on the tool-calling mechanism without yet handing the
+  model control of the loop, which is the honest order to learn them in.
+
+Deliberately NOT LangGraph yet. Orchestration is worth learning, but not before
+there is anything to orchestrate — and a single well-built extract-and-approve
+loop teaches the primitives that any framework later abstracts.
+
+**Reusable from `job_copilot_legacy`:** the Anthropic client + settings
+scaffolding, and its streaming setup. Its embedding/RAG code is not needed at
+this stage (see §3 — retrieval is deferred).
+
+**Sub-decisions to make when building it:**
+- confidence/uncertainty representation — what does "not sure" look like in the UI?
+- per-field vs whole-note approval (per-field, probably: some values will be right
+  and some wrong in the same extraction)
+- what happens on re-extraction of a note already approved — the `force_refresh`
+  problem again, in a new costume
+
+**Phase B (cont.) — the assembled brief**
 
 4. **Per-opportunity prep brief.** Assemble JD + transcripts + summaries + status
    history → one streamed Claude call. Answers "prep me for the next interview",

@@ -107,6 +107,25 @@ for, and the codebase already has the shape.
 - tests: TBD rows stay unmerged; rename propagates to all roles at that company;
   find-or-create is case-insensitive; NULL renders as `TBD - {POC}`
 
+### Two more things the backfill must not get wrong
+
+Measured 2026-08-21, in addition to the `TBD` rows:
+
+**1. Near-duplicate names where a POC got appended.** Two employers appear twice
+each — once as `{Company}` and once as `{Company} - {POC}` — leftovers from the
+Granola folder naming convention. Mechanically they backfill to two `companies`
+rows for one employer.
+
+*Do not try to auto-merge them.* Stripping a ` - {suffix}` is a guess, and a
+real company name can contain a hyphen (`Northwind/Globex`, `Contoso / Helix` are
+both live). Backfill mechanically, then print a short "these look like the same
+employer" list for the human to resolve. Under-merging is a two-minute fix;
+wrongly merging two real employers silently corrupts the pipeline.
+
+**2. The `kind='reference'` row must get `company_id = NULL`.** The profile
+container is named like an opportunity but is not one, and it should not create
+a `companies` row. Filter on `kind = 'pipeline'` when backfilling.
+
 ### Blast radius (expect breakage; it is mechanical)
 `opportunities.company` is `NOT NULL` and referenced by the grid, the
 `{company} - {POC}` label, `AddOpportunityForm`, `api.ts`, and ~10 tests. The

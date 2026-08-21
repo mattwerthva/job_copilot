@@ -45,14 +45,16 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 
 ## Data in
 
+*Phase A build plan: [`phase_a_plan.md`](./phase_a_plan.md).*
+
 - [ ] save JD **url**; tool to fetch JD text from that link
-      *(3 of 41 pipeline rows have `jd_text` — gap analysis is impossible without it)*
+      *(5 of 43 pipeline rows have `jd_text` — gap analysis is impossible without it)*
 - [ ] `companies` table — company-level facts shared across roles at the same
       company. **Decide before extraction writes anything** (next_steps.md §4d)
 - [ ] company blurb / website summary — lands on the company, not the role
 - [ ] email integration — read email, auto-associate to an opportunity, still editable
 - [ ] bootstrap/reconcile opportunities from Granola folders
-      *(47 Granola folders vs 41 pipeline rows — the folder tree is a near-complete list)*
+      *(47 Granola folders vs 43 pipeline rows — the folder tree is a near-complete list)*
 
 ---
 
@@ -75,7 +77,7 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 
 - [ ] **LLM field extraction** over note content → company, title, salary, work mode,
       JD url. Fill when empty, propose when the stored value is `TBD`, never silently
-      overwrite. **Backfills all 59 existing notes.** NOT a template parser — Granola
+      overwrite. **Backfills all 80 existing transcripts.** NOT a template parser — Granola
       rewrites what you type, so a fixed layout can't be relied on (next_steps.md §4c)
 - [ ] extract/populate Tracker notes from first screening meeting.  Skill?
 - [ ] auto-detect sync items → propose matching an existing opportunity, or propose a new one with company + POC extracted *(folder name already carries both)*
@@ -108,6 +110,10 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
       author line). The sweep back-fills older prose. Deliberately deferred —
       it's mechanical, low-risk, and would bury real changes in rename noise.
       Trigger: a second user, or sharing the repo more widely.
+
+- [ ] **back up on data growth, not just migrations.** The auto-dump fires on
+      DDL; 21 notes + 21 attach decisions accrued over three days with no
+      backup. `dbsafety.dump()` exists — it needs a trigger tied to sync.
 
 ## Open technical questions
 

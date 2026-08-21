@@ -11,17 +11,18 @@ Backlog lives in [`TODO_features.md`](./TODO_features.md). Corpus measurements i
 
 ## 1. Where we are
 
-*Updated 2026-08-18.*
+*Updated 2026-08-21.*
 
-| | 08-14 | 08-18 |
+| | 08-14 | 08-21 |
 |---|---|---|
-| opportunities | 17 | **42** (41 pipeline + 1 reference) |
-| distinct companies | — | 38 |
-| notes attached to an opportunity | 7 | **53** |
+| opportunities | 17 | **44** (43 pipeline + 1 reference) |
+| distinct companies | — | 40 |
+| notes | 21 | **81** |
+| notes attached to an opportunity | 7 | **74** |
 | unattached (inbox) | 55 | 7 |
-| notes with a transcript | 60 | 59 |
-| **profile documents** | 0 | **5** |
-| opportunities with `jd_text` | 1 | 3 |
+| notes with a transcript | 60 | 80 |
+| profile documents | 0 | 5 |
+| opportunities with `jd_text` | 1 | 5 |
 
 The ingest pipeline is done and the data is connected. **The corpus is now
 genuinely usable**, and the constraint has moved twice in four days.
@@ -48,20 +49,24 @@ already exists — no new forms, no double entry. Two consequences:
 
 ### The remaining constraint: the structured fields are empty, and the answers are already in the transcripts
 
-| field | filled (of 41 pipeline rows) |
+| field | filled (of 43 pipeline rows) |
 |---|---|
-| job_title | 14 |
-| salary | 7 |
-| jd_url | 4 |
-| jd_text / jd_blurb | 3 |
+| job_title | 17 |
+| salary | 9 |
+| jd_text | 5 |
+| jd_url / jd_blurb | 4 |
 | location | 3 |
 | company_url | **2** |
 
-Salary, title and work mode were *discussed on the calls*. They sit in 919K
+Salary, title and work mode were *discussed on the calls*. They sit in 1.09M
 chars of transcript we already hold — just not in columns.
 
 **This is an extraction problem, not a retrieval problem**, and it works
-retroactively across all 59 notes.
+retroactively across all 80 transcripts.
+
+**The gap is widening, not closing.** Between 08-18 and 08-21 the corpus grew
+19% (21 new notes) while field coverage barely moved — `company_url` is still 2.
+Manual entry is not keeping up, and was never going to.
 
 ---
 
@@ -93,11 +98,11 @@ resume/skills. The honest answer for **today's** data:
 
 ### The working set fits in a context window
 
-| scope | size |
+| scope | size (2026-08-21) |
 |---|---|
-| largest single opportunity (7 meetings) | **~34K tokens** |
-| all 61 summaries, entire portfolio | **~30K tokens** |
-| every transcript we hold | ~230K tokens |
+| largest single opportunity (7 meetings) | **~38K tokens** |
+| all 81 summaries, entire portfolio | **~44K tokens** |
+| every transcript we hold | ~273K tokens |
 
 Every question on the list is scoped either to **one opportunity** ("prep me for
 this interview") or to **all summaries** ("rank my opportunities"). Both fit in a
@@ -114,8 +119,11 @@ Genuinely, not as a formality — build it the moment any of these is true:
 1. **Detail-level retrieval across everything** — *"who asked about Kafka?"*,
    *"where did anyone mention equity refresh?"* Summaries lose this; transcripts
    are too big to send whole.
-2. **The corpus outgrows the window** — roughly 4–5× today, or once emails and
-   full JD text land.
+2. **The corpus outgrows the window** — full transcripts crossed ~273K tokens on
+   08-21, already past a 200K window. That is the *outer* bound, not the working
+   set, so it doesn't force the issue yet. But it grew **19% in three days**;
+   at that rate this stops being hypothetical within a couple of months. Watch
+   it, don't act on it.
 3. **Cost/latency of stuffing** becomes annoying at the frequency he actually uses it.
 
 Trigger 1 is the likely one, and it argues for embedding **transcript chunks**
@@ -141,8 +149,8 @@ ask for this.
 
 A queue earns its place when work is (a) slow enough to break a request cycle,
 (b) failure-prone enough to need retries, or (c) bursty enough to need smoothing.
-Today's ingest is ~60 documents, on-demand, from a button Matt presses, taking
-~25 seconds. None of the three applies.
+Today's ingest is ~80 documents, on-demand, from a button the user presses,
+taking ~25 seconds. None of the three applies.
 
 What *does* apply, and is worth building now because it's cheap:
 
@@ -152,6 +160,17 @@ What *does* apply, and is worth building now because it's cheap:
 - **A processing-state column** (`embedded_at`, `embedding_version`) so "what still
   needs work?" is a query rather than a guess. This is the piece that makes a queue
   *easy to add later* and is useful without one.
+
+### Backups cover migrations, not the data that actually accrues
+
+`alembic/env.py` dumps before any migration against a non-disposable database.
+That protects schema changes — but between 08-18 and 08-21, 21 notes and 21
+attach decisions landed with **no migration and therefore no backup**. The
+irreplaceable asset is the hand-triage, and it grows continuously while the
+schema sits still.
+
+Wanted: a periodic or post-sync dump. `dbsafety.dump()` already does the work;
+what's missing is a trigger that fires on *data* growth rather than DDL.
 
 When embedding moves to "on every sync, for every new note", the natural step is a
 background task, then a real queue when concurrency or retries actually hurt. Going
@@ -216,6 +235,10 @@ pipeline rows, and the only duplicates are placeholder `TBD` rows.
 ## 5. Recommended sequence
 
 **Phase A — close the data gaps (nothing AI works well without these)**
+
+> **Build plan: [`phase_a_plan.md`](./phase_a_plan.md)** — commit-by-commit, with
+> the `TBD`-is-NULL rule, the JD fetch/paste split, and the folder-id mapping
+> already decided.
 
 1. **`companies` table** — small additive migration, and it unblocks where
    extracted company facts land. See §4d.

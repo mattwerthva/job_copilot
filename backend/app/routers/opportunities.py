@@ -9,6 +9,9 @@ from fastapi import status as http_status
 
 from app.enums import Status
 from app.models import (
+    CompanyListItem,
+    CompanyOut,
+    CompanyUpdate,
     ContactCreate,
     ContactOut,
     ContactUpdate,
@@ -90,6 +93,29 @@ def delete_opportunity(opportunity_id: int) -> DeleteResult:
     if not deleted:
         raise HTTPException(http_status.HTTP_404_NOT_FOUND, "opportunity not found")
     return DeleteResult(deleted=True, id=opportunity_id)
+
+
+# ── companies ───────────────────────────────────────────────────────────────
+
+
+@router.get("/companies", response_model=list[CompanyListItem], tags=["companies"])
+def list_companies() -> list[CompanyListItem]:
+    """Every employer, with role counts (for the company typeahead).
+    → `services.opportunities.list_companies`"""
+    return opportunities_service.list_companies()
+
+
+@router.patch("/companies/{company_id}", response_model=CompanyOut, tags=["companies"])
+def update_company(company_id: int, payload: CompanyUpdate) -> CompanyOut:
+    """Rename an employer, or set its url/blurb — every role at it follows.
+
+    Repointing ONE role at a different employer is `PATCH /opportunities/{id}`
+    with `company_name`. → `services.opportunities.update_company`
+    """
+    company = opportunities_service.update_company(company_id, payload)
+    if company is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="company not found")
+    return company
 
 
 # ── contacts ────────────────────────────────────────────────────────────────

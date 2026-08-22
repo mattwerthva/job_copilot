@@ -70,13 +70,18 @@ def test_enum_values_are_frozen() -> None:
     assert set(enums.PIPELINE_STATUSES) | set(enums.TERMINAL_STATUSES) == set(enums.Status)
 
 
-def test_opportunity_create_requires_only_company() -> None:
-    """Create-with-nothing (PRD §2.4)."""
-    opp = models.OpportunityCreate(company="TBD — Rasha @ LinkedIn")
+def test_opportunity_create_requires_nothing() -> None:
+    """Create-with-nothing (PRD §2.4), now literally nothing.
+
+    `company` was the one required field until migration 0005 moved employers
+    into their own table. An unknown employer is `company_id IS NULL`, so a
+    blank name is a legitimate value rather than a validation error.
+    """
+    opp = models.OpportunityCreate()
     assert opp.status is enums.Status.BOOKMARK
+    assert opp.company_name is None
     assert opp.job_title is None
-    with pytest.raises(ValueError):
-        models.OpportunityCreate(company="")
+    assert models.OpportunityCreate(company_name="").company_name == ""
 
 
 def test_patch_distinguishes_absent_from_explicit_null() -> None:
@@ -144,12 +149,12 @@ def test_timeline_union_parses_by_discriminator() -> None:
 
 def test_attach_request_requires_exactly_one_target() -> None:
     models.NoteAttachRequest(opportunity_id=3)
-    models.NoteAttachRequest(new_opportunity=models.OpportunityCreate(company="Helix"))
+    models.NoteAttachRequest(new_opportunity=models.OpportunityCreate(company_name="Helix"))
     with pytest.raises(ValueError):
         models.NoteAttachRequest()
     with pytest.raises(ValueError):
         models.NoteAttachRequest(
-            opportunity_id=3, new_opportunity=models.OpportunityCreate(company="Helix")
+            opportunity_id=3, new_opportunity=models.OpportunityCreate(company_name="Helix")
         )
 
 

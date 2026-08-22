@@ -50,22 +50,31 @@ def seed() -> None:
         # Idempotent: re-running replaces the fixture instead of duplicating it
         # (and instead of blowing up on the (source, external_id) unique index).
         conn.execute(
-            "TRUNCATE opportunities, contacts, opportunity_contacts, notes, emails, "
-            "status_changes, sync_state RESTART IDENTITY CASCADE"
+            "TRUNCATE companies, opportunities, contacts, opportunity_contacts, notes, "
+            "emails, status_changes, sync_state RESTART IDENTITY CASCADE"
         )
 
         # ── 1. Acme — mid-pipeline, fully enriched ──────────────────────────
-        acme = conn.execute(
-            """
-            INSERT INTO opportunities
-                (company, company_url, job_title, jd_url, jd_blurb, jd_text, salary,
-                 location, work_mode, excitement, status, source, notes, created_at)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            RETURNING id
-            """,
+        # The employer is its own row now (migration 0005): url and blurb are
+        # per-company facts, so every role at Acme shares one copy of them.
+        acme_co = conn.execute(
+            """INSERT INTO companies (name, url, blurb) VALUES (%s,%s,%s) RETURNING id""",
             (
                 "Acme Robotics",
                 "https://acme.example.com",
+                "Warehouse robotics, Series C, ~400 people.",
+            ),
+        ).fetchone()["id"]
+        acme = conn.execute(
+            """
+            INSERT INTO opportunities
+                (company_id, job_title, jd_url, jd_blurb, jd_text, salary,
+                 location, work_mode, excitement, status, source, notes, created_at)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            RETURNING id
+            """,
+            (
+                acme_co,
                 "Staff Backend Engineer",
                 "https://acme.example.com/jobs/staff-be",
                 "Platform team, Python + Postgres, heavy autonomy.",
@@ -172,11 +181,15 @@ def seed() -> None:
         )
 
         # ── 2. Create-with-nothing placeholder (PRD §2.4) ───────────────────
+        # An unknown employer is `company_id IS NULL` — NOT a company named
+        # "TBD" (migration 0005). The POC is what identifies the row, and the UI
+        # renders it "TBD - Rasha Nadir".
         tbd = conn.execute(
-            """INSERT INTO opportunities (company, status, source, created_at)
-               VALUES (%s,'bookmark','inbound',%s) RETURNING id""",
-            ("TBD — Priya @ LinkedIn", _days_ago(2)),
+            """INSERT INTO opportunities (company_id, status, source, created_at)
+               VALUES (NULL,'bookmark','inbound',%s) RETURNING id""",
+            (_days_ago(2),),
         ).fetchone()["id"]
+        conn.execute("UPDATE opportunities SET primary_contact_id=%s WHERE id=%s", (rasha, tbd))
         conn.execute(
             """INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at)
                VALUES (%s,NULL,'bookmark',%s)""",
@@ -184,13 +197,17 @@ def seed() -> None:
         )
 
         # ── 3. A parked one, so the funnel's "other" bucket is non-empty ────
+        northwind_co = conn.execute(
+            "INSERT INTO companies (name) VALUES (%s) RETURNING id",
+            ("Northwind Data",),
+        ).fetchone()["id"]
         parked = conn.execute(
             """INSERT INTO opportunities
-                   (company, job_title, salary, location, work_mode, excitement, status,
+                   (company_id, job_title, salary, location, work_mode, excitement, status,
                     source, notes, created_at)
                VALUES (%s,%s,%s,%s,'remote',2,'not_selected','job_board',%s,%s) RETURNING id""",
             (
-                "Northwind Data",
+                northwind_co,
                 "Senior Platform Engineer",
                 "$185k",
                 "Remote (US)",

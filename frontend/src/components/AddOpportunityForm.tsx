@@ -1,11 +1,16 @@
 // Add Opportunity — minimal create form (PRD §2.4 "create-with-nothing").
 // OWNER: WP2.1. Small, self-contained — do not extend for other screens.
 //
-// Only `company` is required. No client-side validation beyond that — the
-// point of this screen is that a bookmark can be created from a bare name.
+// The POC is the only required field. Company used to be, but an unknown
+// employer is now the absence of a company rather than the string "TBD"
+// (migration 0005) — and when a recruiter first pings, the person IS the
+// identifying fact. Leaving company blank is a legitimate, common state: the
+// row reads "TBD - {POC}" until the client is named.
 
 import { useState } from "react";
 import type { OpportunityCreate } from "../lib/api";
+import CompanyCombobox from "./CompanyCombobox";
+import { UNKNOWN_COMPANY_LABEL } from "../lib/display";
 import { OPPORTUNITY_SOURCES, OPPORTUNITY_SOURCE_LABELS, WORK_MODES, WORK_MODE_LABELS } from "../lib/enums";
 import PocCombobox from "./PocCombobox";
 
@@ -31,16 +36,18 @@ export default function AddOpportunityForm({
   const [source, setSource] = useState("");
   const [notes, setNotes] = useState("");
 
-  // Company AND a POC are both required here (PRD Amendment A): every opportunity
-  // gets a primary POC. The backend will reuse an existing contact by name or
-  // create a new one.
-  const canSubmit = company.trim().length > 0 && pocName.trim().length > 0 && !isSubmitting;
+  // A POC is required (PRD Amendment A): every opportunity gets a primary POC,
+  // and it is what keeps a company-less row legible in the grid. The backend
+  // reuses an existing contact by name or creates one.
+  const canSubmit = pocName.trim().length > 0 && !isSubmitting;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
     onSubmit({
-      company: company.trim(),
+      // Blank (or "TBD") resolves to no company at all — the backend will not
+      // mint a placeholder employer.
+      company_name: company.trim() || undefined,
       poc_name: pocName.trim(),
       job_title: jobTitle.trim() || undefined,
       salary: salary.trim() || undefined,
@@ -68,16 +75,19 @@ export default function AddOpportunityForm({
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-3">
           <div>
-            <label className="block text-xs font-medium text-slate-600">
-              Company <span className="text-red-500">*</span>
+            <label htmlFor="company-name" className="block text-xs font-medium text-slate-600">
+              Company
             </label>
-            <input
+            <CompanyCombobox
+              id="company-name"
               autoFocus
               value={company}
-              onChange={(e) => setCompany(e.target.value)}
-              placeholder="e.g. TBD — Rasha @ LinkedIn"
-              className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
+              onChange={setCompany}
             />
+            <p className="mt-1 text-xs text-slate-400">
+              Pick an existing employer or type a new one. Leave blank if the recruiter
+              hasn’t named the client — it shows as “{UNKNOWN_COMPANY_LABEL}”.
+            </p>
           </div>
 
           <div>

@@ -144,9 +144,9 @@ export function buildMockOpportunityDetail(id: number): OpportunityDetail {
 
   return {
     id,
-    company: "Acme Corp (mock)",
+    company_id: 1,
+    company: { id: 1, name: "Acme Corp (mock)", url: "https://acme.example.com", blurb: null },
     kind: "pipeline",
-    company_url: "https://acme.example.com",
     job_title: "Senior Backend Engineer",
     jd_url: "https://acme.example.com/jobs/123",
     jd_text:

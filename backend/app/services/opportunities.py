@@ -8,9 +8,14 @@ writes stamp nothing about provenance: opportunities/contacts are UI-owned in
 MVP; provenance lives on `notes` and `emails`.
 """
 
+import re
+
 from app.db import execute, query, query_one, transaction
 from app.enums import PIPELINE_STATUSES, TERMINAL_STATUSES, OpportunityKind, Status
 from app.models import (
+    CompanyListItem,
+    CompanyOut,
+    CompanyUpdate,
     ContactCreate,
     ContactOut,
     ContactUpdate,
@@ -24,6 +29,15 @@ from app.models import (
 )
 
 # ── opportunities ───────────────────────────────────────────────────────────
+
+#: Columns that carry the joined employer. Prefixed so the opportunity's own
+#: columns can be handed to `OpportunityOut(**row)` untouched, exactly as the
+#: joined contact's `pc_` columns already are.
+_COMPANY_COLUMNS = "co.id AS co_id, co.name AS co_name, co.url AS co_url, co.blurb AS co_blurb"
+
+#: The join every read of an opportunity needs. LEFT, because an unknown
+#: employer is a legitimate state, not a missing row.
+_COMPANY_JOIN = "LEFT JOIN companies co ON co.id = o.company_id"
 
 
 def list_opportunities(
@@ -68,6 +82,7 @@ def list_opportunities(
     sql = f"""
         SELECT
             o.*,
+            {_COMPANY_COLUMNS},
             c.id AS pc_id,
             c.name AS pc_name,
             c.title AS pc_title,
@@ -78,6 +93,7 @@ def list_opportunities(
             COALESCE(n.note_count, 0) AS note_count,
             COALESCE(e.email_count, 0) AS email_count
         FROM opportunities o
+        {_COMPANY_JOIN}
         LEFT JOIN contacts c ON c.id = o.primary_contact_id
         LEFT JOIN (
             SELECT opportunity_id, COUNT(*) AS note_count
@@ -98,7 +114,30 @@ def list_opportunities(
     return [_row_to_list_item(row) for row in rows]
 
 
+def _company_from_row(row: dict) -> CompanyOut | None:
+    """Pop the `co_`-prefixed join columns off `row`, returning the employer.
+
+    Mutates `row` so what remains is exactly the opportunity's own columns.
+    `None` when `company_id` is NULL — an unknown employer, which the frontend
+    renders as "TBD". There is no company row named "TBD" (migration 0005).
+    """
+    company_id = row.pop("co_id", None)
+    name = row.pop("co_name", None)
+    url = row.pop("co_url", None)
+    blurb = row.pop("co_blurb", None)
+    if company_id is None:
+        return None
+    return CompanyOut(id=company_id, name=name, url=url, blurb=blurb)
+
+
+def _row_to_out(row: dict) -> OpportunityOut:
+    """A joined row → `OpportunityOut`, employer resolved."""
+    company = _company_from_row(row)
+    return OpportunityOut(**row, company=company)
+
+
 def _row_to_list_item(row: dict) -> OpportunityListItem:
+    company = _company_from_row(row)
     primary_contact = None
     if row.get("pc_id") is not None:
         primary_contact = ContactOut(
@@ -115,6 +154,7 @@ def _row_to_list_item(row: dict) -> OpportunityListItem:
     email_count = opp_fields.pop("email_count")
     return OpportunityListItem(
         **opp_fields,
+        company=company,
         primary_contact=primary_contact,
         note_count=note_count,
         email_count=email_count,
@@ -127,10 +167,18 @@ def get_opportunity(opportunity_id: int) -> OpportunityOut | None:
     This is the plain row. The detail-page payload (contacts + timeline) is
     `services.timeline.get_opportunity_detail`.
     """
-    row = query_one("SELECT * FROM opportunities WHERE id = %(id)s", {"id": opportunity_id})
+    row = query_one(
+        f"""
+        SELECT o.*, {_COMPANY_COLUMNS}
+        FROM opportunities o
+        {_COMPANY_JOIN}
+        WHERE o.id = %(id)s
+        """,
+        {"id": opportunity_id},
+    )
     if row is None:
         return None
-    return OpportunityOut(**row)
+    return _row_to_out(row)
 
 
 def create_opportunity(payload: OpportunityCreate) -> OpportunityOut:
@@ -150,21 +198,30 @@ def create_opportunity(payload: OpportunityCreate) -> OpportunityOut:
     status = data.pop("status")
     kind = data.pop("kind")
     poc_name = data.pop("poc_name", None)
+    company_name = data.pop("company_name", None)
 
     with transaction() as conn:
+        # Resolve the employer in the SAME transaction as the insert, so a failed
+        # create never leaves an orphan company behind.
+        company = find_or_create_company(conn, company_name)
         cur = conn.execute(
             """
             INSERT INTO opportunities (
-                company, company_url, job_title, jd_url, jd_text, jd_blurb,
+                company_id, job_title, jd_url, jd_text, jd_blurb,
                 salary, location, work_mode, excitement, status, kind, source, notes
             ) VALUES (
-                %(company)s, %(company_url)s, %(job_title)s, %(jd_url)s, %(jd_text)s,
+                %(company_id)s, %(job_title)s, %(jd_url)s, %(jd_text)s,
                 %(jd_blurb)s, %(salary)s, %(location)s, %(work_mode)s, %(excitement)s,
                 %(status)s, %(kind)s, %(source)s, %(notes)s
             )
             RETURNING *
             """,
-            {**data, "status": status, "kind": kind},
+            {
+                **data,
+                "status": status,
+                "kind": kind,
+                "company_id": company["id"] if company else None,
+            },
         )
         row = cur.fetchone()
         conn.execute(
@@ -183,7 +240,7 @@ def create_opportunity(payload: OpportunityCreate) -> OpportunityOut:
                 {"cid": contact["id"], "id": row["id"]},
             )
             row["primary_contact_id"] = contact["id"]
-    return OpportunityOut(**row)
+    return OpportunityOut(**row, company=CompanyOut(**company) if company else None)
 
 
 def update_opportunity(opportunity_id: int, payload: OpportunityUpdate) -> OpportunityOut | None:
@@ -210,6 +267,14 @@ def update_opportunity(opportunity_id: int, payload: OpportunityUpdate) -> Oppor
         if existing is None:
             return None
 
+        # `company_name` is a convenience field, not a column: resolve it to a
+        # `company_id` before building the SET clause. An explicit null clears
+        # the employer — which creates and deletes nothing, because an unknown
+        # employer is the absence of a row, not a row named "TBD".
+        if "company_name" in fields:
+            company = find_or_create_company(conn, fields.pop("company_name"))
+            fields["company_id"] = company["id"] if company else None
+
         # Enum fields need `.value` for psycopg to bind as TEXT.
         params: dict = {}
         for key, value in fields.items():
@@ -219,11 +284,10 @@ def update_opportunity(opportunity_id: int, payload: OpportunityUpdate) -> Oppor
                 params[key] = value
 
         set_clause = ", ".join(f"{col} = %({col})s" for col in fields)
-        cur = conn.execute(
-            f"UPDATE opportunities SET {set_clause} WHERE id = %(id)s RETURNING *",
+        conn.execute(
+            f"UPDATE opportunities SET {set_clause} WHERE id = %(id)s",
             {**params, "id": opportunity_id},
         )
-        row = cur.fetchone()
 
         new_status = fields.get("status")
         if new_status is not None:
@@ -241,7 +305,10 @@ def update_opportunity(opportunity_id: int, payload: OpportunityUpdate) -> Oppor
                     },
                 )
 
-    return OpportunityOut(**row)
+    # Re-read through the join so the response carries the resolved employer,
+    # exactly as a GET would. One extra query on an inline edit is cheap; two
+    # code paths that disagree about the payload shape are not.
+    return get_opportunity(opportunity_id)
 
 
 def delete_opportunity(opportunity_id: int) -> bool:
@@ -255,6 +322,123 @@ def delete_opportunity(opportunity_id: int) -> bool:
         "DELETE FROM opportunities WHERE id = %(id)s RETURNING id", {"id": opportunity_id}
     )
     return row is not None
+
+
+# ── companies ───────────────────────────────────────────────────────────────
+
+
+def list_companies() -> list[CompanyListItem]:
+    """Every employer, `name ASC`, each with its role count.
+
+    Backs the company typeahead (`GET /api/companies`). The count is what makes
+    a rename honest: the UI can say "rename Globex (3 roles)" so the blast radius
+    is visible before the click rather than discovered after it.
+    """
+    rows = query(
+        """
+        SELECT c.*, COALESCE(o.opportunity_count, 0) AS opportunity_count
+        FROM companies c
+        LEFT JOIN (
+            SELECT company_id, COUNT(*) AS opportunity_count
+            FROM opportunities
+            WHERE company_id IS NOT NULL
+            GROUP BY company_id
+        ) o ON o.company_id = c.id
+        ORDER BY lower(c.name) ASC, c.id ASC
+        """
+    )
+    return [CompanyListItem(**row) for row in rows]
+
+
+def get_company(company_id: int) -> CompanyOut | None:
+    """One company row, or None."""
+    row = query_one("SELECT * FROM companies WHERE id = %(id)s", {"id": company_id})
+    if row is None:
+        return None
+    return CompanyOut(**row)
+
+
+def update_company(company_id: int, payload: CompanyUpdate) -> CompanyOut | None:
+    """Partial update — this is the rename path. None if the id is unknown.
+
+    Renaming here changes ONE row, and every role at that employer follows,
+    because they hold a foreign key rather than a copy of the string. That is
+    the entire reason `companies` exists as a table: one employer in this
+    pipeline changed names mid-conversation, and a find-and-replace over
+    duplicated text silently misses rows.
+
+    Repointing a single role at a different employer is a different intent and
+    lives elsewhere — `update_opportunity` with `company_name`.
+    """
+    fields = payload.model_dump(exclude_unset=True)
+    if not fields:
+        return get_company(company_id)
+
+    set_clause = ", ".join(f"{col} = %({col})s" for col in fields)
+    row = execute(
+        f"UPDATE companies SET {set_clause} WHERE id = %(id)s RETURNING *",
+        {**fields, "id": company_id},
+    )
+    if row is None:
+        return None
+    return CompanyOut(**row)
+
+
+#: Names that mean "no employer yet" rather than naming one. The live twin of
+#: migration 0005's backfill predicate — that one is frozen history, this one
+#: guards every write from here on, so a company named "TBD" can never appear no
+#: matter who types it. Anchored, so a real employer whose name merely STARTS
+#: with these letters is not swallowed.
+_PLACEHOLDER_COMPANY = re.compile(r"^(?:tbd\s*[-—–:].*|tbd|unknown|n/a)$", re.IGNORECASE)
+
+
+def is_placeholder_company(name: str | None) -> bool:
+    """True when this string means "employer unknown" rather than naming one."""
+    return name is None or not name.strip() or bool(_PLACEHOLDER_COMPANY.match(name.strip()))
+
+
+def find_or_create_company(conn, name: str | None) -> dict | None:
+    """Resolve an employer by name within an open transaction; return the row.
+
+    Returns **None** for a blank, absent, or PLACEHOLDER name ("TBD", "TBD — via
+    a recruiter", "unknown"). An unknown employer is the absence of a company,
+    not a company named "TBD" — six separate rows in this pipeline are waiting on
+    a recruiter to name their client, and they are six *different* unknowns.
+    Merging them behind one placeholder row would mean the first rename silently
+    retitles all six (migration 0005).
+
+    Rejecting placeholders HERE, not only in the migration, is what makes that
+    permanent: the backfill cleaned up history, this keeps the rule true for
+    every write that follows. Typing "TBD" into the company field clears the
+    employer; it does not invent one.
+
+    Case-insensitive reuse, mirroring `find_or_create_contact`: an existing
+    employer is returned UNCHANGED — never clobbered with details from a bare
+    mention — and only an unmatched name inserts. So "change TBD to Globex"
+    lands on the existing Globex row if there is one.
+
+    The match predicate is `lower(name)`, which is exactly the expression behind
+    the unique index (migration 0005), so "reuse or create" cannot disagree with
+    what the database enforces.
+
+    Takes an open `conn` rather than opening its own transaction, so the caller
+    can resolve the employer atomically alongside the opportunity write.
+    """
+    if is_placeholder_company(name):
+        return None
+    name = name.strip()
+
+    existing = conn.execute(
+        "SELECT * FROM companies WHERE lower(name) = lower(%(name)s) LIMIT 1",
+        {"name": name},
+    ).fetchone()
+    if existing is not None:
+        return existing
+
+    return conn.execute(
+        "INSERT INTO companies (name) VALUES (%(name)s) RETURNING *",
+        {"name": name},
+    ).fetchone()
 
 
 # ── contacts ────────────────────────────────────────────────────────────────

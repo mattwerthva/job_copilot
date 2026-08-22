@@ -75,14 +75,43 @@ export interface ContactUpdate {
   notes?: string | null;
 }
 
+// ── Companies ───────────────────────────────────────────────────────────────
+
+/** An employer, shared by every role at it (migration 0005).
+ *
+ * There is NO company named "TBD": an unknown employer is `company: null` on the
+ * opportunity. "TBD" is a word this UI prints, never a value it stores — see
+ * `lib/display.ts`. */
+export interface Company {
+  id: number;
+  name: string;
+  url: string | null;
+  blurb: string | null;
+}
+
+/** `GET /api/companies` element — adds the blast radius of a rename. */
+export interface CompanyListItem extends Company {
+  opportunity_count: number;
+}
+
+/** `PATCH /api/companies/{id}` — renaming here moves EVERY role at this
+ * employer. Repointing one role is `OpportunityUpdate.company_name`. */
+export interface CompanyUpdate {
+  name?: string;
+  url?: string | null;
+  blurb?: string | null;
+}
+
 // ── Opportunities ───────────────────────────────────────────────────────────
 
 export interface Opportunity {
   id: number;
   /** `reference` rows are not roles — hidden from grid + funnel. */
   kind: OpportunityKind;
-  company: string;
-  company_url: string | null;
+  company_id: number | null;
+  /** The resolved employer, joined in. `null` means unknown — render "TBD".
+   * Mirrors how `primary_contact` resolves `primary_contact_id`. */
+  company: Company | null;
   job_title: string | null;
   jd_url: string | null;
   jd_text: string | null;
@@ -116,10 +145,12 @@ export interface OpportunityDetail extends Opportunity {
   timeline: TimelineEvent[];
 }
 
-/** Create-with-nothing: `company` is the ONLY required field (PRD §2.4). */
+/** Create-with-nothing (PRD §2.4) — since migration 0005, nothing is required:
+ * an unknown employer is the absence of a company, not the string "TBD". */
 export interface OpportunityCreate {
-  company: string;
-  company_url?: string | null;
+  /** Resolved by name (reuse an existing employer, else create). Blank or a
+   * placeholder like "TBD" means "unknown" and stores nothing. */
+  company_name?: string | null;
   job_title?: string | null;
   jd_url?: string | null;
   jd_text?: string | null;
@@ -457,6 +488,16 @@ export const updateOpportunity = (id: number, body: OpportunityUpdate) =>
 
 export const deleteOpportunity = (id: number) => del<DeleteResult>(`/opportunities/${id}`);
 
+// ── Companies ───────────────────────────────────────────────────────────────
+
+/** Every employer with its role count, for the company typeahead. */
+export const listCompanies = () => get<CompanyListItem[]>("/companies");
+
+/** Rename an employer (or set its url/blurb) — every role at it follows.
+ * To move ONE role to a different employer, PATCH the opportunity instead. */
+export const updateCompany = (id: number, body: CompanyUpdate) =>
+  patch<Company>(`/companies/${id}`, body);
+
 // ── Contacts ────────────────────────────────────────────────────────────────
 
 /** The whole address book (every person), for the POC typeahead. */
@@ -536,6 +577,7 @@ export const queryKeys = {
   }) =>
     ["opportunities", params ?? {}] as const,
   opportunity: (id: number) => ["opportunity", id] as const,
+  companies: ["companies"] as const,
   contacts: ["contacts"] as const,
   funnel: ["funnel"] as const,
   inbox: (params?: { include_dismissed?: boolean }) => ["granola-inbox", params ?? {}] as const,

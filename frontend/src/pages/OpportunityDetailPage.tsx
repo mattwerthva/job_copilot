@@ -21,8 +21,10 @@ import {
   createNote,
   getOpportunity,
   queryKeys,
+  updateCompany,
   updateContact,
   updateOpportunity,
+  type CompanyUpdate,
   type Contact,
   type ContactCreate,
   type ContactUpdate,
@@ -112,12 +114,31 @@ export default function OpportunityDetailPage() {
           queryClient.invalidateQueries({ queryKey: ["opportunities"] });
           queryClient.invalidateQueries({ queryKey: queryKeys.funnel });
         }
+        if ("company_name" in body) {
+          // Repointing may have CREATED an employer, so the typeahead's list is
+          // now stale — and the grid shows the company name.
+          queryClient.invalidateQueries({ queryKey: queryKeys.companies });
+          queryClient.invalidateQueries({ queryKey: ["opportunities"] });
+        }
       } else {
         markMock("opportunity");
         queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) =>
           old ? { ...old, ...body } : old,
         );
       }
+    },
+  });
+
+  // Editing the EMPLOYER, not this role: a rename reaches every opportunity at
+  // that company, so this invalidates the whole opportunity list rather than
+  // just this page. That breadth is the point of the table.
+  const patchCompanyMutation = useMutation({
+    mutationFn: ({ companyId, body }: { companyId: number; body: CompanyUpdate }) =>
+      updateCompany(companyId, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.companies });
+      queryClient.invalidateQueries({ queryKey: ["opportunities"] });
     },
   });
 
@@ -333,7 +354,11 @@ export default function OpportunityDetailPage() {
         </div>
       )}
 
-      <DetailHeader opportunity={opportunity} onPatch={(body) => patchMutation.mutate(body)} />
+      <DetailHeader
+        opportunity={opportunity}
+        onPatch={(body) => patchMutation.mutate(body)}
+        onPatchCompany={(companyId, body) => patchCompanyMutation.mutate({ companyId, body })}
+      />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="flex flex-col gap-4 lg:col-span-2">

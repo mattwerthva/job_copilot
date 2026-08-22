@@ -30,9 +30,9 @@ import AddOpportunityForm from "../components/AddOpportunityForm";
 const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   {
     id: 1,
-    company: "Acme Corp",
+    company_id: 1,
+    company: { id: 1, name: "Acme Corp", url: null, blurb: null },
     kind: "pipeline",
-    company_url: null,
     job_title: "Staff Engineer",
     jd_url: null,
     jd_text: null,
@@ -53,9 +53,11 @@ const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   },
   {
     id: 2,
-    company: "TBD — Rasha @ LinkedIn",
+    // An unknown employer is NULL, not the string "TBD" — the grid label
+    // supplies the word (see lib/display.ts).
+    company_id: null,
+    company: null,
     kind: "pipeline",
-    company_url: null,
     job_title: null,
     jd_url: null,
     jd_text: null,
@@ -76,9 +78,9 @@ const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   },
   {
     id: 3,
-    company: "Globex",
+    company_id: 2,
+    company: { id: 2, name: "Globex", url: null, blurb: null },
     kind: "pipeline",
-    company_url: null,
     job_title: "Eng Manager",
     jd_url: null,
     jd_text: null,
@@ -99,9 +101,9 @@ const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   },
   {
     id: 4,
-    company: "Initech",
+    company_id: 3,
+    company: { id: 3, name: "Initech", url: null, blurb: null },
     kind: "pipeline",
-    company_url: null,
     job_title: "Backend Engineer",
     jd_url: null,
     jd_text: null,

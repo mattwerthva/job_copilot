@@ -56,12 +56,18 @@ def _clean_tables() -> Iterator[None]:
     """Truncate everything after each test so tests don't see each other's rows."""
     yield
     execute(
-        "TRUNCATE emails, notes, status_changes, contacts, opportunities RESTART IDENTITY CASCADE"
+        "TRUNCATE emails, notes, status_changes, contacts, opportunities, companies "
+        "RESTART IDENTITY CASCADE"
     )
 
 
 def _make_opportunity(company: str = "Acme Corp") -> int:
-    row = execute("INSERT INTO opportunities (company) VALUES (%s) RETURNING id", (company,))
+    co = execute(
+        "INSERT INTO companies (name) VALUES (%s) "
+        "ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+        (company,),
+    )
+    row = execute("INSERT INTO opportunities (company_id) VALUES (%s) RETURNING id", (co["id"],))
     assert row is not None
     return row["id"]
 

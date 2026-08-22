@@ -5,7 +5,8 @@
 //
 // OWNER: WP2.2 — do not edit from other screens.
 
-import type { Opportunity, OpportunityUpdate } from "../lib/api";
+import { useState } from "react";
+import type { Company, CompanyUpdate, Opportunity, OpportunityUpdate } from "../lib/api";
 import type { Status, WorkMode, OpportunitySource, OpportunityKind } from "../lib/enums";
 import {
   PIPELINE_STATUSES,
@@ -19,6 +20,8 @@ import {
   OPPORTUNITY_KIND_LABELS,
 } from "../lib/enums";
 import DetailInlineField from "./DetailInlineField";
+import CompanyCombobox from "./CompanyCombobox";
+import { UNKNOWN_COMPANY_LABEL } from "../lib/display";
 
 const STATUS_OPTIONS = [...PIPELINE_STATUSES, ...TERMINAL_STATUSES].map((s) => ({
   value: s,
@@ -35,17 +38,97 @@ const KIND_OPTIONS = OPPORTUNITY_KINDS.map((k) => ({ value: k, label: OPPORTUNIT
 interface DetailHeaderProps {
   opportunity: Opportunity;
   onPatch: (body: OpportunityUpdate) => void;
+  /** Edit the employer itself (rename, website) — every role at it follows. */
+  onPatchCompany: (companyId: number, body: CompanyUpdate) => void;
 }
 
-export default function DetailHeader({ opportunity, onPatch }: DetailHeaderProps) {
+/** Click-to-edit employer, using the typeahead instead of a bare text input.
+ *
+ * Kept local rather than folded into DetailInlineField: that component owns
+ * plain text/url/select editors, and pushing a data-fetching combobox into it
+ * would make every other field pay for a query it doesn't use. */
+function CompanyField({
+  company,
+  onPatch,
+  onPatchCompany,
+}: {
+  company: Company | null;
+  onPatch: (body: OpportunityUpdate) => void;
+  onPatchCompany: (companyId: number, body: CompanyUpdate) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(company?.name ?? "");
+
+  if (!editing) {
+    return (
+      <div className="flex flex-col gap-1 text-sm">
+        <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Company</span>
+        <button
+          type="button"
+          onClick={() => {
+            setDraft(company?.name ?? "");
+            setEditing(true);
+          }}
+          className="rounded px-2 py-1 text-left hover:bg-slate-100"
+        >
+          <span className={company ? "" : "text-slate-400"}>
+            {company?.name ?? UNKNOWN_COMPANY_LABEL}
+          </span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Company</span>
+      <CompanyCombobox
+        autoFocus
+        value={draft}
+        onChange={setDraft}
+        current={company}
+        onRename={(id, name) => {
+          onPatchCompany(id, { name });
+          setEditing(false);
+        }}
+      />
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className="rounded bg-slate-800 px-2 py-1 text-xs text-white"
+          onClick={() => {
+            // Blank clears the employer — no company row is created or deleted,
+            // because an unknown employer is the absence of one.
+            onPatch({ company_name: draft.trim() || null });
+            setEditing(false);
+          }}
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          className="rounded px-2 py-1 text-xs text-slate-500"
+          onClick={() => setEditing(false)}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function DetailHeader({
+  opportunity,
+  onPatch,
+  onPatchCompany,
+}: DetailHeaderProps) {
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-4">
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-        <DetailInlineField
-          label="Company"
-          value={opportunity.company}
-          allowClear={false}
-          onSave={(v) => onPatch({ company: v ?? opportunity.company })}
+        <CompanyField
+          company={opportunity.company}
+          onPatch={onPatch}
+          onPatchCompany={onPatchCompany}
         />
         <DetailInlineField
           label="Job title"
@@ -73,11 +156,14 @@ export default function DetailHeader({ opportunity, onPatch }: DetailHeaderProps
           options={EXCITEMENT_OPTIONS}
           onSave={(v) => onPatch({ excitement: v === null ? null : Number(v) })}
         />
+        {/* A website belongs to the employer, not to one role, so it saves via
+            the company. With no employer there is nothing to hang it on. */}
         <DetailInlineField
           label="Company URL"
           type="url"
-          value={opportunity.company_url}
-          onSave={(v) => onPatch({ company_url: v })}
+          value={opportunity.company?.url ?? null}
+          placeholder={opportunity.company ? undefined : "set a company first"}
+          onSave={(v) => opportunity.company && onPatchCompany(opportunity.company.id, { url: v })}
         />
         <DetailInlineField
           label="JD URL"

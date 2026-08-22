@@ -48,8 +48,8 @@ def _use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
 def _reset_database() -> Iterator[None]:
     with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
         conn.execute(
-            "TRUNCATE opportunities, contacts, notes, emails, status_changes, sync_state "
-            "RESTART IDENTITY CASCADE"
+            "TRUNCATE companies, opportunities, contacts, notes, emails, "
+            "status_changes, sync_state RESTART IDENTITY CASCADE"
         )
     yield
 
@@ -528,7 +528,10 @@ def test_sync_never_resurrects_attached_or_dismissed_note(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(granola_client, "is_configured", lambda: True)
-    opp = db.execute("INSERT INTO opportunities (company) VALUES ('Acme') RETURNING id")
+    opp = db.execute(
+        "WITH c AS (INSERT INTO companies (name) VALUES ('Acme') RETURNING id) "
+        "INSERT INTO opportunities (company_id) SELECT id FROM c RETURNING id"
+    )
     assert opp is not None
     opp_id = opp["id"]
 
@@ -756,7 +759,10 @@ def test_force_refresh_still_never_touches_human_owned_columns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(granola_client, "is_configured", lambda: True)
-    opp = db.execute("INSERT INTO opportunities (company) VALUES ('Acme') RETURNING id")
+    opp = db.execute(
+        "WITH c AS (INSERT INTO companies (name) VALUES ('Acme') RETURNING id) "
+        "INSERT INTO opportunities (company_id) SELECT id FROM c RETURNING id"
+    )
     assert opp is not None
 
     docs = [_doc("not_a", "Meeting A", "2026-08-01T10:00:00.000Z")]

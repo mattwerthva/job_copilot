@@ -92,9 +92,9 @@ export const MOCK_INBOX_ITEMS: InboxItem[] = [
 export const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   {
     id: 101,
-    company: "Acme Corp",
+    company_id: 1,
+    company: { id: 1, name: "Acme Corp", url: null, blurb: null },
     kind: "pipeline",
-    company_url: null,
     job_title: "Staff Engineer",
     jd_url: null,
     jd_text: null,
@@ -115,9 +115,9 @@ export const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   },
   {
     id: 102,
-    company: "Globex",
+    company_id: 2,
+    company: { id: 2, name: "Globex", url: null, blurb: null },
     kind: "pipeline",
-    company_url: null,
     job_title: "Senior Backend Engineer",
     jd_url: null,
     jd_text: null,
@@ -138,9 +138,9 @@ export const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
   },
   {
     id: 103,
-    company: "Initech",
+    company_id: 3,
+    company: { id: 3, name: "Initech", url: null, blurb: null },
     kind: "pipeline",
-    company_url: null,
     job_title: "Backend Engineer",
     jd_url: null,
     jd_text: null,

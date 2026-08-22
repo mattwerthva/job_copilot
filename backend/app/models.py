@@ -99,6 +99,56 @@ class ContactOut(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# Companies
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class CompanyCreate(BaseModel):
+    """`POST /api/companies`. Only `name` is required."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1)
+    url: str | None = None
+    blurb: str | None = None
+
+
+class CompanyUpdate(BaseModel):
+    """`PATCH /api/companies/{id}` — partial; read with `exclude_unset=True`.
+
+    Renaming here is the point of the table: one row changes and every role at
+    that employer follows. Contrast `OpportunityUpdate.company_name`, which
+    REPOINTS one role at a different company. Two different intents, two
+    different endpoints — the UI must not conflate them.
+    """
+
+    name: str | None = Field(default=None, min_length=1)
+    url: str | None = None
+    blurb: str | None = None
+
+
+class CompanyOut(BaseModel):
+    """One `companies` row — an employer, shared by every role at it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    url: str | None = None
+    blurb: str | None = None
+
+
+class CompanyListItem(CompanyOut):
+    """`GET /api/companies` element — adds the blast radius of a rename.
+
+    The typeahead shows "rename X (3 roles)" so the consequence is visible
+    before the click, not discovered afterwards.
+    """
+
+    opportunity_count: int = 0
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # Opportunities
 # ═══════════════════════════════════════════════════════════════════════════
 
@@ -106,18 +156,18 @@ class ContactOut(BaseModel):
 class OpportunityCreate(BaseModel):
     """`POST /api/opportunities`.
 
-    Create-with-nothing (PRD §2.4): `company` is the ONLY required field and may
-    be a placeholder like "TBD — Rasha @ LinkedIn". Everything else is enriched
-    later via PATCH. Creating a row also writes the first `status_changes` entry
+    Create-with-nothing (PRD §2.4): NOTHING is required. `company` used to be the
+    one mandatory field, but an unknown employer is now `company_id IS NULL`
+    rather than the string "TBD" (migration 0005), and a recruiter ping with only
+    a name attached is a legitimate row. Everything else is enriched later via
+    PATCH. Creating a row also writes the first `status_changes` entry
     (from_status=NULL → to_status=status).
     """
 
-    # Stripped before validation, so a whitespace-only company is rejected rather
-    # than creating a blank row in the pipeline.
+    # Stripped before validation, so a whitespace-only company name resolves to
+    # "no company" rather than creating a blank employer.
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    company: str = Field(min_length=1)
-    company_url: str | None = None
     job_title: str | None = None
     jd_url: str | None = None
     jd_text: str | None = None
@@ -132,6 +182,12 @@ class OpportunityCreate(BaseModel):
     kind: OpportunityKind = DEFAULT_OPPORTUNITY_KIND
     source: OpportunitySource | None = None
     notes: str | None = None
+    #: Convenience field — NOT a column. When given, the service resolves the
+    #: employer by name (case-insensitive: reuse an existing company, else create
+    #: one) and stores its id. Absent or blank means "employer unknown" —
+    #: `company_id` stays NULL and the UI renders "TBD". See
+    #: find_or_create_company.
+    company_name: str | None = None
     #: Convenience field — NOT a column. When given, the service resolves a POC by
     #: name (case-insensitive: reuse an existing contact, else create one) and
     #: links it as this opportunity's primary contact. Optional on purpose: the
@@ -148,8 +204,11 @@ class OpportunityUpdate(BaseModel):
     transaction (PRD §6). Passing an unchanged status logs nothing.
     """
 
-    company: str | None = Field(default=None, min_length=1)
-    company_url: str | None = None
+    #: REPOINT this role at an employer, resolved by name (reuse or create).
+    #: Explicit `null` clears it back to "unknown employer" — which creates and
+    #: deletes nothing, because "TBD" is not a company. To RENAME an employer in
+    #: place (every role follows), PATCH the company instead.
+    company_name: str | None = None
     job_title: str | None = None
     jd_url: str | None = None
     jd_text: str | None = None
@@ -166,14 +225,19 @@ class OpportunityUpdate(BaseModel):
 
 
 class OpportunityOut(BaseModel):
-    """One `opportunities` row — every column, same names."""
+    """One `opportunities` row — every column, same names, plus the joined
+    employer. `company_id` is the column; `company` is the resolved row."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    company: str
     kind: OpportunityKind = DEFAULT_OPPORTUNITY_KIND
-    company_url: str | None = None
+    company_id: int | None = None
+    #: The resolved employer, joined in — `None` means unknown, rendered "TBD"
+    #: by the frontend. Mirrors how `primary_contact` resolves
+    #: `primary_contact_id`; the company's url and blurb ride along so the detail
+    #: page needs no second request.
+    company: CompanyOut | None = None
     job_title: str | None = None
     jd_url: str | None = None
     jd_text: str | None = None

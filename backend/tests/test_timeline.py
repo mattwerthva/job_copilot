@@ -43,14 +43,19 @@ def _use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
 def _reset_database() -> Iterator[None]:
     with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
         conn.execute(
-            "TRUNCATE opportunities, contacts, notes, emails, status_changes, sync_state "
-            "RESTART IDENTITY CASCADE"
+            "TRUNCATE companies, opportunities, contacts, notes, emails, "
+            "status_changes, sync_state RESTART IDENTITY CASCADE"
         )
     yield
 
 
 def _insert_opportunity(company: str = "Acme Corp") -> int:
-    row = db.execute("INSERT INTO opportunities (company) VALUES (%s) RETURNING id", (company,))
+    co = db.execute(
+        "INSERT INTO companies (name) VALUES (%s) "
+        "ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+        (company,),
+    )
+    row = db.execute("INSERT INTO opportunities (company_id) VALUES (%s) RETURNING id", (co["id"],))
     assert row is not None
     return row["id"]
 
@@ -78,8 +83,30 @@ def _insert_status_change(
 
 
 def _fake_get_opportunity(opportunity_id: int) -> models.OpportunityOut | None:
-    row = db.query_one("SELECT * FROM opportunities WHERE id = %s", (opportunity_id,))
-    return models.OpportunityOut(**row) if row else None
+    # Resolves the employer, because the real service does (migration 0005) and a
+    # stand-in that returns a different shape tests nothing useful.
+    row = db.query_one(
+        """
+        SELECT o.*, co.id AS co_id, co.name AS co_name, co.url AS co_url, co.blurb AS co_blurb
+        FROM opportunities o
+        LEFT JOIN companies co ON co.id = o.company_id
+        WHERE o.id = %s
+        """,
+        (opportunity_id,),
+    )
+    if row is None:
+        return None
+    company = None
+    if row.pop("co_id") is not None:
+        company = models.CompanyOut(
+            id=row["company_id"],
+            name=row.pop("co_name"),
+            url=row.pop("co_url"),
+            blurb=row.pop("co_blurb"),
+        )
+    for stale in ("co_name", "co_url", "co_blurb"):
+        row.pop(stale, None)
+    return models.OpportunityOut(**row, company=company)
 
 
 def _fake_list_contacts(opportunity_id: int) -> list[models.ContactOut]:
@@ -195,9 +222,7 @@ def test_get_opportunity_detail_unknown_returns_none() -> None:
 
 def test_get_opportunity_detail_composes_contacts_and_timeline() -> None:
     opp_id = _insert_opportunity("Helix")
-    contact_row = db.execute(
-        "INSERT INTO contacts (name) VALUES (%s) RETURNING id", ("Rasha",)
-    )
+    contact_row = db.execute("INSERT INTO contacts (name) VALUES (%s) RETURNING id", ("Rasha",))
     assert contact_row is not None
     contact_id = contact_row["id"]
     db.execute(
@@ -213,7 +238,7 @@ def test_get_opportunity_detail_composes_contacts_and_timeline() -> None:
 
     assert detail is not None
     assert detail.id == opp_id
-    assert detail.company == "Helix"
+    assert detail.company is not None and detail.company.name == "Helix"
     assert [c.id for c in detail.contacts] == [contact_id]
     assert detail.primary_contact is not None
     assert detail.primary_contact.id == contact_id

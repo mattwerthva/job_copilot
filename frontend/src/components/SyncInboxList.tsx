@@ -13,6 +13,7 @@ import { SYNC_STATUS_LABELS, MEETING_TYPE_LABELS, type SyncStatus } from "../lib
 import AttachOpportunityPicker from "./AttachOpportunityPicker";
 import Markdown from "./Markdown";
 import PocCombobox from "./PocCombobox";
+import CompanyCombobox from "./CompanyCombobox";
 
 const BADGE_CLASSES: Record<SyncStatus, string> = {
   new: "bg-emerald-100 text-emerald-800",
@@ -184,25 +185,26 @@ function InboxRow({
             className="flex w-64 flex-col gap-1.5"
             onSubmit={(e) => {
               e.preventDefault();
-              const trimmedCompany = company.trim();
               const trimmedPoc = pocName.trim();
-              // Same rule as the manual Add form: company AND a POC are required.
-              if (trimmedCompany && trimmedPoc) onCreateNew(item, trimmedCompany, trimmedPoc);
+              // Same rule as the manual Add form: the POC is required, the
+              // employer is not — a folder often names a person before a client.
+              if (trimmedPoc) onCreateNew(item, company.trim(), trimmedPoc);
             }}
           >
-            <input
-              className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-              placeholder="Company name"
+            {/* Same typeahead as everywhere else, so a folder-derived name lands
+                on the EXISTING employer instead of minting a near-duplicate. */}
+            <CompanyCombobox
               value={company}
-              onChange={(e) => setCompany(e.target.value)}
+              onChange={setCompany}
               autoFocus
+              placeholder="Company (blank = TBD)"
             />
             {/* Reused across the app — pick an existing POC or add a new one. */}
             <PocCombobox value={pocName} onChange={setPocName} placeholder="POC (recruiter/contact)" />
             <div className="flex items-center gap-1.5">
               <button
                 type="submit"
-                disabled={attachPending || !company.trim() || !pocName.trim()}
+                disabled={attachPending || !pocName.trim()}
                 className="rounded-md bg-slate-900 px-2 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:bg-slate-300"
               >
                 {attachPending ? "Creating..." : "Create"}

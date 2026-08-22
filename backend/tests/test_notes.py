@@ -43,14 +43,19 @@ def _use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
 def _reset_database() -> Iterator[None]:
     with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
         conn.execute(
-            "TRUNCATE opportunities, contacts, notes, emails, status_changes, sync_state "
-            "RESTART IDENTITY CASCADE"
+            "TRUNCATE companies, opportunities, contacts, notes, emails, "
+            "status_changes, sync_state RESTART IDENTITY CASCADE"
         )
     yield
 
 
 def _insert_opportunity(company: str = "Acme Corp") -> int:
-    row = db.execute("INSERT INTO opportunities (company) VALUES (%s) RETURNING id", (company,))
+    co = db.execute(
+        "INSERT INTO companies (name) VALUES (%s) "
+        "ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+        (company,),
+    )
+    row = db.execute("INSERT INTO opportunities (company_id) VALUES (%s) RETURNING id", (co["id"],))
     assert row is not None
     return row["id"]
 
@@ -266,21 +271,27 @@ def test_attach_note_creates_new_opportunity(monkeypatch: pytest.MonkeyPatch) ->
     from app.services import opportunities as opportunities_service
 
     def fake_create_opportunity(payload: models.OpportunityCreate) -> models.OpportunityOut:
-        opp_id = _insert_opportunity(payload.company)
-        row = db.query_one("SELECT * FROM opportunities WHERE id = %s", (opp_id,))
+        opp_id = _insert_opportunity(payload.company_name)
+        row = db.query_one(
+            "SELECT o.*, c.id AS c_id, c.name AS c_name FROM opportunities o "
+            "LEFT JOIN companies c ON c.id = o.company_id WHERE o.id = %s",
+            (opp_id,),
+        )
         assert row is not None
-        return models.OpportunityOut(**row)
+        company = models.CompanyOut(id=row.pop("c_id"), name=row.pop("c_name"))
+        return models.OpportunityOut(**row, company=company)
 
     monkeypatch.setattr(opportunities_service, "create_opportunity", fake_create_opportunity)
 
     note = notes.create_note(None, models.NoteCreate(title="Inbound ping"))
     result = notes.attach_note(
         note.id,
-        models.NoteAttachRequest(new_opportunity=models.OpportunityCreate(company="NewCo")),
+        models.NoteAttachRequest(new_opportunity=models.OpportunityCreate(company_name="NewCo")),
     )
     assert result is not None
     assert result.created_opportunity is True
-    assert result.opportunity.company == "NewCo"
+    assert result.opportunity.company is not None
+    assert result.opportunity.company.name == "NewCo"
     assert result.note.opportunity_id == result.opportunity.id
 
 
@@ -294,7 +305,9 @@ def test_attach_note_creates_new_opportunity_with_poc() -> None:
     result = notes.attach_note(
         note.id,
         models.NoteAttachRequest(
-            new_opportunity=models.OpportunityCreate(company="Granola Co", poc_name="Sam Ortiz")
+            new_opportunity=models.OpportunityCreate(
+                company_name="Granola Co", poc_name="Sam Ortiz"
+            )
         ),
     )
     assert result is not None

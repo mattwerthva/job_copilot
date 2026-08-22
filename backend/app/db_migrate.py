@@ -13,18 +13,6 @@ from alembic import command
 
 _BACKEND_DIR = Path(__file__).resolve().parents[1]
 
-# Reverse dependency order + Alembic's own bookkeeping table. Used by reset().
-_ALL_TABLES = (
-    "opportunity_contacts",
-    "sync_state",
-    "status_changes",
-    "emails",
-    "notes",
-    "contacts",
-    "opportunities",
-    "alembic_version",
-)
-
 
 def _config() -> Config:
     cfg = Config(str(_BACKEND_DIR / "alembic.ini"))
@@ -56,7 +44,21 @@ def reset() -> None:
     dbsafety.require_disposable(get_settings().database_url, "DROP every table in")
 
     with get_conn() as conn:
-        for table in _ALL_TABLES:
-            conn.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
+        # Asked of the catalog, not a list maintained by hand. A hardcoded tuple
+        # silently skips any table added later — migration 0005 added `companies`
+        # and every test then failed on "relation already exists", because the
+        # rebuild left the previous run's table standing. "Drop every table" has
+        # to mean every table, or the next migration re-learns this.
+        #
+        # CASCADE handles the FK ordering that the hardcoded list was encoding by
+        # hand, so dependency order stops being something to get right.
+        tables = [
+            row["tablename"]
+            for row in conn.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+            ).fetchall()
+        ]
+        for table in tables:
+            conn.execute(f'DROP TABLE IF EXISTS "{table}" CASCADE')
         conn.execute("DROP FUNCTION IF EXISTS set_updated_at() CASCADE")
     upgrade_head()

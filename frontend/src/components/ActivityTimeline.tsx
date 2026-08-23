@@ -11,6 +11,7 @@ import { useState, type ReactNode } from "react";
 import type { Contact, EmailCreate, NoteCreate, TimelineEvent } from "../lib/api";
 import { MEETING_TYPES, MEETING_TYPE_LABELS, type Kind, type MeetingType } from "../lib/enums";
 import Markdown from "./Markdown";
+import { ClampedText, Disclosure } from "./CollapsedText";
 
 interface ActivityTimelineProps {
   timeline: TimelineEvent[];
@@ -112,7 +113,11 @@ function TimelineRow({ event }: { event: TimelineEvent }) {
       return (
         <TimelineCard label="Note" date={event.occurred_at} accent="bg-slate-100">
           {event.note.title && <p className="font-medium">{event.note.title}</p>}
-          {event.note.body && <p className="whitespace-pre-wrap text-sm text-slate-700">{event.note.body}</p>}
+          {event.note.body && (
+            <ClampedText raw={event.note.body}>
+              <p className="whitespace-pre-wrap text-sm text-slate-700">{event.note.body}</p>
+            </ClampedText>
+          )}
         </TimelineCard>
       );
     case "meeting": {
@@ -122,12 +127,35 @@ function TimelineRow({ event }: { event: TimelineEvent }) {
       return (
         <TimelineCard label={meetingLabel} date={event.occurred_at} accent="bg-indigo-50">
           {event.note.title && <p className="font-medium">{event.note.title}</p>}
-          {event.note.body && <p className="whitespace-pre-wrap text-sm text-slate-700">{event.note.body}</p>}
+          {event.note.body && (
+            <ClampedText raw={event.note.body}>
+              <p className="whitespace-pre-wrap text-sm text-slate-700">{event.note.body}</p>
+            </ClampedText>
+          )}
           {event.note.ai_summary && (
             <div className="mt-1 text-sm text-slate-500">
               <p className="font-medium text-slate-400">Summary</p>
-              <Markdown>{event.note.ai_summary}</Markdown>
+              {/* Granola summaries average ~2,200 characters here and reach
+                  7,600. Rendered whole, a handful of meetings buries every
+                  other event on the page. Clamped, the opening line — usually
+                  the outcome — stays visible and the timeline stays scannable. */}
+              <ClampedText raw={event.note.ai_summary}>
+                <Markdown>{event.note.ai_summary}</Markdown>
+              </ClampedText>
             </div>
+          )}
+          {/* The transcript was already being sent to this page and then thrown
+              away — nothing rendered it. It averages ~13,600 characters and
+              reaches 80,000, so it can only appear closed; but shipping it and
+              showing it to nobody was the worse of the two options. */}
+          {event.note.transcript && (
+            <Disclosure
+              label={`Transcript (${event.note.transcript.length.toLocaleString()} characters)`}
+            >
+              <p className="whitespace-pre-wrap text-xs text-slate-600">
+                {event.note.transcript}
+              </p>
+            </Disclosure>
           )}
           {event.note.attendees && event.note.attendees.length > 0 && (
             <p className="mt-1 text-xs text-slate-400">
@@ -145,7 +173,9 @@ function TimelineRow({ event }: { event: TimelineEvent }) {
             <p className="text-xs text-slate-400">From: {event.email.from_addr}</p>
           )}
           {event.email.body && (
-            <p className="whitespace-pre-wrap text-sm text-slate-700">{event.email.body}</p>
+            <ClampedText raw={event.email.body}>
+              <p className="whitespace-pre-wrap text-sm text-slate-700">{event.email.body}</p>
+            </ClampedText>
           )}
           {event.email.notes && <p className="mt-1 text-xs text-slate-500">Note: {event.email.notes}</p>}
         </TimelineCard>

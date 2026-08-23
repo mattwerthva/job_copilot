@@ -27,6 +27,7 @@ import {
 } from "../lib/api";
 import DetailInlineField from "./DetailInlineField";
 import Markdown from "./Markdown";
+import { ClampedText } from "./CollapsedText";
 
 interface JdPanelProps {
   opportunity: Opportunity;
@@ -209,9 +210,12 @@ export default function JdPanel({ opportunity, onPatch, onUseNote }: JdPanelProp
             </div>
             {/* Pasted JDs are usually markdown-ish (headings, bullets). Rendering
                 them through the same component Granola summaries use keeps one
-                markdown style in the app rather than two. */}
-            <div className="max-h-96 overflow-auto rounded border border-slate-200 p-3 text-sm">
-              <Markdown>{opportunity.jd_text}</Markdown>
+                markdown style in the app rather than two — and the same clamp,
+                so "long field" behaves identically wherever it appears. */}
+            <div className="rounded border border-slate-200 p-3 text-sm">
+              <ClampedText raw={opportunity.jd_text} lines={6}>
+                <Markdown>{opportunity.jd_text}</Markdown>
+              </ClampedText>
             </div>
           </div>
         )}

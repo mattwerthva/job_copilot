@@ -17,12 +17,15 @@ from app.models import (
     ContactUpdate,
     DeleteResult,
     FunnelOut,
+    JdFetchResult,
+    JdSuggestion,
     OpportunityCreate,
     OpportunityDetail,
     OpportunityListItem,
     OpportunityOut,
     OpportunityUpdate,
 )
+from app.services import jd as jd_service
 from app.services import opportunities as opportunities_service
 from app.services import timeline as timeline_service
 
@@ -93,6 +96,38 @@ def delete_opportunity(opportunity_id: int) -> DeleteResult:
     if not deleted:
         raise HTTPException(http_status.HTTP_404_NOT_FOUND, "opportunity not found")
     return DeleteResult(deleted=True, id=opportunity_id)
+
+
+# ── job descriptions ────────────────────────────────────────────────────────
+
+
+@router.post("/opportunities/{opportunity_id}/jd/fetch", response_model=JdFetchResult, tags=["jd"])
+def fetch_jd(opportunity_id: int) -> JdFetchResult:
+    """Best-effort read of this opportunity's `jd_url`. Stores NOTHING.
+
+    Returns the extracted text for the human to look at and accept. A blocked or
+    JS-rendered board comes back as `ok=false` with a readable reason — the
+    normal outcome for most job boards, not an error.
+    → `services.jd.fetch_jd_text`
+    """
+    opportunity = opportunities_service.get_opportunity(opportunity_id)
+    if opportunity is None:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND, detail="opportunity not found"
+        )
+    return jd_service.fetch_jd_text(opportunity.jd_url or "")
+
+
+@router.get(
+    "/opportunities/{opportunity_id}/jd/suggestions",
+    response_model=list[JdSuggestion],
+    tags=["jd"],
+)
+def suggest_jd(opportunity_id: int) -> list[JdSuggestion]:
+    """Synced notes on this row whose title looks like a job description.
+    Proposals only — the UI offers them, the human accepts.
+    → `services.jd.suggest_jd_notes`"""
+    return jd_service.suggest_jd_notes(opportunity_id)
 
 
 # ── companies ───────────────────────────────────────────────────────────────

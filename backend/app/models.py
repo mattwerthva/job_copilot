@@ -267,6 +267,52 @@ class OpportunityListItem(OpportunityOut):
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# Job descriptions
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class JdFetchResult(BaseModel):
+    """`POST /api/opportunities/{id}/jd/fetch` — the outcome of a best-effort read.
+
+    A failure is DATA, not an exception: most job boards block automated readers
+    or render the posting client-side, so `ok=False` is a normal, expected
+    outcome that the UI shows next to the paste box rather than an error state.
+
+    Nothing here is stored by the fetch itself. The text comes back for the human
+    to look at and accept, because the dangerous failure is not an error — it is
+    a page of navigation links quietly filed as a job description.
+    """
+
+    ok: bool
+    #: The extracted text, when `ok`. Shown for approval, not yet saved.
+    text: str | None = None
+    #: Placeholder first-paragraph blurb derived from `text`. See jdtext.
+    blurb: str | None = None
+    chars: int = 0
+    #: Human-readable reason, when not `ok`. Written to be read by the user.
+    error: str | None = None
+    #: Set alongside `ok=True` when the page looks like a sign-in wall rather
+    #: than a posting. A hint for the human reading the preview, not a verdict —
+    #: the text is often still usable.
+    warning: str | None = None
+
+
+class JdSuggestion(BaseModel):
+    """A synced note that looks like it holds this role's job description.
+
+    A PROPOSAL, never applied automatically. Matching on "JD" in a title is a
+    title convention, and this project has been bitten by treating conventions
+    as data (folder array position, `{company} - {POC}` parsing). The human
+    accepts it; the app does not assume it.
+    """
+
+    note_id: int
+    title: str | None = None
+    occurred_at: datetime | None = None
+    chars: int = 0
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # Notes & meetings (single-table inheritance)
 # ═══════════════════════════════════════════════════════════════════════════
 

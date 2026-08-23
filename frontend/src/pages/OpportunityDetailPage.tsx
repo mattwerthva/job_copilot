@@ -362,7 +362,20 @@ export default function OpportunityDetailPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="flex flex-col gap-4 lg:col-span-2">
-          <JdPanel opportunity={opportunity} onPatch={(body) => patchMutation.mutate(body)} />
+          <JdPanel
+            opportunity={opportunity}
+            onPatch={(body) => patchMutation.mutate(body)}
+            onUseNote={(noteId) => {
+              // The suggestion carries an id; the note's text is already on this
+              // page inside the timeline, so accepting one costs no extra request.
+              const event = opportunity.timeline.find(
+                (e) => (e.type === "note" || e.type === "meeting") && e.note.id === noteId,
+              );
+              const note = event && "note" in event ? event.note : null;
+              const text = note?.body?.trim() || note?.transcript?.trim();
+              if (text) patchMutation.mutate({ jd_text: text });
+            }}
+          />
           <ActivityTimeline
             timeline={opportunity.timeline}
             contacts={opportunity.contacts}

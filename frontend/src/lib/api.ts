@@ -75,6 +75,33 @@ export interface ContactUpdate {
   notes?: string | null;
 }
 
+// ── Job descriptions ────────────────────────────────────────────────────────
+
+/** The outcome of a best-effort read of `jd_url`.
+ *
+ * `ok: false` is a NORMAL outcome, not an error: most job boards block
+ * automated readers or render the posting client-side. Show `error` beside the
+ * paste box; never treat it as a failed request. Nothing is stored by the
+ * fetch — `text` comes back for the human to accept. */
+export interface JdFetchResult {
+  ok: boolean;
+  text: string | null;
+  blurb: string | null;
+  chars: number;
+  error: string | null;
+  /** Set alongside `ok: true` when the page looks like a sign-in wall rather
+   * than the posting. A hint for the human reading the preview, not a verdict. */
+  warning: string | null;
+}
+
+/** A synced note that looks like it holds the JD. A proposal, never applied. */
+export interface JdSuggestion {
+  note_id: number;
+  title: string | null;
+  occurred_at: IsoDateTime | null;
+  chars: number;
+}
+
 // ── Companies ───────────────────────────────────────────────────────────────
 
 /** An employer, shared by every role at it (migration 0005).
@@ -488,6 +515,17 @@ export const updateOpportunity = (id: number, body: OpportunityUpdate) =>
 
 export const deleteOpportunity = (id: number) => del<DeleteResult>(`/opportunities/${id}`);
 
+// ── Job descriptions ────────────────────────────────────────────────────────
+
+/** Best-effort read of the opportunity's `jd_url`. Stores nothing — the caller
+ * shows the result and PATCHes `jd_text` if the human accepts it. */
+export const fetchJd = (opportunityId: number) =>
+  post<JdFetchResult>(`/opportunities/${opportunityId}/jd/fetch`, {});
+
+/** Synced notes on this row whose title looks like a job description. */
+export const listJdSuggestions = (opportunityId: number) =>
+  get<JdSuggestion[]>(`/opportunities/${opportunityId}/jd/suggestions`);
+
 // ── Companies ───────────────────────────────────────────────────────────────
 
 /** Every employer with its role count, for the company typeahead. */
@@ -578,6 +616,7 @@ export const queryKeys = {
     ["opportunities", params ?? {}] as const,
   opportunity: (id: number) => ["opportunity", id] as const,
   companies: ["companies"] as const,
+  jdSuggestions: (id: number) => ["jd-suggestions", id] as const,
   contacts: ["contacts"] as const,
   funnel: ["funnel"] as const,
   inbox: (params?: { include_dismissed?: boolean }) => ["granola-inbox", params ?? {}] as const,

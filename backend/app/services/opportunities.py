@@ -12,6 +12,7 @@ import re
 
 from app.db import execute, query, query_one, transaction
 from app.enums import PIPELINE_STATUSES, TERMINAL_STATUSES, OpportunityKind, Status
+from app.jdtext import blurb_from_text, looks_like_url
 from app.models import (
     CompanyListItem,
     CompanyOut,
@@ -275,6 +276,8 @@ def update_opportunity(opportunity_id: int, payload: OpportunityUpdate) -> Oppor
             company = find_or_create_company(conn, fields.pop("company_name"))
             fields["company_id"] = company["id"] if company else None
 
+        _apply_jd_side_effects(fields, existing)
+
         # Enum fields need `.value` for psycopg to bind as TEXT.
         params: dict = {}
         for key, value in fields.items():
@@ -309,6 +312,52 @@ def update_opportunity(opportunity_id: int, payload: OpportunityUpdate) -> Oppor
     # exactly as a GET would. One extra query on an inline edit is cheap; two
     # code paths that disagree about the payload shape are not.
     return get_opportunity(opportunity_id)
+
+
+def _apply_jd_side_effects(fields: dict, existing: dict) -> None:
+    """Fill in the JD fields a human edit implies. Mutates `fields` in place.
+
+    Two rules, both narrow on purpose — an update should not quietly rewrite
+    columns the user did not mention beyond what their edit obviously means.
+
+    1. **Setting JD text fills an empty blurb.** Only when the blurb is empty and
+       the caller is not setting one itself. The derived value is a placeholder
+       (`jdtext.blurb_from_text`): the first paragraph, not a summary. Real
+       summarisation is Phase B.
+
+    2. **A URL-shaped blurb is misfiled data, moved on first JD edit.** Three of
+       the four populated blurbs in the real database are bare URLs, put there
+       before `jd_url` existed. When one is found and `jd_url` is empty, the URL
+       moves to `jd_url` and the blurb clears. If `jd_url` is already set, the
+       blurb is only cleared when it duplicates it — a *different* URL is
+       information, and discarding it would be a silent loss.
+    """
+    touches_jd = any(key.startswith("jd_") for key in fields)
+    if not touches_jd:
+        return
+
+    # Whether the CALLER set a blurb, captured before the repair below can set
+    # one itself. A human's words always outrank a derived placeholder.
+    blurb_is_the_users = "jd_blurb" in fields
+
+    stored_blurb = existing.get("jd_blurb")
+    if looks_like_url(stored_blurb) and not blurb_is_the_users:
+        stored_url = (existing.get("jd_url") or "").strip()
+        incoming_url = (fields.get("jd_url") or "").strip()
+        target_url = incoming_url or stored_url
+        blurb_url = (stored_blurb or "").strip()
+        if not target_url:
+            fields["jd_url"] = blurb_url
+            fields["jd_blurb"] = None
+        elif target_url == blurb_url:
+            fields["jd_blurb"] = None
+
+    # What the blurb will actually be once this update lands — which accounts for
+    # the repair above having just cleared a misfiled one.
+    blurb_after = fields["jd_blurb"] if "jd_blurb" in fields else existing.get("jd_blurb")
+    new_text = fields.get("jd_text")
+    if new_text and not blurb_is_the_users and not (blurb_after or "").strip():
+        fields["jd_blurb"] = blurb_from_text(new_text)
 
 
 def delete_opportunity(opportunity_id: int) -> bool:

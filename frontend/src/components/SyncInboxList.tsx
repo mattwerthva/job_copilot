@@ -9,11 +9,22 @@
 
 import { useState } from "react";
 import type { InboxItem, OpportunityListItem } from "../lib/api";
+import { STATUS_LABELS } from "../lib/enums";
+
 import { SYNC_STATUS_LABELS, MEETING_TYPE_LABELS, type SyncStatus } from "../lib/enums";
 import AttachOpportunityPicker from "./AttachOpportunityPicker";
 import Markdown from "./Markdown";
 import PocCombobox from "./PocCombobox";
 import CompanyCombobox from "./CompanyCombobox";
+
+/** What "create a new opportunity from this note" sends. Prefilled from the
+ * folder name where there is one — a starting point the human corrects, never
+ * an automatic write. */
+export interface NewOpportunityDraft {
+  company_name: string;
+  poc_name: string;
+  job_title: string;
+}
 
 const BADGE_CLASSES: Record<SyncStatus, string> = {
   new: "bg-emerald-100 text-emerald-800",
@@ -33,7 +44,7 @@ interface SyncInboxListProps {
   items: InboxItem[];
   opportunities: OpportunityListItem[];
   onAttach: (item: InboxItem, opportunityId: number) => void;
-  onCreateNew: (item: InboxItem, company: string, pocName: string) => void;
+  onCreateNew: (item: InboxItem, draft: NewOpportunityDraft) => void;
   onDismiss: (item: InboxItem) => void;
   isAttachPending: (itemId: number) => boolean;
   isDismissPending: (itemId: number) => boolean;
@@ -86,15 +97,20 @@ function InboxRow({
   item: InboxItem;
   opportunities: OpportunityListItem[];
   onAttach: (item: InboxItem, opportunityId: number) => void;
-  onCreateNew: (item: InboxItem, company: string, pocName: string) => void;
+  onCreateNew: (item: InboxItem, draft: NewOpportunityDraft) => void;
   onDismiss: (item: InboxItem) => void;
   attachPending: boolean;
   dismissPending: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [creatingNew, setCreatingNew] = useState(false);
-  const [company, setCompany] = useState(item.title ?? "");
-  const [pocName, setPocName] = useState("");
+  // Seeded from the FOLDER, not the note title. Granola rewrites titles into
+  // its own summary phrasing ("Matt and Dana sync"), while the folder name is
+  // the one thing the user typed themselves. Falling back to the title would
+  // prefill the company field with a sentence.
+  const [company, setCompany] = useState(item.folder_prefill?.company_name ?? "");
+  const [pocName, setPocName] = useState(item.folder_prefill?.poc_name ?? "");
+  const [jobTitle, setJobTitle] = useState(item.folder_prefill?.job_title ?? "");
 
   return (
     <li className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
@@ -163,6 +179,37 @@ function InboxRow({
         </p>
       )}
 
+      {/* The learned folder → opportunity mapping (migration 0006). Shown ABOVE
+          the generic picker because when it is right it is the whole decision,
+          and it is the answer a human already gave once for this folder.
+          Still a click: an exact match is high confidence, but attaching is
+          expensive to undo. */}
+      {item.folder_matches.length > 0 && (
+        <div className="mt-3 rounded-md border border-emerald-200 bg-emerald-50 p-2">
+          <p className="text-xs font-medium text-emerald-900">
+            {item.folder_matches.length === 1
+              ? "The last note from this folder went here:"
+              : "Notes from this folder have gone to:"}
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {item.folder_matches.map((match) => (
+              <button
+                key={match.opportunity_id}
+                type="button"
+                disabled={attachPending || dismissPending}
+                onClick={() => onAttach(item, match.opportunity_id)}
+                className="rounded-md bg-emerald-700 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+              >
+                File under {match.label}
+                <span className="ml-1 font-normal opacity-80">
+                  ({STATUS_LABELS[match.status]})
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
         <AttachOpportunityPicker
           opportunities={opportunities}
@@ -188,7 +235,13 @@ function InboxRow({
               const trimmedPoc = pocName.trim();
               // Same rule as the manual Add form: the POC is required, the
               // employer is not — a folder often names a person before a client.
-              if (trimmedPoc) onCreateNew(item, company.trim(), trimmedPoc);
+              if (trimmedPoc) {
+                onCreateNew(item, {
+                  company_name: company.trim(),
+                  poc_name: trimmedPoc,
+                  job_title: jobTitle.trim(),
+                });
+              }
             }}
           >
             {/* Same typeahead as everywhere else, so a folder-derived name lands
@@ -201,6 +254,12 @@ function InboxRow({
             />
             {/* Reused across the app — pick an existing POC or add a new one. */}
             <PocCombobox value={pocName} onChange={setPocName} placeholder="POC (recruiter/contact)" />
+            <input
+              className="rounded-md border border-slate-300 px-2 py-1 text-xs"
+              placeholder="Job title (optional)"
+              value={jobTitle}
+              onChange={(e) => setJobTitle(e.target.value)}
+            />
             <div className="flex items-center gap-1.5">
               <button
                 type="submit"

@@ -408,11 +408,42 @@ class NoteOut(BaseModel):
     updated_at: datetime
 
 
+class FolderMatch(BaseModel):
+    """An opportunity previously filed under this note's Granola folder.
+
+    A PROPOSAL. An exact folder-id match is high confidence, but attaching is
+    expensive to undo, so the human still clicks (PRD §7C). Revisit auto-attach
+    once this has been right fifty times in a row.
+    """
+
+    opportunity_id: int
+    label: str
+    status: Status
+
+
+class FolderPrefill(BaseModel):
+    """Fields parsed from the folder name, to prefill a create-new form.
+
+    Never written directly — a folder name is a hand-maintained convention, and
+    this project has twice been wrong by treating one as data. See
+    `app/foldername.py` for the rule and the measurement behind it.
+    """
+
+    company_name: str | None = None
+    job_title: str | None = None
+    poc_name: str | None = None
+
+
 class InboxItem(NoteOut):
     """`GET /api/granola/inbox` element — an unassigned Granola note plus the
     badge the Sync screen renders (PRD §7C)."""
 
     sync_status: SyncStatus = SyncStatus.UP_TO_DATE
+    #: Opportunities already filed under this note's folder. A LIST, not one
+    #: value: folder → opportunity is not 1:1 (migration 0006). Empty is normal.
+    folder_matches: list[FolderMatch] = Field(default_factory=list)
+    #: Company / role / POC read off the folder name, for the create-new form.
+    folder_prefill: FolderPrefill | None = None
 
 
 class NoteAttachRequest(BaseModel):

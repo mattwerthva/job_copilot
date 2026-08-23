@@ -16,7 +16,10 @@ from psycopg.types.json import Jsonb
 
 from app.db import execute, query, query_one
 from app.enums import Kind, Source, SyncStatus
+from app.foldername import parse_folder_name
 from app.models import (
+    FolderMatch,
+    FolderPrefill,
     InboxItem,
     NoteAttachRequest,
     NoteAttachResult,
@@ -222,13 +225,85 @@ def list_inbox(source: Source = Source.GRANOLA, include_dismissed: bool = False)
         ORDER BY COALESCE(occurred_at, created_at) DESC, id DESC
     """
     rows = query(sql, params)
+    matches = _folder_matches_for(rows)
     # WP1.4 correction (requirements/spike_findings_granola.md): `notes.sync_status`
     # is now a real persisted column (schema.sql), written by
     # `services.granola.sync()` after each item's categorization. This query
     # already does `SELECT *`, so `row["sync_status"]` rides along for free and
     # `InboxItem(**row)` picks it up directly — a row nobody has re-synced since
     # it landed keeps the column's DB default, 'up_to_date'.
-    return [InboxItem(**row) for row in rows]
+    return [
+        InboxItem(
+            **row,
+            folder_matches=matches.get(row["external_folder_id"], []),
+            folder_prefill=_prefill_from(row["external_folder_name"]),
+        )
+        for row in rows
+    ]
+
+
+def _prefill_from(folder_name: str | None) -> FolderPrefill | None:
+    """Company / role / POC read off the folder name, or None when it says nothing."""
+    parts = parse_folder_name(folder_name)
+    if not (parts.company or parts.job_title or parts.poc_name):
+        return None
+    return FolderPrefill(
+        company_name=parts.company, job_title=parts.job_title, poc_name=parts.poc_name
+    )
+
+
+def _folder_matches_for(rows: list[dict]) -> dict[str, list[FolderMatch]]:
+    """Opportunities already filed under each of these notes' folders.
+
+    One query for the whole inbox rather than one per row — the Sync screen shows
+    every unassigned note at once, and this is the join that would otherwise be
+    an N+1 the moment the inbox grows.
+
+    Returns a LIST per folder id. Folder → opportunity is not one-to-one
+    (migration 0006): a catch-all folder in this database holds three roles.
+    """
+    folder_ids = {row["external_folder_id"] for row in rows if row["external_folder_id"]}
+    if not folder_ids:
+        return {}
+
+    matched = query(
+        """
+        SELECT o.id, o.external_folder_id, o.status, o.job_title,
+               co.name AS company_name, c.name AS poc_name
+        FROM opportunities o
+        LEFT JOIN companies co ON co.id = o.company_id
+        LEFT JOIN contacts c ON c.id = o.primary_contact_id
+        WHERE o.external_folder_id = ANY(%(folder_ids)s)
+        ORDER BY o.updated_at DESC, o.id DESC
+        """,
+        {"folder_ids": list(folder_ids)},
+    )
+
+    out: dict[str, list[FolderMatch]] = {}
+    for row in matched:
+        out.setdefault(row["external_folder_id"], []).append(
+            FolderMatch(
+                opportunity_id=row["id"],
+                label=_opportunity_label(row),
+                status=row["status"],
+            )
+        )
+    return out
+
+
+def _opportunity_label(row: dict) -> str:
+    """The `{company} - {POC}` label, the same shape the grid shows.
+
+    Built here rather than in the frontend because the proposal is a sentence
+    ("file this under X?") and X has to be legible on its own. Unknown employer
+    renders "TBD" — the one place the backend prints that word, and only because
+    this string is prose rather than a field.
+    """
+    company = (row.get("company_name") or "TBD").strip()
+    poc = (row.get("poc_name") or "").strip()
+    label = f"{company} - {poc}" if poc else company
+    title = (row.get("job_title") or "").strip()
+    return f"{label} ({title})" if title else label
 
 
 # ── writes ──────────────────────────────────────────────────────────────────
@@ -317,6 +392,8 @@ def attach_note(note_id: int, request: NoteAttachRequest) -> NoteAttachResult | 
         if opportunity is None:
             return None
 
+    _learn_folder_mapping(note, opportunity.id)
+
     row = execute(
         "UPDATE notes SET opportunity_id = %s, dismissed_at = NULL WHERE id = %s RETURNING *",
         (opportunity.id, note_id),
@@ -330,6 +407,32 @@ def attach_note(note_id: int, request: NoteAttachRequest) -> NoteAttachResult | 
         note=NoteOut(**row),
         opportunity=opportunity,
         created_opportunity=created_opportunity,
+    )
+
+
+def _learn_folder_mapping(note: NoteOut, opportunity_id: int) -> None:
+    """Record that this note's folder belongs to this opportunity.
+
+    The mapping is LEARNED from the human's attach rather than guessed. Nothing
+    was backfilled in migration 0006 for exactly this reason: inferring it from
+    where notes already sit would have recorded the duplicate-opportunity
+    mistakes in this database as though they were decisions.
+
+    Only fills an EMPTY `external_folder_id`, never overwrites one. If an
+    opportunity already remembers a folder, a note from a different folder being
+    filed here is a deliberate exception (a catch-all folder, a conversation that
+    moved) — not a correction to be applied silently. Under-learning costs one
+    extra click next sync; over-learning silently redirects future notes.
+    """
+    if not note.external_folder_id:
+        return
+    execute(
+        """
+        UPDATE opportunities
+           SET external_folder_id = %(folder_id)s
+         WHERE id = %(id)s AND external_folder_id IS NULL
+        """,
+        {"folder_id": note.external_folder_id, "id": opportunity_id},
     )
 
 

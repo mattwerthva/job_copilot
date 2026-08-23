@@ -247,8 +247,30 @@ export interface Note {
 }
 
 /** `GET /api/granola/inbox` element — a Note plus its Sync-screen badge. */
+/** An opportunity already filed under this note's Granola folder. A proposal —
+ * an exact folder-id match is high confidence, but attaching is expensive to
+ * undo, so the human still clicks. */
+export interface FolderMatch {
+  opportunity_id: number;
+  label: string;
+  status: Status;
+}
+
+/** Company / role / POC read off the folder name, to prefill create-new.
+ * Never written automatically — a folder name is a hand-maintained convention. */
+export interface FolderPrefill {
+  company_name: string | null;
+  job_title: string | null;
+  poc_name: string | null;
+}
+
 export interface InboxItem extends Note {
   sync_status: SyncStatus;
+  /** Opportunities already filed under this note's folder. A LIST, not one
+   * value: folder → opportunity is not 1:1 (migration 0006). Empty is normal. */
+  folder_matches: FolderMatch[];
+  /** Company / role / POC parsed from the folder name, for the create form. */
+  folder_prefill: FolderPrefill | null;
 }
 
 export interface NoteCreate {

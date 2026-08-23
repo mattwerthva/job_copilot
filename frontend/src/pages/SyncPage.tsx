@@ -210,11 +210,17 @@ export default function SyncPage() {
             onAttach={(item, opportunityId) =>
               attachMutation.mutate({ id: item.id, body: { opportunity_id: opportunityId } })
             }
-            onCreateNew={(item, company, pocName) =>
+            onCreateNew={(item, draft) =>
               attachMutation.mutate({
                 id: item.id,
-                // Blank company → no employer, not a placeholder row.
-                body: { new_opportunity: { company_name: company || undefined, poc_name: pocName } },
+                body: {
+                  new_opportunity: {
+                    // Blank company → no employer, not a placeholder row.
+                    company_name: draft.company_name || undefined,
+                    poc_name: draft.poc_name,
+                    job_title: draft.job_title || undefined,
+                  },
+                },
               })
             }
             onDismiss={(item) => dismissMutation.mutate(item.id)}

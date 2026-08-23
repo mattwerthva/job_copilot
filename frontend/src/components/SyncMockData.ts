@@ -38,6 +38,8 @@ export const MOCK_INBOX_ITEMS: InboxItem[] = [
     created_at: "2026-08-06T15:45:00+00:00",
     updated_at: "2026-08-06T15:45:00+00:00",
     sync_status: "new",
+    folder_matches: [],
+    folder_prefill: { company_name: "Globex", job_title: "Sr BE SWE", poc_name: "Sam Ortiz" },
   },
   {
     id: 9002,
@@ -62,6 +64,9 @@ export const MOCK_INBOX_ITEMS: InboxItem[] = [
     created_at: "2026-08-04T19:00:00+00:00",
     updated_at: "2026-08-04T19:00:00+00:00",
     sync_status: "update_available",
+    // A folder whose previous note was already filed — the one-click path.
+    folder_matches: [{ opportunity_id: 1, label: "Acme Corp - Riley Chen", status: "interviewing" }],
+    folder_prefill: { company_name: "Acme Corp", job_title: null, poc_name: "Riley Chen" },
   },
   {
     id: 9003,
@@ -86,6 +91,8 @@ export const MOCK_INBOX_ITEMS: InboxItem[] = [
     created_at: "2026-07-30T21:00:00+00:00",
     updated_at: "2026-07-30T21:00:00+00:00",
     sync_status: "up_to_date",
+    folder_matches: [],
+    folder_prefill: null,
   },
 ];
 

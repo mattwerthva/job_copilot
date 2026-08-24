@@ -52,7 +52,7 @@ export const MOCK_INBOX_ITEMS: InboxItem[] = [
       "Deep dive on system design round. HM flagged strong communication, wants to fast-track to offer stage.",
     occurred_at: "2026-08-04T18:30:00+00:00",
     meeting_type: "in_person",
-    attendees: [{ name: "Priya Raman", email: "priya@globex.example" }],
+    attendees: [{ name: "Alex Moreau", email: "alex@globex.example" }],
     transcript: null,
     source: "granola",
     external_id: "grn_doc_mock_002",

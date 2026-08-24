@@ -349,11 +349,11 @@ def test_create_opportunity_with_poc_creates_and_links_primary():
 
 def test_create_opportunity_reuses_existing_poc_case_insensitive():
     first = svc.create_opportunity(
-        OpportunityCreate(company_name="First Co", poc_name="Priya Shah")
+        OpportunityCreate(company_name="First Co", poc_name="Dana Whitfield")
     )
     # Different casing + surrounding whitespace must resolve to the SAME person.
     second = svc.create_opportunity(
-        OpportunityCreate(company_name="Second Co", poc_name="  priya shah ")
+        OpportunityCreate(company_name="Second Co", poc_name="  dana whitfield ")
     )
     assert first.primary_contact_id == second.primary_contact_id
     # One person, linked to both opportunities.

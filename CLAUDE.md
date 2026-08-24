@@ -90,6 +90,24 @@ plus two commit messages had to be scrubbed on 2026-08-17, one of them already
 pushed.* Commit messages are the expensive part — check before committing,
 because fixing them afterwards means rewriting history.
 
+## Who this repo's documentation is for
+
+`requirements/*.md` and `CHANGELOG.md` are **engineering decision records for
+maintainers and collaborators**: what was built, why, what was rejected, and what
+was measured. Write them for someone who has to change this code.
+
+Notes written for any other reader — personal journals, learning retrospectives,
+progress reflections — live **outside this repo**, in the sibling
+`job_copilot_learning/` folder, which is part of the parent workspace and has no
+remote. The audience test, the vocabulary to watch for, and the pre-commit sweep
+are in the workspace `ai_learning/CLAUDE.md`; that file is loaded automatically
+for any session rooted here.
+
+Domain language is *not* an exception to this. "Prepare me for the next
+interview" is a feature, `interviewing` is a pipeline stage, "ingest job
+descriptions" is a capability. That vocabulary is what the app **is**, and it
+belongs here.
+
 ## Workflow conventions
 - **Version control:** see the workspace `ai_learning/CLAUDE.md` — assistants may
   commit here *after the maintainer approves the drafted message*, and never push.

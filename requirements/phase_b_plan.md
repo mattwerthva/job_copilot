@@ -1,0 +1,366 @@
+# Phase B — extract and approve
+
+**Purpose:** a self-contained build plan for the first real AI feature. Phase A
+closed the data gaps; this fills the columns that are still empty, using an LLM
+to read what has already been said and propose values a human accepts.
+
+**Strategy lives in [`next_steps.md`](./next_steps.md)** — §4 (why no queue
+yet), §4c (extract, don't parse templates), §5 (the phase order), §6 (build the
+mechanism before the abstraction). This file is the *how*. Decision history is
+[`PRD.md`](./PRD.md) §12; Phase A's build plan is
+[`phase_a_plan.md`](./phase_a_plan.md); the version history is
+[`CHANGELOG.md`](../CHANGELOG.md).
+
+**Ships as `v0.4.0`.**
+
+Written 2026-08-23, from a live measurement of the database and a check of
+current model facts.
+
+---
+
+## 0. State this plan assumes
+
+| | |
+|---|---|
+| opportunities | 43 pipeline + 1 reference |
+| companies | 35 (2 with a url, **0 with a blurb**) |
+| notes | 81 with a summary, 80 with a transcript |
+| summaries | 176K chars (~44K tokens) |
+| transcripts | 1.09M chars (~273K tokens) |
+| biggest single note | ~21K tokens |
+| average note | ~3.9K tokens |
+| migrations | at `0006` |
+| tests | 219 passing |
+
+**How empty the target columns are, out of 43 pipeline rows:**
+
+| column | populated |
+|---|---|
+| `job_title` | 17 |
+| `source` | 15 |
+| `work_mode` | 13 |
+| `salary` | 9 |
+| `jd_text` | 5 |
+| `location` | **3** |
+| `companies.blurb` | **0** |
+
+That table is the case for this feature. The pipeline holds 81 conversations
+about these roles, and the database knows the location of three of them.
+
+Re-measure before starting.
+
+**Working agreement:** unchanged from Phase A — commit locally after each step,
+never push, draft the message to a file and wait for approval.
+
+---
+
+## 1. What changed while this was being planned
+
+### The roadmap was re-sequenced, and Phase B got smaller
+
+Retrieval and chat moved **up**, into Phase C (`next_steps.md` §5). Two
+consequences for this file:
+
+- The **per-opportunity prep brief** is no longer a Phase B commit. It moved to
+  Phase C, where it serves as the *stuffing baseline* that retrieval is measured
+  against. Building it here would have meant building it twice.
+- Phase B is now exactly one concept: **structured output**. Extraction,
+  proposals, a human gate, and a retroactive pass. Nothing else.
+
+That is a narrowing, not a loss — the phase gets easier to finish and easier to
+say what was learned from.
+
+### The MVP's no-LLM-dependency rule ends here
+
+`backend/pyproject.toml` carries a standing note: *"no AI/LLM dependencies in
+MVP; anthropic/voyageai arrive in the AI-merge phase."* This is that phase.
+Commit 1 adds `anthropic` and rewrites that note to say what is now true.
+`voyageai` stays out — that is the embedding dependency, and embedding is
+Phase C.
+
+### One measured fact that outlived its conclusion
+
+Every transcript in this database (~273K tokens) now fits inside a single 1M
+context window, as do all 81 summaries (~44K) many times over. That retired
+§3's trigger 2 outright — it had been written against a 200K window.
+
+It did **not** retire the case for retrieval: triggers 1 and 3 still stand, and
+Phase C's chat feature fires both. The fact is recorded here because it is the
+reason Phase C can build a stuffing baseline *at all* — on a 200K window there
+would have been nothing to compare against.
+
+## 2. What extraction actually is
+
+One idea, and it is worth stating precisely before any code exists.
+
+A **structured output** call is an ordinary model request with a JSON Schema
+attached. The model is constrained to return a value matching that schema, so
+the response is a validated object rather than prose that has to be parsed. In
+the Python SDK that is `client.messages.parse(...)` with a Pydantic model, and
+the result arrives as an instance of that model.
+
+This matters for the learning arc, not just for convenience:
+
+> **structured output → tool use → agents**, in that order.
+
+Tool use is the same mechanism — a schema, a constrained response — with the
+model choosing *when* to invoke it. An agent is a loop that hands the model
+control of what to do next. Phase B builds on the mechanism without giving the
+model the loop, which is the honest order to learn them in.
+
+**Deliberately not LangGraph.** Orchestration is worth learning, and it is worth
+learning *after* there is something to orchestrate. One well-built
+extract-and-approve loop teaches the primitives any framework later abstracts;
+the framework pass belongs where it can be compared against the raw version
+(`ai_learning/CLAUDE.md` — build raw first, then re-implement).
+
+---
+
+## 3. The loop
+
+```
+a synced note  →  extract candidate field values  (LLM, structured output)
+               →  store as PROPOSALS, never as writes
+               →  show a per-field before/after diff in the UI
+               →  human accepts or rejects each field
+               →  accepted values write through the service layer
+```
+
+Every arrow is a place something can go wrong, and the third one is why this
+shape was chosen: **the model proposes, the service layer writes, the human
+decides.** That is the same shape as Granola attach/dismiss and the same shape
+as Phase A's folder proposals. Three features, one interaction pattern — which
+is the point. The next AI write reuses it rather than inventing a fourth.
+
+---
+
+## Commit 1 — the extraction seam
+
+### The decision
+A `services/extract.py` that takes one note and returns a validated Pydantic
+object. No writes, no UI, no loop. A pure function of (note, prompt) → proposal
+set, so it can be tested against fixtures without a network call.
+
+### What it extracts
+Only fields that are **facts stated in the conversation**, and only fields the
+app already has a home for:
+
+| target | why it is safe to extract |
+|---|---|
+| `opportunities.job_title` | said out loud in almost every screen |
+| `opportunities.location` | said out loud; 3 of 43 populated |
+| `opportunities.work_mode` | closed set — the enum constrains it |
+| `opportunities.salary` | free text on purpose; a range is a legitimate value |
+| `opportunities.source` | closed set |
+| `companies.blurb` | "what does this company do" — 0 of 35 populated |
+
+**Not extracted:** `status` (a pipeline decision, not a fact — the human owns
+it), `excitement` (a feeling, and it is his), `kind`, `company_id` (Phase A
+already learned that from folders), anything on `contacts`.
+
+### Every proposal carries its evidence, and that replaces a confidence score
+
+`next_steps.md` lists "confidence/uncertainty representation" as an open
+sub-decision. **The answer is a quote, not a number.**
+
+Each extracted field must come back with an `evidence` string: the span of the
+transcript the value was read from. A field with no evidence is not proposed.
+
+This beats a self-reported confidence score for one concrete reason: **a quote
+is checkable and a number is not.** Code can assert the quote actually appears
+in the source text and drop the proposal when it does not, which catches the
+failure mode that matters — a plausible value the model produced from its own
+priors rather than from the conversation. A `0.9` cannot be checked by anything.
+
+It is also better UI. "Remote (US) — *'…so this one's fully remote, US only'*"
+is a decision a human can make in a second. "Remote (US), confidence 0.87" asks
+them to audit a number whose scale nobody knows.
+
+### Work
+- `anthropic` dependency; `ANTHROPIC_API_KEY` in `backend/.env`, never committed
+- `app/config.py` gains the key and the model id (settings, not literals)
+- `app/models.py`: `ExtractedField` (`field`, `value`, `evidence`),
+  `NoteExtraction` (the schema the model is constrained to)
+- `services/extract.py`: `extract_from_note(note) -> NoteExtraction`
+- evidence verification: drop any field whose quote is not in the source
+- tests: fixture-driven, **no network** — same rule the Granola tests follow
+
+### Model choice, and the cost of the whole thing
+
+Default to the current flagship (`claude-opus-5`). Measured cost of a full pass
+over all 81 notes at that tier:
+
+```
+input   ~317K tokens  ($5 / 1M)   = $1.59
+output   ~49K tokens  ($25 / 1M)  = $1.22
+                                  ≈ $2.81 for the entire corpus
+```
+
+A smaller model (`claude-haiku-4-5`, $1/$5) does the same pass for about $0.56,
+and the Batch API halves either figure. **Cost is not the deciding factor at
+this corpus size** — under three dollars to process every conversation in the
+pipeline — so the default is quality. Drop to a cheaper model if the extraction
+turns out to be easy; that is a measurement, not a guess made now.
+
+`client.messages.count_tokens` gives real numbers per note. Estimating tokens
+with `tiktoken` would be wrong — that is a different tokenizer for a different
+vendor's models.
+
+---
+
+## Commit 2 — proposals, and the approve loop
+
+### The decision
+Migration `0007`: a `field_proposals` table. Extraction writes rows here.
+Nothing else writes them, and accepting one goes through the existing service
+layer rather than touching columns directly.
+
+```
+field_proposals
+  id, note_id, opportunity_id, target        -- 'opportunity' | 'company'
+  field, current_value, proposed_value, evidence
+  status                                      -- pending | accepted | rejected
+  model, prompt_version, created_at, decided_at
+```
+
+`model` and `prompt_version` are not bookkeeping — they are what makes a bad
+prompt revision auditable after the fact ("every wrong salary came from v2").
+
+### Per-field approval, not per-note
+Some values in one extraction will be right and some wrong; that is the normal
+case, not the exception. Whole-note approval forces the human to reject four
+correct fields to avoid one bad one, and they will stop reading.
+
+### Re-extraction: the `force_refresh` problem in a new costume
+`next_steps.md` flags this and it is the subtlest decision here. Rules:
+
+1. **Never re-propose a rejected value.** A rejected `(note, field, value)` is a
+   decision. Re-offering it every run trains the human to stop reading, which is
+   the failure mode that kills a human-in-the-loop feature.
+2. **Never overwrite a human-entered value silently.** If the column is
+   populated, the proposal shows as a *change* and needs an explicit accept.
+3. **Re-extract when the prompt changes, not when the note changes.** Notes are
+   effectively immutable once synced; prompts are what will iterate. `notes`
+   gains `extracted_at` + `extraction_version`, so "what still needs
+   processing?" is a query rather than a guess (§4's processing-state column).
+
+That third one is the same lesson as Granola's `force_refresh`: the gate cannot
+see *our own* pipeline changing, so version the pipeline and compare.
+
+### Work
+- migration `0007`: `field_proposals`, plus `notes.extracted_at` /
+  `notes.extraction_version`
+- `services/proposals.py`: create, list pending, accept (→ service layer write),
+  reject
+- routes: `GET /api/proposals`, `POST /api/proposals/{id}/accept|reject`
+- UI: a review panel on the opportunity detail page — field, current → proposed,
+  the evidence quote, accept / reject
+- mirrors: `models.py` ↔ `api.ts` in the same commit
+- tests: accepting writes through the service layer; rejecting is remembered;
+  a populated column produces a change proposal, not a silent write
+
+---
+
+## Commit 3 — the retroactive pass
+
+### Why this is a commit and not a script
+The feature pays off the day it ships, not on the next sync: 81 conversations
+are already sitting in the database, and the columns above are 7–40% populated.
+A one-shot run over the existing corpus is the whole point.
+
+### Work
+- `python -m app.extract_all` — idempotent, resumable, skips notes already at
+  the current `extraction_version`
+- Batch API for the bulk pass (50% cheaper, and this is not latency-sensitive)
+- prints a summary: notes processed, proposals created, fields skipped for
+  missing evidence
+- **back up first.** `alembic/env.py` dumps before migrations, but this run
+  creates hundreds of rows with no DDL. `next_steps.md` §4 already wants a
+  data-growth backup trigger; this is the commit that needs it.
+
+### Expect to throw the first run away
+The first prompt will be wrong in ways that are only visible in bulk output.
+Reviewing 200 proposals is how the prompt gets fixed. `prompt_version` on every
+row is what makes deleting a bad batch a `DELETE ... WHERE prompt_version = 1`
+rather than an archaeology project.
+
+---
+
+## Not in this phase
+
+**The assembled brief** (JD + transcripts + summaries + status history → one
+streamed call) is now Phase C item 4. It is a one-shot context-assembly call with
+no new mechanism in it, and Phase C needs it as the control group for retrieval.
+Building it here would mean building it twice and measuring it against nothing.
+
+**Anything retrieval-shaped.** No embeddings, no chunking, no `pgvector` — that
+is Phase C, and mixing it in would make it impossible to say which phase taught
+what.
+
+## Already decided — do not re-litigate
+
+- **Extraction, not template parsing** — Granola rewrites what you type
+  (`next_steps.md` §4c)
+- **Propose, never auto-write** — the third such feature; same shape as
+  attach/dismiss and Phase A's folder proposals
+- **No queue or worker** — §4. Idempotent reprocessing and a processing-state
+  column are the useful parts, and both are in Commit 2
+- **Retrieval is Phase C, not deferred indefinitely** — §3's triggers 1 and 3
+  fire the moment chat exists, and §5 sequences the baseline before the retrieval
+- **The framework pass is Phase D** — same feature, one level of abstraction up
+  (`next_steps.md` §6). Structured output → tool use → agents, in that order
+- **`voyageai` stays out** — that is the embedding dependency; embedding is
+  Phase D
+
+---
+
+## Verification (every commit)
+
+```bash
+cd backend && uv run pytest -q && uv run ruff check && uv run ruff format --check app tests
+cd ../frontend && npm run build
+```
+
+Tests must never hit the Anthropic API. Extraction is exercised against stored
+response fixtures, the same rule `services/granola.py` and `services/jd.py`
+already follow — a suite that needs a network and a paid API key is a suite that
+gets skipped.
+
+Manual backup before the retroactive pass:
+
+```bash
+cd backend && uv run python -c "from app import dbsafety; print(dbsafety.dump('postgresql://dev:devpass@localhost:5435/job_copilot', label='manual'))"
+```
+
+---
+
+## Suggested prompt for the new session
+
+```
+Building Phase B in job_copilot: the first AI feature, extract-and-approve.
+This ships as v0.4.0.
+
+Read requirements/phase_b_plan.md first — it's the build plan, decided and
+measured. next_steps.md §5 has the phase order and §6 the build-raw-first rule;
+phase_a_plan.md is what just shipped (v0.3.0); CHANGELOG.md is the version
+history; CLAUDE.md has the stack, the invariants, who the docs are written for,
+and the commit workflow.
+
+Re-measure the database before you start — the corpus moves, and the empty-column
+table in §0 is the whole case for this feature.
+
+Then, before writing any code, teach me the structured-output mechanism: what
+`messages.parse()` with a Pydantic schema actually does, how it differs from
+"ask for JSON and hope", and why it's the same machinery tool-use is built on.
+That mental model is the point of this phase — I want it before the code, not
+alongside it.
+
+Then Commit 1, the extraction seam. Two decisions in the plan I want you to
+walk me through before implementing, because they're the ones with teeth:
+evidence quotes instead of confidence scores, and what happens when a note is
+re-extracted after I've already rejected a value.
+
+I'm a senior backend engineer, new to Applied AI; explain frontend choices a bit
+more than backend ones. Commit locally after each step with an approved message,
+never push.
+```

@@ -119,16 +119,23 @@ Genuinely, not as a formality — build it the moment any of these is true:
 1. **Detail-level retrieval across everything** — *"who asked about Kafka?"*,
    *"where did anyone mention equity refresh?"* Summaries lose this; transcripts
    are too big to send whole.
-2. **The corpus outgrows the window** — full transcripts crossed ~273K tokens on
-   08-21, already past a 200K window. That is the *outer* bound, not the working
-   set, so it doesn't force the issue yet. But it grew **19% in three days**;
-   at that rate this stops being hypothetical within a couple of months. Watch
-   it, don't act on it.
+2. ~~**The corpus outgrows the window**~~ — **retired 2026-08-23.** This was
+   written against a 200K window, which transcripts had passed at ~273K tokens.
+   Current frontier models have a **1M-token** window: every transcript fits in
+   one request with room to spare, and all 81 summaries (~44K) fit many times
+   over. At the current growth rate this will not fire for a long time. It was a
+   real trigger and it is now a false one; leaving it on the list would have made
+   the whole list untrustworthy.
 3. **Cost/latency of stuffing** becomes annoying at the frequency he actually uses it.
 
-Trigger 1 is the likely one, and it argues for embedding **transcript chunks**
-specifically, since that's the content that can't be sent whole and where the
-detail lives. Summaries are already dense enough to pass verbatim.
+**Triggers 1 and 3 both fire the moment a chat feature exists**, which is why
+retrieval moved into Phase C (§5). Trigger 1 *is* a chat question; trigger 3
+follows because chat is high-frequency and stuffing 273K tokens costs roughly
+$1.37 and several seconds every single time.
+
+Both argue for embedding **transcript chunks** specifically, since that's the
+content that can't be sent whole and where the detail lives. Summaries are
+already dense enough to pass verbatim.
 
 ### If/when we do: what to embed, in priority order
 
@@ -144,8 +151,8 @@ detail lives. Summaries are already dense enough to pass verbatim.
 
 ## 4. Do we need an ingest queue and a RAG worker?
 
-**Not yet — and the reason is worth stating precisely**, since job descriptions do
-ask for this.
+**Not yet — and the reason is worth stating precisely**, because "add a queue" is
+the kind of decision that gets made by default rather than on evidence.
 
 A queue earns its place when work is (a) slow enough to break a request cycle,
 (b) failure-prone enough to need retries, or (c) bursty enough to need smoothing.
@@ -174,8 +181,9 @@ what's missing is a trigger that fires on *data* growth rather than DDL.
 
 When embedding moves to "on every sync, for every new note", the natural step is a
 background task, then a real queue when concurrency or retries actually hurt. Going
-straight to Celery/Redis for 60 documents is résumé-driven design — and being able
-to *explain that judgment* interviews better than having built it.
+straight to Celery/Redis for 60 on-demand documents adds an operational component
+— a broker to run, a worker to deploy, a failure mode to monitor — to buy
+throughput nothing is asking for.
 
 ---
 
@@ -284,44 +292,70 @@ this stage (see §3 — retrieval is deferred).
 - what happens on re-extraction of a note already approved — the `force_refresh`
   problem again, in a new costume
 
-**Phase B (cont.) — the assembled brief**
+**Phase C — retrieval and chat** *(pulled forward 2026-08-23 — see below)*
 
-4. **Per-opportunity prep brief.** Assemble JD + transcripts + summaries + status
-   history → one streamed Claude call. Answers "prep me for the next interview",
-   "how did the last one go", "what's the gap". This is the highest-value thing in
-   the whole backlog and needs no retrieval infrastructure.
+4. **The stuffing baseline first.** Per-opportunity prep brief: assemble JD +
+   transcripts + summaries + status history → one streamed Claude call. Answers
+   "prep me for the next interview", "how did the last one go", "what's the gap".
+   Highest-value thing in the backlog, needs no retrieval infrastructure — and it
+   becomes the control group for what follows.
+5. **Streaming chat across the corpus.** Ask questions of everything at once.
+   This is the feature that fires §3's triggers 1 and 3: it *is* detail-level
+   retrieval, and it is high-frequency enough that stuffing 273K tokens per
+   question is both slow and needlessly expensive.
+6. **Then raw RAG, and measure it against 4.** Embed transcript chunks
+   (`pgvector` is already installed), own the chunking and the retrieval. Run the
+   same question set both ways and record cost, latency, and answer quality —
+   including the questions where retrieval loses.
 
-**Phase C — cross-opportunity**
+**Phase D — the framework pass**
 
-5. **Portfolio analysis** over all summaries (~30K tokens, single call): recurring
-   gaps, repeated questions, where things stall, ranking, full-time vs contract.
-   This is the part Granola structurally cannot do.
-
-**Phase D — retrieval, when triggered**
-
-6. Embed transcript chunks once trigger 1 or 2 in §3 fires. Add
-   `embedded_at`/`embedding_version` at that point.
+7. Re-implement Phase C's retrieval in LangChain / LlamaIndex. Same feature,
+   different level of abstraction, so "what does the framework buy and where does
+   it get in the way" is answerable from experience. This is the workspace's
+   build-raw-then-reimplement rule (`ai_learning/CLAUDE.md`) applied to the one
+   place where framework abstractions are genuinely load-bearing.
 
 **Phase E — agents**
 
-7. Tool-use over the pipeline; then the autonomous/monitoring ideas. This is also
-   the natural place for a LangChain/LlamaIndex pass, where framework abstractions
-   are actually load-bearing.
+8. Tool-use over the pipeline; portfolio analysis across all opportunities as one
+   such tool; then the autonomous/monitoring ideas.
+9. **This is where §4's queue decision reopens.** "No queue yet" is correct while
+   ingest is a button a human presses. A continuously-running agent is exactly
+   the trigger that makes one right — the deferral has a scheduled expiry, not an
+   indefinite one.
+
+### Why retrieval moved up (2026-08-23)
+
+Retrieval was originally Phase D, deferred on the grounds that the data did not
+justify it. That was measured against the app's needs alone, and it missed that
+**the chat feature fires §3's triggers by itself**: trigger 1 is literally a chat
+question ("who asked about Kafka?"), and trigger 3 follows because chat is
+high-frequency — stuffing 273K tokens per question costs roughly $1.37 and
+several seconds, every time.
+
+So retrieval is not being pulled forward against the criteria; the next feature
+meets them. Nothing in §3 had to be relaxed, and item 6 makes the decision
+falsifiable rather than assumed: build both, run the same questions through
+each, and keep the numbers.
 
 ---
 
-## 6. Notes on the learning goal (priority 3)
+## 6. Build the mechanism before the abstraction
 
-Phases A–C teach context assembly, prompt design, structured output, streaming,
-and evaluation — which is closer to what "AI engineer" means in practice than a
-naive RAG tutorial, and the raw RAG credential already exists in
-`job_copilot_legacy`.
+The phase order is not arbitrary, and the rule is worth stating once so it is
+not re-argued per phase:
 
-Worth keeping: *"I measured the corpus, found the working set fit in context, and
-deliberately deferred RAG until detail-level retrieval justified it"* is a
-stronger interview answer than *"I built RAG."* Senior hires are made on judgment,
-not tool selection. The RAG work still happens here — just when the data earns it,
-which makes the story real rather than decorative.
+**Build each capability raw, then rebuild it on the framework that abstracts
+it.** Phase C owns its own chunking, embedding, and retrieval; Phase D
+re-implements the same feature on LangChain / LlamaIndex. The second pass is
+cheap because the feature and its evaluation already exist, and it is the only
+way to judge what the abstraction is actually buying.
+
+The same rule explains why Phase C builds the stuffing baseline (§5 item 4)
+*before* retrieval (item 6): you cannot claim retrieval helped without a control
+to measure it against. Both passes are kept, and so is the question set they are
+scored on.
 
 ---
 

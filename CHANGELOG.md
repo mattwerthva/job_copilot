@@ -1,0 +1,78 @@
+# Changelog
+
+High-level increments, newest first. One entry per tagged version; the detail
+lives in the commit messages and in `requirements/*.md`.
+
+Versions are **capability milestones**, not releases: each tag marks the point
+where a new idea started working end to end. The sequence is deliberate — one
+concept per phase, and each capability is built directly before it is rebuilt on
+a framework that abstracts it (`requirements/next_steps.md` §6).
+
+---
+
+## Unreleased
+
+- **Separated the engineering record from the learning notes.** Decision docs
+  here are written for maintainers; anything written for another reader moved to
+  the parent workspace, which has no remote. See `CLAUDE.md` → *Who this repo's
+  documentation is for*.
+- **Re-sequenced the roadmap** so retrieval and chat come before the framework
+  pass, and retired a RAG trigger that had become factually false (see
+  `requirements/next_steps.md` §3).
+- Planned Phase B: [`requirements/phase_b_plan.md`](requirements/phase_b_plan.md).
+
+---
+
+## v0.3.0 — Phase A: data plumbing
+
+*The gaps that had to close before AI features had anywhere to write.*
+Plan: [`requirements/phase_a_plan.md`](requirements/phase_a_plan.md)
+
+- **Companies are their own table.** Employer facts (site, blurb) live once, not
+  once per role. An unknown employer is `NULL`, never a row named "TBD" — so six
+  different unknown employers stay six independent rows.
+- **Job descriptions can be ingested.** Paste is the primary path; fetching from
+  a URL is best-effort and fails visibly. Measured: 2 of 4 real job boards return
+  usable text, and one of those is a sign-in wall.
+- **Opportunities remember the Granola folder they came from**, so the next note
+  from a conversation proposes its own home instead of prompting a duplicate.
+- **Long fields collapse.** Transcripts became readable in the app for the first
+  time — they had been shipped to the browser and thrown away.
+- Guardrails: real data can't be seeded or rebuilt, migrations back up first,
+  and the repo is swept for personal data before every commit.
+
+## v0.2.0 — Granola ingest, matured
+
+*Turning a working sync into one that can be trusted unattended.*
+
+- Sync cursor derives from the data, not the local clock.
+- Upstream edits are applied, not merely badged as available.
+- Transcripts and markdown summaries ingested; summaries render as markdown.
+- The source folder and note URL are cached on every synced note.
+- The test suite gets its own Postgres container, so tests can never touch real
+  data.
+
+## v0.1.0 — the MVP tracker
+
+*A Teal-quality opportunity database with a meeting timeline.*
+
+- FastAPI + psycopg + Alembic backend; React 19 + TS + Tailwind + TanStack Query
+  frontend; Postgres in Docker.
+- Opportunities, contacts, notes, emails, status history, and the funnel.
+- Granola meetings sync into an inbox; a human attaches or dismisses each one.
+- Opportunities are labelled `{company} - {primary POC}`, because early on the
+  person is the thing that identifies the row.
+
+---
+
+## Planned
+
+Each of these is one concept, and the order is the point — the mechanism is
+learned before the abstraction over it.
+
+| Version | Phase | Concept being learned |
+|---|---|---|
+| `v0.4.0` | **B — LLM extraction** | Structured output: a schema-constrained model call, proposals a human approves |
+| `v0.5.0` | **C — retrieval + chat** | Embeddings, chunking, vector search — built raw, and measured against just stuffing the context |
+| `v0.6.0` | **D — the framework pass** | The same retrieval feature re-implemented in LangChain / LlamaIndex, so the abstraction can be compared against the thing it abstracts |
+| `v0.7.0` | **E — agents** | Tool use, then a loop the model drives |

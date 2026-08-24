@@ -36,9 +36,9 @@ export function buildMockOpportunityDetail(id: number): OpportunityDetail {
   };
   const secondaryContact: Contact = {
     id: -2,
-    name: "Priya Patel",
+    name: "Riley Chen",
     title: "Hiring manager",
-    email: "priya@example.com",
+    email: "riley@example.com",
     phone: null,
     company: "Acme Corp",
     notes: null,

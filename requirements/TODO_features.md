@@ -42,6 +42,7 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] make other pipeline grid cells editable
 - [ ] make the UI more stylish — less black and white
 - [ ] make opp.notes "the tracker" so it accepts and displays markdown.
+- [ ] Have opportunity.notes UI render markdown
 
 ## Data in
 
@@ -93,7 +94,7 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 
 ## AI — agentic (later)
 
-- [ ] these seem like future features, yet its a hot topic with interviews so I would like to find a way, within a reasonable fit, to find a an autotonomous agent, multi step, maybe multi agent, feature that is cool, teaches good topics, tells a good story, and ideally helpful (last priority).
+- [ ] find an autonomous multi-step (possibly multi-agent) feature that fits this app without being bolted on — one that exercises the interesting parts of agent design and is genuinely useful (usefulness is the lowest priority of the three here).
 - [ ] autonomous job-board search proposing bookmarks
 - [ ] agent to discover new job boards/sources and recommend adding them
 - [ ] manager agent tracking skill gaps, live interviews, POCs, and a learnin roadmap — guiding focus for the next two weeks

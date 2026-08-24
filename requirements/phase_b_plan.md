@@ -47,10 +47,34 @@ current model facts.
 That table is the case for this feature. The pipeline holds 81 conversations
 about these roles, and the database knows the location of three of them.
 
-Re-measure before starting.
+**Re-measure before starting** — the corpus moves, and this table is the
+argument. The query, so the numbers are comparable rather than re-derived:
+
+```bash
+docker exec -i job_copilot_pg psql -U dev -d job_copilot <<'SQL'
+\pset border 2
+SELECT 'job_title' AS column_name, count(*) FILTER (WHERE job_title <> '' ) AS populated FROM opportunities WHERE kind='pipeline'
+UNION ALL SELECT 'source',    count(*) FILTER (WHERE source IS NOT NULL)    FROM opportunities WHERE kind='pipeline'
+UNION ALL SELECT 'work_mode', count(*) FILTER (WHERE work_mode IS NOT NULL) FROM opportunities WHERE kind='pipeline'
+UNION ALL SELECT 'salary',    count(*) FILTER (WHERE salary <> '')          FROM opportunities WHERE kind='pipeline'
+UNION ALL SELECT 'jd_text',   count(*) FILTER (WHERE jd_text <> '')         FROM opportunities WHERE kind='pipeline'
+UNION ALL SELECT 'location',  count(*) FILTER (WHERE location <> '')        FROM opportunities WHERE kind='pipeline'
+UNION ALL SELECT 'company blurb', count(*) FILTER (WHERE blurb IS NOT NULL) FROM companies
+ORDER BY populated DESC;
+SQL
+```
+
+### Prerequisites this phase does not have yet
+
+- **`ANTHROPIC_API_KEY` is not set.** It is in neither `backend/.env` nor
+  `backend/.env.example` — this phase is the first thing in the project that
+  needs one. Commit 1 adds it to `.env.example` (the example only; the real key
+  is gitignored and never committed).
+- **`anthropic` is not a dependency.** Also Commit 1 — see §1.
 
 **Working agreement:** unchanged from Phase A — commit locally after each step,
-never push, draft the message to a file and wait for approval.
+never push, draft the message to a file and wait for approval. Drafts go to
+`_commit_msgs/` at the workspace root, not the session scratchpad.
 
 ---
 
@@ -88,6 +112,8 @@ It did **not** retire the case for retrieval: triggers 1 and 3 still stand, and
 Phase C's chat feature fires both. The fact is recorded here because it is the
 reason Phase C can build a stuffing baseline *at all* — on a 200K window there
 would have been nothing to compare against.
+
+---
 
 ## 2. What extraction actually is
 
@@ -297,6 +323,8 @@ Building it here would mean building it twice and measuring it against nothing.
 is Phase C, and mixing it in would make it impossible to say which phase taught
 what.
 
+---
+
 ## Already decided — do not re-litigate
 
 - **Extraction, not template parsing** — Granola rewrites what you type
@@ -310,7 +338,7 @@ what.
 - **The framework pass is Phase D** — same feature, one level of abstraction up
   (`next_steps.md` §6). Structured output → tool use → agents, in that order
 - **`voyageai` stays out** — that is the embedding dependency; embedding is
-  Phase D
+  Phase C
 
 ---
 

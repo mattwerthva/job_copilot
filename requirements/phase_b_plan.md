@@ -208,25 +208,80 @@ them to audit a number whose scale nobody knows.
 - `app/models.py`: `ExtractedField` (`field`, `value`, `evidence`),
   `NoteExtraction` (the schema the model is constrained to)
 - `services/extract.py`: `extract_from_note(note) -> NoteExtraction`
+- the request sets `effort` explicitly rather than taking the default — see
+  the cost section below, where it is the main lever
 - evidence verification: drop any field whose quote is not in the source
 - tests: fixture-driven, **no network** — same rule the Granola tests follow
 
 ### Model choice, and the cost of the whole thing
 
-Default to the current flagship (`claude-opus-5`). Measured cost of a full pass
-over all 81 notes at that tier:
+The full working — every assumption named, and a list of what to challenge — is
+[`phase_b_model_cost.md`](./phase_b_model_cost.md). The summary:
+
+Default to the current flagship (`claude-opus-5`). Cost of a full pass over all
+81 notes:
 
 ```
-input   ~317K tokens  ($5 / 1M)   = $1.59
-output   ~49K tokens  ($25 / 1M)  = $1.22
-                                  ≈ $2.81 for the entire corpus
+input   ~400K tokens  ($5 / 1M)   = $2.00   -- 317K corpus + ~1K prompt/schema × 81 calls
+output   ~50K tokens  ($25 / 1M)  = $1.25   -- with thinking held down; see below
+                                  ≈ $3.25 for the entire corpus
+                                  ≈ $1.63 via the Batch API
 ```
 
-A smaller model (`claude-haiku-4-5`, $1/$5) does the same pass for about $0.56,
-and the Batch API halves either figure. **Cost is not the deciding factor at
-this corpus size** — under three dollars to process every conversation in the
-pipeline — so the default is quality. Drop to a cheaper model if the extraction
-turns out to be easy; that is a measurement, not a guess made now.
+Two things that estimate gets wrong if you skip them:
+
+**Input is per-call, not per-corpus.** 317K is the transcript and summary text.
+Each of the 81 calls also carries the instructions and the output schema — about
+1K tokens apiece, so ~80K on top. Per-call overhead is invisible in a corpus
+measurement, and it is a fifth of the input bill.
+
+**Thinking is on by default on `claude-opus-5`, and thinking bills as output.**
+Omitting the `thinking` parameter does not mean "no thinking" on this model — it
+runs adaptive. (That changed from Opus 4.8, where omitting it meant off, so the
+habit is worth un-learning.) At the default `high` effort an unconstrained pass
+can produce several times the 50K of output above, which is $4–6 rather than
+$1.25. Set effort explicitly:
+
+```python
+thinking={"type": "adaptive"},
+output_config={"effort": "low"},    # low | medium | high | xhigh | max
+```
+
+Reading a transcript and quoting the salary back is not a reasoning-heavy task;
+`low` or `medium` is the whole saving, and it is a bigger lever than the model
+choice. Do **not** reach for `thinking={"type": "disabled"}` instead — Opus 5
+permits it below `xhigh` effort, but disabled thinking on this model can leak
+`<thinking>` tags into the response. Low effort with thinking on is the same
+saving without the failure mode.
+
+**Use the Batch API for full-corpus passes.** 81 notes with nobody waiting is
+the definition of a batch workload; it is 50% off and costs nothing in quality.
+That saves more than dropping two model tiers would.
+
+### Why the default is quality, in lifetime terms
+
+A cheaper tier (`claude-haiku-4-5`, $1/$5) does the same pass for about $0.65,
+or $0.33 batched. But the prompt will be re-run over the whole corpus maybe
+10–20 times while it is tuned, which puts the *entire life of the feature* at
+roughly $33 on Opus 5 against $7 on Haiku. A $26 spread is not a decision.
+
+What is scarce here is review attention. Every wrong proposal costs a rejection,
+and a human who stops reading is the exact failure mode §Commit 2 is built to
+avoid. A cheaper model does not save money in any sense that matters at this
+size; it spends a scarcer budget.
+
+So drop a tier on evidence, not on principle — and the evidence is already
+queryable, because `field_proposals` stamps `model` on every row. Run a sample
+of notes through each model and compare accept rate grouped by model. That costs
+about fifty cents and settles the question that guessing cannot.
+
+Include `claude-sonnet-5` ($3/$15 — $1.95 a pass, $0.98 batched) in that
+comparison rather than assuming the answer is one of the two extremes.
+
+One constraint to keep in view before standardising on Haiku: its context window
+is 200K, against 1M on Opus 5 and Sonnet 5. Irrelevant per note — the largest is
+~21K — but the corpus as a whole is ~400K, so any later feature that wants all of
+it in one context rules Haiku out.
 
 `client.messages.count_tokens` gives real numbers per note. Estimating tokens
 with `tiktoken` would be wrong — that is a different tokenizer for a different

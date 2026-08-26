@@ -209,3 +209,60 @@ class TimelineEventType(StrEnum):
     MEETING = "meeting"
     EMAIL = "email"
     STATUS_CHANGE = "status_change"
+
+
+class ExtractableField(StrEnum):
+    """Which column an LLM proposal is allowed to target (Phase B, Commit 1).
+
+    A CLOSED SET, and that is the point: it rides in the extraction schema as a
+    JSON-Schema `enum`, so the decoder cannot emit a field name we have no home
+    for. The model is structurally incapable of proposing `company_size`.
+
+    Every member is a FACT SAID OUT LOUD in a conversation. Deliberately absent:
+
+      * `status`      — a pipeline decision, not a fact. The human owns it.
+      * `excitement`  — a feeling, and it is his.
+      * `kind`, `company_id` — Phase A already learned these from folders.
+      * anything on `contacts`.
+
+    `COMPANY_BLURB` is the one member that does not name an `opportunities`
+    column: it targets `companies.blurb` (0 of 37 populated). The proposal row
+    records which table it means via its own `target` column, not this enum.
+    """
+
+    JOB_TITLE = "job_title"
+    LOCATION = "location"
+    WORK_MODE = "work_mode"
+    SALARY = "salary"
+    SOURCE = "source"
+    COMPANY_BLURB = "company_blurb"
+
+
+#: Extractable fields whose value is itself a closed set, and the enum that
+#: closes it. Checked in `services.extract` AFTER the model responds — see the
+#: constraint-placement note in that module's docstring.
+EXTRACTABLE_FIELD_ENUMS: dict[ExtractableField, type[StrEnum]] = {
+    ExtractableField.WORK_MODE: WorkMode,
+    ExtractableField.SOURCE: OpportunitySource,
+}
+
+
+class DropReason(StrEnum):
+    """Why a field the model proposed never became a proposal.
+
+    Every drop is COUNTED AND REPORTED rather than silently swallowed: these
+    counts are how we tell "the prompt is working" from "the evidence check is
+    being pedantic", and they are what Commit 3's bulk summary prints.
+
+    * NO_EVIDENCE      — the quote is absent from the note. THE ONE THAT MATTERS:
+                         it catches a plausible value the model produced from
+                         its own priors rather than from this conversation.
+    * EMPTY_VALUE      — value or evidence came back blank.
+    * INVALID_ENUM     — a closed-set field with a value outside its enum.
+    * DUPLICATE_FIELD  — the same field proposed twice; first one wins.
+    """
+
+    NO_EVIDENCE = "no_evidence"
+    EMPTY_VALUE = "empty_value"
+    INVALID_ENUM = "invalid_enum"
+    DUPLICATE_FIELD = "duplicate_field"

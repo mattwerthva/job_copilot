@@ -22,6 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.enums import (
     DEFAULT_OPPORTUNITY_KIND,
+    DropReason,
+    ExtractableField,
     Kind,
     MeetingType,
     OpportunityKind,
@@ -47,6 +49,7 @@ class HealthOut(BaseModel):
     db_connected: bool
     db: str  # "connected" or "unavailable: <reason>"
     granola_configured: bool  # a grn_ key is present in backend/.env
+    anthropic_configured: bool  # an sk-ant- key is present in backend/.env
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -677,6 +680,101 @@ class GranolaSyncResult(BaseModel):
     up_to_date_count: int = 0
     items: list[GranolaSyncItem] = Field(default_factory=list)
     skipped_reason: str | None = None
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# LLM extraction (Phase B) — the model proposes, it never writes
+# ═══════════════════════════════════════════════════════════════════════════
+
+# TWO MODELS, and the split is load-bearing:
+#
+#   NoteExtraction   — the schema the MODEL is constrained to. Only what the
+#                      model can know. Every field added here becomes a field
+#                      the model is ASKED TO FILL IN, so a `model` or
+#                      `prompt_version` field would be asking it to report its
+#                      own name and guess our versioning.
+#   ExtractionResult — what the SERVICE returns: verified survivors, what was
+#                      dropped and why, plus the bookkeeping we stamp ourselves.
+#
+# BEWARE — DOCSTRINGS BELOW ARE PROMPT TEXT. `messages.parse()` derives the
+# JSON Schema from these classes, and Pydantic puts each class docstring and
+# `Field(description=...)` into the schema, which is sent to the model on every
+# call. So the docstrings on the two schema classes are written FOR THE MODEL
+# and are billed as input tokens; internal reasoning goes in comments like this
+# one, which stay out of the schema. The result classes below never reach the
+# model and are free to talk to us.
+
+
+class ExtractedField(BaseModel):
+    """A single field value read out of the conversation, with its evidence."""
+
+    field: ExtractableField = Field(
+        description="Which field this value belongs to.",
+    )
+    value: str = Field(
+        description=(
+            "The value exactly as it should be stored. For work_mode use one of "
+            "remote/hybrid/onsite. For source use one of "
+            "recruiter/inbound/referral/job_board."
+        ),
+    )
+    evidence: str = Field(
+        description=(
+            "A short span copied VERBATIM from the note that states this value. "
+            "Copy the words exactly as they appear — do not paraphrase, correct, "
+            "or summarise. If no span in the note states the value, omit the "
+            "field entirely rather than inventing evidence for it."
+        ),
+    )
+
+
+class NoteExtraction(BaseModel):
+    """Field values stated in this conversation. Omit anything not stated."""
+
+    fields: list[ExtractedField] = Field(
+        default_factory=list,
+        description=(
+            "One entry per field the conversation actually states. Return an "
+            "empty list if it states none. Never repeat a field."
+        ),
+    )
+
+
+# `DroppedField` and `ExtractionResult` are OURS — never handed to the model,
+# so no token cost and no need to write their docstrings for it.
+
+
+class DroppedField(BaseModel):
+    """A field the model proposed that did not survive verification.
+
+    Kept rather than silently discarded: the counts are how we tell "the prompt
+    is working" from "the evidence check is being pedantic", and they are what
+    Commit 3's bulk summary prints.
+    """
+
+    field: ExtractableField
+    value: str
+    evidence: str
+    reason: DropReason
+
+
+class ExtractionResult(BaseModel):
+    """What `services.extract.extract_from_note` returns. Proposals, not writes.
+
+    `model` and `prompt_version` are not bookkeeping — they are what makes a bad
+    prompt revision auditable after the fact ("every wrong salary came from
+    v2"), and what turns deleting a bad batch into a one-line DELETE.
+    """
+
+    note_id: int
+    fields: list[ExtractedField] = Field(default_factory=list)
+    dropped: list[DroppedField] = Field(default_factory=list)
+    model: str = ""
+    prompt_version: int = 0
+    #: Token usage for the call — the input to Commit 3's cost math. None when
+    #: the result came from a fixture rather than a live call.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 # ═══════════════════════════════════════════════════════════════════════════

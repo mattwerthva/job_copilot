@@ -35,6 +35,7 @@ export interface Health {
   db_connected: boolean;
   db: string;
   granola_configured: boolean;
+  anthropic_configured: boolean;
 }
 
 // ── Contacts ────────────────────────────────────────────────────────────────

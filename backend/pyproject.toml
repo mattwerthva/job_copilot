@@ -11,9 +11,13 @@ dependencies = [
     # HTTP client for the read-only Granola public API (WP1.4).
     "httpx>=0.27.0",
     "alembic>=1.19.1",
+    # Structured-output extraction (Phase B). See the note below.
+    "anthropic>=1.0.0",
 ]
-# NOTE: no AI/LLM dependencies in MVP (PRD §9). anthropic/voyageai arrive in the
-# AI-merge phase (PRD §10, Phase 4). Do not add them now.
+# NOTE: the MVP's no-LLM-dependency rule ended with Phase B (requirements/
+# phase_b_plan.md) — `anthropic` is here because extraction is the first real
+# AI feature. `voyageai` stays out: that is the EMBEDDING dependency, and
+# embedding is Phase C. One concept per phase; don't add it early.
 
 [dependency-groups]
 dev = [

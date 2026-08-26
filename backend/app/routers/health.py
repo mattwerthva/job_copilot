@@ -1,4 +1,4 @@
-"""Liveness + DB connectivity + Granola configuration (PRD §6)."""
+"""Liveness + DB connectivity + ingest/LLM configuration (PRD §6)."""
 
 from fastapi import APIRouter
 
@@ -22,4 +22,5 @@ def health() -> HealthOut:
         db_connected=connected,
         db=detail,
         granola_configured=settings.granola_configured,
+        anthropic_configured=settings.anthropic_configured,
     )

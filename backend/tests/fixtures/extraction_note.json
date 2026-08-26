@@ -1,0 +1,32 @@
+{
+  "note": {
+    "id": 1,
+    "title": "Acme Corp - Sam Ortiz - Recruiter screen",
+    "ai_summary": "Sam Ortiz reached out about a Staff Backend Engineer role at Acme Corp. Acme builds warehouse automation software for mid-size distributors. The role is fully remote within the US. Budget is 190-220k base.",
+    "transcript": "Me: Thanks for making the time.\nThem: Of course. So I saw your profile and\nwanted to reach out about the Staff Backend Engineer\nopening we have.\nMe: Happy to hear about it. What does Acme actually do?\nThem: We build warehouse automation software for mid-size\ndistributors. Think inventory routing, pick paths, that\nkind of thing.\nMe: Got it. Is there an office expectation?\nThem: Nope, um, so this one's fully remote, US only.\nMe: And range?\nThem: The band is 190 to 220 base, depending on level."
+  },
+  "response_ok": {
+    "fields": [
+      {"field": "job_title", "value": "Staff Backend Engineer", "evidence": "the Staff Backend Engineer\nopening we have"},
+      {"field": "work_mode", "value": "remote", "evidence": "so this one's fully remote, US only"},
+      {"field": "location", "value": "US", "evidence": "so this one's fully remote, US only"},
+      {"field": "salary", "value": "190-220k base", "evidence": "The band is 190 to 220 base, depending on level"},
+      {"field": "source", "value": "recruiter", "evidence": "I saw your profile and\nwanted to reach out"},
+      {"field": "company_blurb", "value": "Warehouse automation software for mid-size distributors.", "evidence": "We build warehouse automation software for mid-size\ndistributors"}
+    ]
+  },
+  "response_hallucinated": {
+    "fields": [
+      {"field": "job_title", "value": "Staff Backend Engineer", "evidence": "the Staff Backend Engineer\nopening we have"},
+      {"field": "salary", "value": "$250,000 base plus equity", "evidence": "Sam mentioned the total package lands around 250 with equity"}
+    ]
+  },
+  "response_messy": {
+    "fields": [
+      {"field": "work_mode", "value": "Fully Remote", "evidence": "so this one's fully remote, US only"},
+      {"field": "job_title", "value": "", "evidence": "the Staff Backend Engineer\nopening we have"},
+      {"field": "source", "value": "recruiter", "evidence": "I saw your profile and\nwanted to reach out"},
+      {"field": "source", "value": "inbound", "evidence": "Thanks for making the time"}
+    ]
+  }
+}

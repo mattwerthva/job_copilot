@@ -39,9 +39,43 @@ class Settings(BaseSettings):
     # idempotent); missing a note is not.
     granola_cursor_overlap_minutes: int = 5
 
+    # --- Anthropic (extraction; Phase B) ---
+    # Optional on purpose, same as the Granola key: the app boots and every
+    # non-extraction path works without it. Tests never supply one — extraction
+    # is exercised against stored response fixtures, never the network.
+    anthropic_api_key: str = ""
+    # The model id lives in settings, not as a literal in the service, so a
+    # cost/quality re-measurement is a config change rather than a code change.
+    anthropic_model: str = "claude-opus-5"
+    # Effort is a setting for the SAME reason the model id is:
+    # `phase_b_model_cost.md` §6 settles model choice by running the same notes
+    # through several models and grouping accept rate by model, and §7 wants
+    # low-vs-medium swept the same way. Both are then a config change.
+    #
+    # Set EXPLICITLY rather than left to the default, because on claude-opus-5
+    # omitting `thinking` runs adaptive thinking at `high` — thinking bills as
+    # output, so the default is an unbounded output bill, not a free one. That
+    # changed from Opus 4.8, where omitting it meant off.
+    #
+    # EMPTY STRING OMITS THE PARAMETER. Needed for a real case, not tidiness:
+    # `output_config.effort` is rejected outright by claude-haiku-4-5, which is
+    # one of the models §6 tells you to benchmark. Without this the Haiku arm
+    # of that comparison 400s and the reason is not obvious from the error.
+    extraction_effort: str = "medium"
+    # Bumped whenever the extraction PROMPT changes. Stamped on every proposal
+    # and on `notes.extraction_version`, so "what still needs re-processing?"
+    # is a query rather than a guess — and a bad batch is one DELETE. The gate
+    # cannot see our own pipeline changing, so we version the pipeline.
+    extraction_prompt_version: int = 1
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def anthropic_configured(self) -> bool:
+        """True when a console key is present, so live extraction is allowed."""
+        return self.anthropic_api_key.startswith("sk-ant-")
 
     @property
     def granola_configured(self) -> bool:

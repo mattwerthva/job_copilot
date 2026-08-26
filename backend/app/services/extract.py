@@ -65,6 +65,15 @@ cannot copy exactly is a field you should omit.
 Prefer omitting a field to guessing at one. An empty result is a correct \
 answer for a conversation that states nothing.
 
+A record that a topic was NOT covered is not a value for that field. \
+"Salary range not discussed", "we didn't get to location", "TBD — nothing \
+said yet" all mean the conversation is silent on that field, so omit it. \
+Reporting the absence as the value writes the note-taker's bookkeeping into \
+the field itself, which is worse than leaving it empty. This is different from \
+the conversation actively stating that something is undetermined — "the band \
+isn't set yet, we'd figure it out at offer" is a real answer about \
+compensation, and belongs in salary.
+
 The fields:
 
 - job_title    The role's title. The role being discussed, not the person's

@@ -173,7 +173,7 @@ app already has a home for:
 
 | target | why it is safe to extract |
 |---|---|
-| `opportunities.job_title` | said out loud in almost every screen |
+| `opportunities.job_title` | ~~said out loud in almost every screen~~ — **wrong, measured 2026-08-26.** Across five real notes it was stated as the role's own title exactly once. What transcripts *do* contain is other people's titles: the interview panel's ("staff engineer", "principal engineer"), other employees', and team composition ("8 developers, 1 team lead"). Still worth extracting — but expect low yield from meetings, and expect the existing 20-of-46 population to have come from JD text and manual entry, not conversations |
 | `opportunities.location` | said out loud; 3 of 43 populated |
 | `opportunities.work_mode` | closed set — the enum constrains it |
 | `opportunities.salary` | free text on purpose; a range is a legitimate value |
@@ -364,6 +364,38 @@ The first prompt will be wrong in ways that are only visible in bulk output.
 Reviewing 200 proposals is how the prompt gets fixed. `prompt_version` on every
 row is what makes deleting a bad batch a `DELETE ... WHERE prompt_version = 1`
 rather than an archaeology project.
+
+### Read the yield by note STAGE, or this review will go wrong
+
+**A note late in the process is supposed to produce almost nothing.** An
+opportunity's facts arrive in layers — a lead has a company and not much else, a
+recruiter screen is where the title, comp, location and work mode get stated, and
+a technical interview digs into stack and requirements while restating none of
+the above, because it was all settled two conversations earlier.
+
+Measured on five real notes, 2026-08-26:
+
+| note | stage | fields |
+|---|---|---|
+| 1.3K chars | early / thin | **0** |
+| 5.3K chars | recruiter screen | 2 |
+| 14K chars | recruiter screen | **6** |
+| 30K chars | company screening | 3 |
+| **85K chars** | **technical interview** | **1** |
+
+Yield tracks the stage, not the size: the largest note in the entire corpus
+produced one field, and a note a sixth its length produced six.
+
+**This is the trap.** Low yield on a late-stage note looks exactly like a broken
+prompt, and it is not — it is the model correctly declining to invent what the
+conversation does not say. That misreading was made twice inside one hour while
+measuring this, once on `job_title` and once on the 85K note. Reviewing bulk
+output without the stage in view means "fixing" a prompt that is working, and it
+spends the reviewer attention Commit 2 is built to protect.
+
+Until a stage field exists (`next_steps.md` §7), sort the bulk review by
+`occurred_at` within each opportunity and read it as a progression. The earliest
+notes should carry the field values; the latest should mostly be quiet.
 
 ---
 

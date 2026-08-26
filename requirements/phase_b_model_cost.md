@@ -11,6 +11,12 @@ any figure here as current.
 
 **This document is for review.** §7 lists what to attack.
 
+> **MEASURED 2026-08-26 — §7 items 1, 2 and 4 are settled.** Commit 1 shipped,
+> so the guesses became measurable. The estimates below are left in place
+> deliberately; what they got wrong is more useful than a clean rewrite. See
+> §8. The headline conclusion survives: measured **$3.48 / $1.74 batched**
+> against an estimated $3.25 / $1.63, inside 7%.
+
 ---
 
 ## 1. The workload
@@ -242,3 +248,57 @@ Ordered by how much rests on them.
    there is any doubt.
 6. **Pricing and default-thinking behaviour (§2, §3)** were current on
    2026-08-25 and will not stay current. Re-check both before reusing this.
+
+---
+
+## 8. What the measurement said (2026-08-26)
+
+Commit 1 shipped, so §7's guesses became measurable. Method: `count_tokens` on
+the real assembled request, plus five real notes spanning the corpus size range
+(1.3K to 85K characters) run live at `claude-opus-5` / `effort: medium`, with
+`usage` recorded. Sample size is five — read these as calibration, not as
+precision.
+
+| §7 item | estimated | **measured** | |
+|---|---|---|---|
+| 2. prompt + schema per call | ~1,000 tok | **1,589 tok** | +59% |
+| 4. chars per token | 4.00 | **3.20** | +25% more tokens |
+| 1. output per note | ~617 tok | **401 tok** | −35% |
+
+**Item 2 — the schema is the expensive half, and it hides.** The system prompt
+is 514 tokens; the derived JSON Schema is **1,077**. Schemas tokenise badly
+(they are mostly braces, quotes and colons), and `count_tokens` does not count
+`output_config.format` at all — the only way to see it is to diff a real call's
+`usage.input_tokens` against what `count_tokens` reported. Anything that grows
+the schema is paid 83 times over.
+
+**Item 1 — the ×3 thinking multiplier did not happen.** This was flagged as the
+softest number in the document, and it was wrong in the *safe* direction:
+output came in **below** the no-thinking estimate, not triple it. Thinking at
+`medium` effort costs on the order of 50–100 tokens here. Setting effort
+explicitly (§3) is doing exactly the job it was added for — the trap is real,
+and closing it costs nothing.
+
+**Corrected full-corpus projection** (83 notes, 1.27M chars of summary +
+transcript):
+
+```
+input   ~530K tok   = 397K corpus text + 132K fixed overhead (1,589 × 83)
+output   ~33K tok
+```
+
+| model | standard | batched |
+|---|---|---|
+| **Opus 5** | **$3.48** | **$1.74** |
+| Sonnet 5 | $2.09 | $1.04 |
+| Haiku 4.5 | $0.70 | $0.35 |
+
+**Two errors that cancelled.** Overhead was 59% low and output was 35% high;
+the net is a 7% error in the headline. Worth noticing that the estimate came
+out right for the wrong reasons — the same arithmetic on a corpus with longer
+notes and a smaller schema would have drifted much further. §5's conclusion is
+unaffected: the lifetime spread is still tens of dollars, and still not a
+decision.
+
+**Item 3 (the 10–20 tuning passes) remains open**, and is now the only
+load-bearing guess left in the lifetime figure.

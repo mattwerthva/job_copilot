@@ -366,8 +366,47 @@ scored on.
   provenance-aware ownership rule. `Source.LLM` already exists in the enum.
   *(Note: the goal is an intelligence layer ABOVE Granola's summaries, not a
   replacement for them — so this may stay hypothetical.)*
-- **Extraction confidence + review UX.** Extracted fields need a confirm step.
-  Reuse the attach/dismiss shape from the Sync inbox rather than inventing one.
+- ~~**Extraction confidence + review UX.**~~ **Resolved** (`phase_b_plan.md`,
+  Commit 1 shipped 2026-08-26): confidence is represented as an **evidence
+  quote, not a number** — a quote is checkable by code and a score is not — and
+  the confirm step is **per-field**, reusing the attach/dismiss shape as this
+  entry intended.
+- **Should a note carry its STAGE in the interview process?** Raised 2026-08-26
+  from live extraction over five real notes. Facts about an opportunity arrive
+  in layers — lead → recruiter screen → hiring manager → tech round → finals —
+  and each layer states different things. Measured consequence: the 85K-char
+  technical interview yielded one field while a 14K recruiter screen yielded
+  six. Yield tracks stage, not size.
+  - **Not the same as `notes.meeting_type`** (`zoom`/`phone`/…), which is the
+    *medium*. Not the same as `opportunities.status` either: that is the
+    opportunity's stage, and it is too coarse — recruiter screen, hiring
+    manager, tech round and finals all collapse into `interviewing`.
+  - **A free approximation exists today:** `status_changes` + `notes.occurred_at`
+    tells you what status the opportunity was in when the note happened. That
+    separates early from late without a new column, but not the sub-stages.
+  - **If built, propose it — don't auto-classify.** Granola titles already carry
+    the stage in roughly 3 of 5 real notes ("… recruiter screening", "…
+    Technical Interview"), so it can be prefilled and corrected, the same shape
+    as attach/dismiss and folder matching. Stage-aware extraction driven by an
+    LLM-*derived* stage is a two-step pipeline where errors compound silently: a
+    note misclassified as a tech round gets a prompt that never asks for salary,
+    and the miss leaves no trace.
+  - **Deferred out of Phase B**, which is one concept (structured output) and has
+    Commits 2 and 3 outstanding. Deferring is cheap *because* Commit 1 versions
+    the prompt: adding stage-awareness later is a `extraction_prompt_version`
+    bump and a re-run, which is exactly what that column exists for. What the
+    insight changes **now** is how Commit 3's bulk output is read — recorded
+    there, not here.
+- **Should extraction be per-OPPORTUNITY rather than per-note?** The layering
+  above is the argument. What you actually want is "given everything known about
+  this opportunity, what is the salary — later statements winning" and per-note
+  extraction cannot express that: it produces N independent proposals with no
+  notion of supersession. Per-opportunity extraction handles layering natively,
+  because layering is just ordering by `occurred_at`.
+  - **This is a Phase C shape, not a Phase B one.** It needs the same
+    assemble-an-opportunity's-full-history machinery the prep brief needs
+    (§5, Phase C item 4). Building it in Phase B means building that twice.
+  - Phase B stays per-note deliberately. Revisit when the brief exists.
 - **Embedding provider** — `job_copilot_legacy` used Voyage (Anthropic's
   recommended partner) with a local-model fallback. Reuse unless there's a reason
   not to; note the vector dimension is fixed at column-definition time.

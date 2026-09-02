@@ -38,24 +38,29 @@ of what was assumed. Where it stands now is under the table.
 
 ### Re-measured 2026-09-02, with Commits 1 and 2 shipped
 
-| | 2026-08-23 | **now** |
-|---|---|---|
-| opportunities | 43 pipeline + 1 reference | **49 pipeline** + 1 reference |
-| companies | 35 (2 url, 0 blurb) | **40** (3 url, **still 0 blurb**) |
-| notes | 81 summary / 80 transcript | **87 summary / 86 transcript** |
-| summaries | 176K chars | **182K chars** |
-| transcripts | 1.09M chars | **1.12M chars** |
-| biggest single note | ~21K tokens | **85K chars** (~27K tokens) |
-| average note | ~3.9K tokens | **14.9K chars** (~4.7K tokens) |
-| migrations | at `0006` | at **`0007`** |
-| tests | 219 passing | **262 passing** |
+Two measurements the same day, either side of a Granola sync — the second is
+the one Commit 3 actually ran against. Both are kept because the gap between
+them is the argument for re-measuring rather than trusting a figure: six notes
+and two opportunities arrived in the time it took to plan one commit.
 
-**The target columns, out of 49 pipeline rows** — the case for this feature,
+| | 2026-08-23 | 09-02 pre-sync | **09-02 post-sync** |
+|---|---|---|---|
+| opportunities | 43 pipeline + 1 reference | 49 pipeline + 1 reference | **51 pipeline** |
+| companies | 35 (2 url, 0 blurb) | 40 (3 url, 0 blurb) | **42** (**still 0 blurb**) |
+| notes | 81 summary / 80 transcript | 87 / 86 | **93** (0 with no text) |
+| unattached notes | — | 7 | **7** |
+| summary + transcript | 1.27M chars | — | **1.43M chars** |
+| biggest single note | ~21K tokens | 85K chars | **85K chars** (~27K tokens) |
+| average note | ~3.9K tokens | 14.9K chars | **15.4K chars** (~4.8K tokens) |
+| migrations | at `0006` | at `0007` | at **`0007`** |
+| tests | 219 passing | 262 passing | **278 passing** |
+
+**The target columns, out of 51 pipeline rows** — the case for this feature,
 and it has got *stronger*, not weaker:
 
-| column | 2026-08-23 (of 43) | **now (of 49)** |
+| column | 2026-08-23 (of 43) | **now (of 51)** |
 |---|---|---|
-| `job_title` | 17 | 21 |
+| `job_title` | 17 | 22 |
 | `source` | 15 | 18 |
 | `work_mode` | 13 | 16 |
 | `salary` | 9 | 10 |
@@ -63,10 +68,22 @@ and it has got *stronger*, not weaker:
 | `location` | **3** | **still 3** |
 | `companies.blurb` | **0** | **still 0** |
 
-Six more roles arrived and `location` did not move once. Manual entry is not
-closing these columns, which is the premise the whole phase rests on.
+Eight more roles arrived and not one of these columns moved much. Manual entry
+is not closing them, which is the premise the whole phase rests on.
 
-**Also worth carrying into Commit 3:** 7 of 87 notes are still **unattached**
+**Read this table by value, not by emptiness.** `location` is the emptiest and
+matters least: the search is for fully remote roles, so **`work_mode` is the
+column that actually gates a decision** and `location` is at best a check that
+a "remote" role is not hybrid in disguise. The two worth judging this feature
+on are `work_mode` and **`companies.blurb` (0 of 42)** — the blurb because it is
+the only target where every proposal is a genuine fill rather than a contest
+with a value a human already typed.
+
+**Commit 3 measured a real limit on the premise, and it is worth carrying:**
+a column being empty is not the same claim as *the answers are in the
+transcripts*. See its measured section below.
+
+**Also worth carrying into Commit 3:** 7 of 93 notes are still **unattached**
 (`opportunity_id IS NULL`). Those have no target row, so the bulk pass will
 report them as `NO_TARGET` skips rather than failures — expect the count and do
 not read it as a broken prompt.
@@ -459,36 +476,95 @@ Leaving it alone, deliberately:
   `"Austin"` → `"Austin, TX"`, which is a real improvement you want to see. The
   cure is worse
 
-**Commit 3 is where this gets decided on evidence:** the bulk pass over 87 notes
-will show how often near-miss variants of an accepted value recur. If it is
+**Commit 3 is where this gets decided on evidence:** the bulk pass will show how
+often near-miss variants of an accepted value recur. It cannot fire on a FIRST
+pass over never-extracted notes, and the 2026-09-02 rehearsal confirmed that —
+it becomes measurable on a re-run after a prompt bump. If it is
 common, the answer is probably to key the memory on the *target* rather than the
 note (so a decision about the role covers every conversation about it) — not to
 loosen the comparison.
 
 ---
 
-## Commit 3 — the retroactive pass
+## Commit 3 — the retroactive pass  ✅ shipped 2026-09-02
 
 ### Why this is a commit and not a script
-The feature pays off the day it ships, not on the next sync: 81 conversations
-are already sitting in the database, and the columns above are 7–40% populated.
+The feature pays off the day it ships, not on the next sync: 93 conversations
+are already sitting in the database and the columns above are 0–43% populated.
 A one-shot run over the existing corpus is the whole point.
 
 ### Work
 - `python -m app.extract_all` — idempotent, resumable, skips notes already at
   the current `extraction_version`
 - Batch API for the bulk pass (50% cheaper, and this is not latency-sensitive)
-- prints a summary: notes processed, proposals created, fields skipped for
-  missing evidence
+- prints a summary: notes processed, proposals created, fields skipped and
+  dropped — **each naming its field**, see the measured section
 - **back up first.** `alembic/env.py` dumps before migrations, but this run
   creates hundreds of rows with no DDL. `next_steps.md` §4 already wants a
   data-growth backup trigger; this is the commit that needs it.
 
+### The Batch API is a different surface, and one step is not shared
+
+The suggested prompt for this commit said `extract_note(note_id)` was "the unit
+this commit loops — Commit 2 built it so the bulk pass would not be a second
+code path." **Half of that is not true, and the half that is matters.**
+
+`extract_note` is call + verify + persist welded together. The Batch API
+replaces the *call* — no `messages.parse` helper, no open connection, results
+arriving minutes later in any order — so looping it is impossible. Something
+has to fork. The question was only how much, and the answer is one step:
+
+```
+extract.build_request          compose the prompt          shared
+   submit_extraction_batch  ⟷  parse_note_extraction       THE FORK
+extract.result_from_parsed     evidence + enum checks      shared
+proposals.record_extraction    proposals + the stamp       shared
+```
+
+Commit 1's `extract_from_note` was split to make that seam exist; it kept its
+signature and every existing test. "One code path" was shorthand for the real
+property, which is now enforced by construction rather than by two
+implementations agreeing: a proposal from the overnight run and one from the
+button run through the same evidence check and the same three suppression
+rules, because they are the same functions.
+
+One consequence worth stating: the schema is derived twice. The sync path lets
+the SDK build it from `output_format=NoteExtraction`; the batch path calls
+`anthropic.transform_schema(NoteExtraction)` — the same function the SDK calls
+internally. Both derive from the model class, so there is no hand-written copy
+to drift, and a test asserts the batch request carries it.
+
+### Resumability, and what a half-completed batch costs
+
+`notes.extracted_at` / `extraction_version` (migration `0007`) make "what still
+needs processing?" a query:
+
+```sql
+SELECT * FROM notes
+WHERE extraction_version IS NULL OR extraction_version < :current
+ORDER BY opportunity_id NULLS LAST, occurred_at ASC NULLS LAST, id ASC
+```
+
+`IS NULL OR <`, deliberately not `<>`: rolling a bad prompt version *back*
+must not re-run the corpus. The ORDER BY is the **review** order, not the run
+order — results arrive unordered regardless.
+
+The stamp is written per note, **last**, after that note's proposals commit. So
+the query above is always exactly the remaining work, with no progress file
+that could disagree with the database. Errored, expired and unreadable results
+leave their notes unstamped and the next run picks up precisely those.
+
+**The failure that needed designing for is none of those.** It is the process
+dying after submission but before the results are read — the batch is already
+paid for, and a database-only notion of "remaining work" would re-run and pay
+twice. The batch id is the durable handle (results live 29 days), so it is
+printed loudly on submission and `--batch-id` skips straight to collection.
+
 ### Expect to throw the first run away
 The first prompt will be wrong in ways that are only visible in bulk output.
 Reviewing 200 proposals is how the prompt gets fixed. `prompt_version` on every
-row is what makes deleting a bad batch a `DELETE ... WHERE prompt_version = 1`
-rather than an archaeology project.
+row is what makes deleting a bad batch a `DELETE ... WHERE prompt_version = 1
+AND status = 'pending'` rather than an archaeology project.
 
 ### Read the yield by note STAGE, or this review will go wrong
 
@@ -521,6 +597,103 @@ spends the reviewer attention Commit 2 is built to protect.
 Until a stage field exists (`next_steps.md` §7), sort the bulk review by
 `occurred_at` within each opportunity and read it as a progression. The earliest
 notes should carry the field values; the latest should mostly be quiet.
+
+### Measured on the rehearsal run, 2026-09-02
+
+**16 notes — two whole opportunity arcs plus three unattached** — at
+`claude-opus-5` / `effort: medium`, batched. Whole arcs rather than a spread of
+unrelated notes, because the arc is the review unit: it is the only selection
+that exercises the stage progression, puts competing proposals from different
+notes of one opportunity in front of the reviewer, and covers both an
+all-columns-empty opportunity (every proposal a fill) and an
+already-populated one (`MATCHES_CURRENT` and change proposals).
+
+| | |
+|---|---|
+| wall clock | **13 minutes** (24h window; the guarantee is not the expectation) |
+| requests | 16 submitted, **16 succeeded**, 0 errored, 0 expired |
+| cost | **$0.29** actual against $0.35 estimated |
+| proposals created | **15** — `job_title` 6, `company_blurb` 5, `salary` 2, `source` 2 |
+| dropped | **0** |
+| skipped | **2**, both `MATCHES_CURRENT` on `work_mode` |
+| output tokens | **182/note** against §8's 401/note |
+
+Four findings, three of which contradict something this plan predicted.
+
+**1. `NO_TARGET` never fired, and §0 said it would.** All three unattached notes
+returned *no fields at all*, so there was nothing to suppress. The prediction
+assumed an unattached note yields values that then hit a missing target row; on
+this sample they simply said nothing extractable. The `NO_TARGET` path is
+therefore still unexercised against real data.
+
+**2. The columns that matter behaved well; the emptiest one did not, and does
+not matter.** `work_mode` — the column that actually gates this search, because
+the target is fully remote roles — was proposed twice and correctly suppressed
+both times as `MATCHES_CURRENT` against values already on the row. That is the
+whole mechanism working. `company_blurb`, the other column worth judging on
+(0 of 42), produced 5 of the 15 proposals.
+
+`location` was never proposed at all, and **the model was right not to**: the
+populated opportunity's stored location appears in **none of its eight notes**
+(it was typed in from somewhere other than a conversation), and none of the 16
+rehearsal notes contain `based in`, `located in`, `office in` or `headquarter`.
+Corpus-wide 18 of 93 notes do carry that language, none of them in this sample.
+
+**Do not chase this.** `location` is the lowest-value target in the set — see
+§0 — so the honest conclusion is that this corpus states work mode
+conversationally and states location somewhere else, and that costs nothing.
+The general lesson is worth keeping though, because it applies to every column:
+*a column being empty and its answer being in a transcript are different
+claims*, and §0's table only establishes the first.
+
+**3. `dropped = 0` means the evidence check earned nothing here.** It is proven
+by fixture to catch fabrication, and on 16 real notes it caught none, which is
+consistent with the model declining rather than inventing. Worth watching
+across the full run: sustained zero either means the model is scrupulous or
+means the check is too lenient to fire, and only volume distinguishes them.
+
+**4. The stage-not-size finding held, harder than before.** The 85K-char
+technical interview produced **1** field; a 1.5K-char note produced **3**.
+Notes that returned nothing spent ~10 output tokens (an immediate empty
+answer), except one 2.2K note that spent 252 tokens and still declined — the
+model doing the work and concluding the conversation says nothing.
+
+**The run also exposed a defect in its own summary**, which is why the per-note
+line now names the field behind every skip and drop. `skip:matches_current×1`
+cannot distinguish "the model correctly re-proposed the `work_mode` already on
+the row" from "the model never found `work_mode` at all" — opposite diagnoses,
+identical output. Nothing persists a skip (a suppressed value is deliberately
+not a row), so the information was gone; recovering it meant re-downloading the
+batch results. `note_line` now emits `skip:matches_current(work_mode)`, with a
+test.
+
+**One handling rule the bulk output makes urgent.** Proposals and raw results
+contain real company names and real role titles — that is what they are *for*.
+The reviewing workflow tempts you to paste a summary into a decision doc, and
+this repo is shared. Keep bulk output in the terminal or the sibling learning
+folder; every figure in this section is deliberately nameless.
+
+### Still open after the rehearsal
+
+- **The full pass over the remaining 77 notes has not been run.** One command,
+  ~$1.45 batched. It is worth running for `company_blurb` and `work_mode`
+  coverage, not to settle anything about `location`.
+- **The near-miss `MATCHES_CURRENT` gap** (Commit 2's measured section) cannot
+  fire on a first pass over never-extracted notes and did not. It becomes
+  measurable on a re-run after a prompt bump.
+- **Competing proposals for one field are now real, not hypothetical.** One
+  opportunity in the rehearsal produced five `job_title` proposals, three
+  `company_blurb` and two `salary`, each from a different conversation.
+  Uniqueness is per-NOTE by design, so they coexist and accepting two is a
+  silent last-write-wins. This is the supersession case `next_steps.md` §7
+  parks for Phase C, and the rehearsal has now produced it on real data.
+- **One of those blurb sets described two different organisations** — a staffing
+  firm and the end client it placed the role at. Every quote was accurate; the
+  data model simply does not separate "who is hiring" from "who placed it".
+  Accepting the wrong one writes an agency's description onto the employer
+  record shared by every role there. It is the clearest argument yet for why
+  this feature proposes rather than writes, and it shapes the blurb-merge idea
+  in [`TODO_features.md`](./TODO_features.md).
 
 ---
 
@@ -576,59 +749,40 @@ cd backend && uv run python -c "from app import dbsafety; print(dbsafety.dump('p
 
 ## Suggested prompt for the new session
 
-Commits 1 and 2 have shipped, so this is the **Commit 3** prompt. Replace it
-again when Commit 3 lands.
+Commits 1, 2 and 3 have shipped. What is left in Phase B is **reviewing the
+rehearsal, deciding on the full pass, and tagging `v0.4.0`** — no new mechanism.
 
 ```
-Building Phase B Commit 3 in job_copilot: the retroactive pass. Commits 1
-(the extraction seam) and 2 (field_proposals + the approve loop) are in —
-see git log; Commit 2 is 12ada8b.
+Phase B in job_copilot is built: Commit 1 (extraction seam), Commit 2
+(field_proposals + the approve loop) and Commit 3 (the retroactive pass,
+Batch API) are all in. 15 proposals from a 16-note rehearsal are sitting
+pending in the live database.
 
-Read requirements/phase_b_plan.md first, especially "Commit 3 — the
-retroactive pass" and its "Read the yield by note STAGE, or this review
-will go wrong" subsection. §0 carries a fresh re-measurement. Then
-phase_b_model_cost.md §8 (measured, not estimated) and next_steps.md §8
-(a dev/prod split, deliberately parked — this commit runs against the live
-database with a manual backup, and §8 says why that is adequate).
+Read requirements/phase_b_plan.md — Commit 3's "Measured on the rehearsal
+run" and "Still open after the rehearsal" are the state of play. The three
+findings that matter: NO_TARGET never fired, dropped was 0, and one
+opportunity produced five competing `job_title` proposals — supersession,
+which `next_steps.md` §7 parks, now real on live data.
 
-Read backend/app/services/proposals.py before writing anything.
-`extract_note(note_id)` is the unit this commit loops — Commit 2 built it
-so the bulk pass would not be a second code path. Also read
-services/extract.py and app/anthropic_client.py; the Batch API is a
-different SDK surface from the synchronous parse() that client wraps today.
+Two things to do, in this order:
 
-Run the app with `make dev` (one command, Ctrl-C stops everything).
+1. REVIEW THE 15 PENDING PROPOSALS in the UI (make dev, opportunity detail
+   page). Read them as a progression within each opportunity — yield tracks
+   the note's STAGE, not its size, and a quiet late note is the model
+   correctly declining rather than a broken prompt. Accepting or rejecting
+   is what tells us whether the prompt is worth running over the rest.
 
-BACK UP FIRST. alembic/env.py dumps before migrations, but this run has no
-DDL, so nothing fires automatically — this is the commit next_steps.md §4
-("backups cover migrations, not the data that actually accrues") was
-written about:
-  cd backend && uv run python -c "from app import dbsafety; print(dbsafety.dump('postgresql://dev:devpass@localhost:5435/job_copilot', label='pre_extract_all'))"
+2. THEN decide on the full pass over the remaining 77 notes:
+     cd backend && uv run python -m app.extract_all --dry-run
+     cd backend && uv run python -m app.extract_all
+   ~$1.45 batched, ~30 minutes. Judge it on `company_blurb` (0 of 42
+   populated) and `work_mode` — the search is for fully remote roles, so
+   work_mode is the column that gates a decision and `location` is the
+   lowest-value target in the set. BACK UP FIRST; the command is in the
+   module docstring of backend/app/extract_all.py.
 
-Before implementing, teach me the Batch API as a mechanism: how submitting
-a job differs from a synchronous call, what the polling and result model
-is, what the 24h window and the 50% discount actually buy, and where it
-would be the wrong tool. That is the new concept in this commit — Commit 2
-had none, it was plumbing.
-
-Then two things to walk me through before code:
-1. Resumability. notes.extracted_at / extraction_version landed in
-   migration 0007. Show me the exact "what still needs processing?" query
-   and what happens when a batch half-completes.
-2. What the summary prints, and why `dropped` and `skipped` stay separate
-   numbers rather than one "did not propose" count.
-
-I want to rehearse on ~10 notes and read the output before committing to
-all 87 — the plan says expect to throw the first run away, and ~$0.40 to
-find that out beats ~$1.74.
-
-Two things to expect in the bulk output rather than treat as bugs:
-- 7 of 87 notes are unattached, so they have no target row and come back
-  as NO_TARGET skips.
-- MATCHES_CURRENT is an exact comparison, so a near-miss variant of an
-  already-accepted value is NOT suppressed (found live 2026-08-31, see
-  Commit 2's measured section). Count how often it happens; do not fix it
-  by guessing.
+Do not paste bulk output or proposal values into requirements/*.md or a
+commit message: they carry real company names and this repo is shared.
 
 I am a senior backend engineer, new to Applied AI; explain frontend choices
 a bit more than backend ones. Commit locally after each step with an

@@ -11,6 +11,7 @@ Must NOT import `services.timeline` or `services.granola`.
 """
 
 from enum import Enum
+from typing import Any
 
 from psycopg.types.json import Jsonb
 
@@ -467,6 +468,73 @@ def mark_extracted(note_id: int, prompt_version: int) -> None:
         "UPDATE notes SET extracted_at = now(), extraction_version = %s WHERE id = %s",
         (prompt_version, note_id),
     )
+
+
+def needing_extraction(
+    prompt_version: int,
+    *,
+    limit: int | None = None,
+    note_ids: list[int] | None = None,
+    opportunity_ids: list[int] | None = None,
+) -> list[dict]:
+    """The notes the bulk pass still has to process. THE RESUMABILITY QUERY.
+
+    "What still needs processing?" is a query rather than a guess because
+    `mark_extracted` above stamps `extraction_version` LAST, after that note's
+    proposals are committed. So this returns exactly the remaining work at any
+    moment — after a clean run, after a crash, after a batch half-completed —
+    with no progress file that could disagree with the database.
+
+    `IS NULL OR <`, deliberately not `<>`: rolling the prompt version BACK
+    (v3 is bad, return to v2) should not re-process everything at v3. Only work
+    that has not seen the current version or better is outstanding.
+
+    ORDER BY is the REVIEW order, not the run order — batch results come back
+    unordered anyway. Chronological within each opportunity, because an
+    opportunity's facts arrive in layers and yield tracks the note's STAGE
+    rather than its size (`phase_b_plan.md`, Commit 3: an 85K technical
+    interview yielded one field where a 14K recruiter screen yielded six).
+    Read as a progression, a quiet late note is the model correctly declining
+    to invent what the conversation does not say. Read as a flat list, it looks
+    like a broken prompt — and "fixing" a working prompt spends the review
+    attention the whole human gate is built to protect.
+
+    `note_ids` / `opportunity_ids` narrow the selection for a rehearsal run;
+    both still respect the version gate, so a rehearsal never re-processes what
+    it already did.
+    """
+    filters = ["(n.extraction_version IS NULL OR n.extraction_version < %(prompt_version)s)"]
+    params: dict[str, Any] = {"prompt_version": prompt_version}
+
+    if note_ids is not None:
+        filters.append("n.id = ANY(%(note_ids)s)")
+        params["note_ids"] = list(note_ids)
+    if opportunity_ids is not None:
+        filters.append("n.opportunity_id = ANY(%(opportunity_ids)s)")
+        params["opportunity_ids"] = list(opportunity_ids)
+
+    sql = f"""
+        SELECT n.*
+        FROM notes n
+        WHERE {" AND ".join(filters)}
+        ORDER BY n.opportunity_id NULLS LAST, n.occurred_at ASC NULLS LAST, n.id ASC
+    """
+    if limit is not None:
+        sql += " LIMIT %(limit)s"
+        params["limit"] = limit
+
+    return query(sql, params)
+
+
+def rows_by_ids(note_ids: list[int]) -> dict[int, dict]:
+    """Raw `notes` rows keyed by id — the shape the extraction pipeline reads.
+
+    Raw rows rather than `NoteOut` because `services.extract` composes its
+    prompt with `note.get(...)`, and ONE query rather than N because the bulk
+    pass's recovery path can be asking about ninety of them at once.
+    """
+    rows = query("SELECT * FROM notes WHERE id = ANY(%(ids)s)", {"ids": list(note_ids)})
+    return {row["id"]: row for row in rows}
 
 
 def upsert_external_note(

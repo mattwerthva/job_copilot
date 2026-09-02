@@ -601,3 +601,94 @@ def test_unknown_ids_are_404s():
     assert client.post("/api/proposals/999/reject").status_code == 404
     assert client.post("/api/notes/999/extract").status_code == 404
     assert client.get("/api/opportunities/999/proposals").json() == []
+
+
+# ── Commit 3 — the resumability query ────────────────────────────────────────
+#
+# `needing_extraction` is what makes the bulk pass resumable instead of
+# all-or-nothing, so it gets tests of its own rather than being trusted because
+# it looks obvious. Every claim here is one the overnight run depends on.
+
+
+def test_needing_extraction_returns_only_outstanding_work():
+    opp = _opportunity()
+    done = _note(opp, external_id="not_done")
+    todo = _note(opp, external_id="not_todo")
+    notes_svc.mark_extracted(done, 1)
+
+    outstanding = [n["id"] for n in notes_svc.needing_extraction(1)]
+
+    assert todo in outstanding
+    assert done not in outstanding
+
+
+def test_a_prompt_bump_makes_finished_notes_outstanding_again():
+    """Re-extract when the PROMPT changes, not when the note changes. Notes are
+    effectively immutable once synced; the prompt is what iterates, and a gate
+    that only watched the note could never see our own pipeline change."""
+    opp = _opportunity()
+    note = _note(opp, external_id="not_bump")
+    notes_svc.mark_extracted(note, 1)
+
+    assert note not in [n["id"] for n in notes_svc.needing_extraction(1)]
+    assert note in [n["id"] for n in notes_svc.needing_extraction(2)]
+
+
+def test_rolling_the_prompt_version_back_does_not_rerun_everything():
+    """`IS NULL OR <`, deliberately not `<>`. v3 turned out bad and you returned
+    to v2 — that must not cost another full-corpus pass."""
+    opp = _opportunity()
+    note = _note(opp, external_id="not_rollback")
+    notes_svc.mark_extracted(note, 3)
+
+    assert note not in [n["id"] for n in notes_svc.needing_extraction(2)]
+
+
+def test_a_half_completed_batch_leaves_exactly_the_unprocessed_notes_outstanding():
+    """THE RESUMABILITY CLAIM. `record_extraction` stamps the note LAST, after
+    its proposals commit, so the query is always exactly the remaining work —
+    with no progress file that could disagree with the database."""
+    opp = _opportunity()
+    processed = _note(opp, external_id="not_half_a")
+    unprocessed = _note(opp, external_id="not_half_b")
+
+    svc.record_extraction(_result(processed, _REMOTE))
+
+    outstanding = [n["id"] for n in notes_svc.needing_extraction(1)]
+    assert unprocessed in outstanding
+    assert processed not in outstanding
+
+
+def test_selection_can_be_narrowed_to_one_opportunity_and_still_respects_the_gate():
+    """A rehearsal run must never re-process what it already did."""
+    mine = _opportunity()
+    other = _opportunity()
+    first = _note(mine, external_id="not_arc_a")
+    second = _note(mine, external_id="not_arc_b")
+    _note(other, external_id="not_arc_c")
+
+    assert {n["id"] for n in notes_svc.needing_extraction(1, opportunity_ids=[mine])} == {
+        first,
+        second,
+    }
+
+    notes_svc.mark_extracted(first, 1)
+    assert {n["id"] for n in notes_svc.needing_extraction(1, opportunity_ids=[mine])} == {second}
+
+
+def test_notes_come_back_in_review_order_chronological_within_an_opportunity():
+    """Sorted for READING, not for running — batch results arrive unordered
+    anyway. Yield tracks a note's stage, so the arc has to read as a progression
+    or a quiet late note looks like a broken prompt."""
+    from datetime import UTC, datetime
+
+    opp = _opportunity()
+    late = _note(opp, external_id="not_late", occurred_at=datetime(2026, 3, 2, tzinfo=UTC))
+    early = _note(opp, external_id="not_early", occurred_at=datetime(2026, 1, 2, tzinfo=UTC))
+    middle = _note(opp, external_id="not_mid", occurred_at=datetime(2026, 2, 2, tzinfo=UTC))
+    loose = _note(None, external_id="not_loose", occurred_at=datetime(2026, 1, 1, tzinfo=UTC))
+
+    ordered = [n["id"] for n in notes_svc.needing_extraction(1)]
+    assert [i for i in ordered if i in {early, middle, late}] == [early, middle, late]
+    # unattached notes sort last — they can only ever produce NO_TARGET skips
+    assert ordered.index(loose) > ordered.index(late)

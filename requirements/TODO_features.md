@@ -80,6 +80,24 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
       JD url. Fill when empty, propose when the stored value is `TBD`, never silently
       overwrite. **Backfills all 80 existing transcripts.** NOT a template parser — Granola
       rewrites what you type, so a fixed layout can't be relied on (next_steps.md §4c)
+- [ ] **merge competing `company_blurb` proposals into one** — several notes about
+      one role each describe the employer, and today each becomes its own pending
+      proposal. Accepting one discards the others; accepting two silently
+      overwrites. A merge would compose the essence of all of them into a single
+      blurb to accept or reject once.
+      → **The hard half is not the summarising, it is deciding they describe the
+      SAME employer.** Measured on the 2026-09-02 rehearsal: one opportunity
+      produced three blurb proposals, and they described *two different
+      organisations* — the staffing firm that placed the role, and the end client
+      doing the work. Merging those "coherently" yields a fluent, confident,
+      wrong blurb, and it writes it onto the employer record shared by every role
+      at that company. A naive merge is worse than the current N-proposals mess,
+      because the mess is at least visibly a mess.
+      → So this needs entity resolution before summarisation, and it is
+      supersession-shaped: it reasons over every note of one opportunity at once,
+      which is the per-opportunity assembly parked in `next_steps.md` §7 and
+      built for Phase C's prep brief. Do it after that machinery exists, not
+      before — and keep the human gate: merge produces a *proposal*, not a write.
 - [ ] extract/populate Tracker notes from first screening meeting.  Skill?
 - [ ] auto-detect sync items → propose matching an existing opportunity, or propose a new one with company + POC extracted *(folder name already carries both)*
 - [ ] per-opportunity **prep brief** — assemble JD + transcripts + summaries + status history into one call

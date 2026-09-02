@@ -31,6 +31,23 @@ a framework that abstracts it (`requirements/next_steps.md` §6).
   as the form, not a fifth path around it. A rejected value is never proposed
   again — the rejected row is the memory, and that rule is what keeps the panel
   worth reading.
+- **Phase B commit 3 — the retroactive pass.** `python -m app.extract_all` reads
+  the notes already in the database through the **Batch API**: half price, in
+  exchange for latency nobody is waiting on. It is idempotent and resumable
+  because each note is stamped only after its proposals commit, so "what still
+  needs processing?" is a query rather than a progress file — and because the
+  batch id is a durable handle, a crash after submission costs nothing instead
+  of a second full-price pass.
+- **The bulk pass is not a second extraction pipeline.** The Batch API replaces
+  exactly one step; the prompt, the evidence check and the three suppression
+  rules are the same functions the per-note button calls, so a proposal created
+  overnight and one created by a click are the same row by construction.
+- **`dropped` and `skipped` stay two numbers, and each names its field.** A drop
+  is the model failing our evidence check; a skip is the check passing on a
+  value nobody needs to decide about. One count cannot tell a working prompt on
+  a settled pipeline from a hallucinating one on an empty pipeline — and the
+  first live run proved the field name matters too, by failing to say which
+  field it had suppressed.
 
 ---
 

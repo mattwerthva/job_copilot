@@ -30,6 +30,8 @@ The evidence check is OURS by necessity, not by choice: no schema can express
 "this string must appear in that other string".
 """
 
+from typing import NamedTuple
+
 from app import anthropic_client
 from app.config import get_settings
 from app.enums import EXTRACTABLE_FIELD_ENUMS, DropReason, ExtractableField
@@ -197,6 +199,95 @@ def verify(
 
 
 # ── Orchestration ────────────────────────────────────────────────────────────
+#
+# THE CALL IS THE ONLY FORK. Two callers ask this module to read a note: the
+# per-note button (`services.proposals.extract_note`, one synchronous request)
+# and Commit 3's bulk pass (`app.extract_all`, 90-odd requests as one Batch API
+# job). They are different SDK surfaces — the batch has no `messages.parse` and
+# no open connection — so something has to differ.
+#
+# What differs is exactly one step. `build_request` composes the prompt;
+# `result_from_parsed` verifies the answer against the note it came from. Both
+# callers use both, and fork only on how the bytes travel:
+#
+#     build_request ─┬─ parse_note_extraction ──┬─ result_from_parsed
+#                    └─ submit/collect a batch ─┘
+#
+# That is the property "one code path" was shorthand for. A proposal from the
+# overnight run and one from the button are the same row by construction,
+# because the prompt and the evidence check are literally the same functions —
+# not because the two paths happen to have been written to agree.
+
+
+class ExtractionRequest(NamedTuple):
+    """Everything needed to ASK about one note, and nothing about how to ask.
+
+    `source_text` rides along because it is not only the prompt input — it is
+    the haystack the evidence check needs afterwards, and re-deriving it at
+    verification time would let the two drift. In the batch case the answer
+    arrives minutes to hours later, so the text it must be checked against has
+    to survive the wait; keeping them in one value is what makes that automatic
+    rather than a thing to remember.
+    """
+
+    note_id: int
+    system: str
+    user: str
+    #: Empty when the note has no title, summary or transcript at all.
+    source_text: str
+
+
+def build_request(note: dict) -> ExtractionRequest:
+    """Compose the one request for this note. Pure — no client, no database."""
+    source_text = build_source_text(note)
+    return ExtractionRequest(
+        note_id=int(note["id"]),
+        system=_SYSTEM,
+        user=build_user_prompt(note),
+        source_text=source_text,
+    )
+
+
+def empty_result(note_id: int) -> ExtractionResult:
+    """The answer for a note with nothing to read, without asking.
+
+    A note with no title, summary or transcript can only come back empty, so
+    both callers skip the round trip. Deliberately shaped like a successful
+    extraction that found nothing, because that is what it is — not a failure.
+    """
+    settings = get_settings()
+    return ExtractionResult(
+        note_id=note_id,
+        model=settings.anthropic_model,
+        prompt_version=settings.extraction_prompt_version,
+    )
+
+
+def result_from_parsed(
+    request: ExtractionRequest,
+    parsed: NoteExtraction,
+    *,
+    model: str,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
+) -> ExtractionResult:
+    """Verify one model response against its note and package it. NO NETWORK.
+
+    The rejoin point. Everything that decides whether a value is trustworthy —
+    the evidence check, the closed-set check, the duplicate rule — happens here
+    and therefore happens identically no matter which surface the bytes came
+    back on.
+    """
+    kept, dropped = verify(parsed, request.source_text)
+    return ExtractionResult(
+        note_id=request.note_id,
+        fields=kept,
+        dropped=dropped,
+        model=model,
+        prompt_version=get_settings().extraction_prompt_version,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+    )
 
 
 def extract_from_note(note: dict, *, http_client=None) -> ExtractionResult:
@@ -210,32 +301,22 @@ def extract_from_note(note: dict, *, http_client=None) -> ExtractionResult:
     read. An empty `fields` list means the conversation stated nothing, which is
     a correct answer; the two are deliberately not the same outcome.
     """
-    settings = get_settings()
-    source_text = build_source_text(note)
-    note_id = int(note["id"])
+    request = build_request(note)
 
-    if not source_text:
+    if not request.source_text:
         # Nothing to read. Skip the call rather than paying for a round trip
         # that can only come back empty.
-        return ExtractionResult(
-            note_id=note_id,
-            model=settings.anthropic_model,
-            prompt_version=settings.extraction_prompt_version,
-        )
+        return empty_result(request.note_id)
 
     parsed, model, input_tokens, output_tokens = anthropic_client.parse_note_extraction(
-        system=_SYSTEM,
-        user=build_user_prompt(note),
+        system=request.system,
+        user=request.user,
         http_client=http_client,
     )
-    kept, dropped = verify(parsed, source_text)
-
-    return ExtractionResult(
-        note_id=note_id,
-        fields=kept,
-        dropped=dropped,
+    return result_from_parsed(
+        request,
+        parsed,
         model=model,
-        prompt_version=settings.extraction_prompt_version,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
     )

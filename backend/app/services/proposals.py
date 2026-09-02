@@ -405,11 +405,50 @@ def _decide(proposal_id: int, status: ProposalStatus) -> ProposalOut | None:
 # ── the whole loop, for one note ────────────────────────────────────────────
 
 
+def record_extraction(result: ExtractionResult) -> NoteExtractRun:
+    """Turn one extraction into proposals and stamp the note. MAKES NO API CALL.
+
+    THE REJOIN POINT for the two callers that ask a model to read a note: the
+    per-note button below, and Commit 3's bulk pass over the whole corpus. One
+    of them made a synchronous request and the other collected a line out of a
+    Batch API result file hours later — and from here on that is invisible.
+
+    Which is the point. The three suppression rules, the audit stamp on every
+    row and the processing-state stamp on the note all live in one place, so a
+    proposal created overnight and one created by a click are the same row by
+    construction rather than by two implementations agreeing.
+
+    The stamp is written LAST, after the proposals are committed, so a failure
+    anywhere above leaves the note looking unprocessed and the next pass picks
+    it up again. That single ordering choice is what makes the bulk pass
+    resumable: "what still needs processing?" stays a query over `notes`
+    (`services.notes.needing_extraction`) with no separate progress file that
+    could disagree with the database.
+    """
+    batch = create_from_extraction(result)
+    notes_service.mark_extracted(result.note_id, result.prompt_version)
+
+    return NoteExtractRun(
+        note_id=result.note_id,
+        created=batch.created,
+        replaced=batch.replaced,
+        skipped=batch.skipped,
+        dropped=result.dropped,
+        model=result.model,
+        prompt_version=result.prompt_version,
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
+    )
+
+
 def extract_note(note_id: int, *, http_client=None) -> NoteExtractRun | None:
     """Extract one note and turn the result into proposals. One live API call.
 
-    The human-invoked half of the loop, and the unit Commit 3's bulk pass loops
-    over rather than reimplementing.
+    The human-invoked half of the loop. Commit 3's bulk pass does not call this
+    — it cannot, because the Batch API replaces the *call* in the middle — but
+    it shares both halves around it: `extract.build_request` /
+    `extract.result_from_parsed` on the way out and back, and
+    `record_extraction` above on the way into the database.
 
     NOT the per-OPPORTUNITY extraction parked in `next_steps.md` §7. This is the
     same per-note call Commit 1 built; the only new thing is that a human can
@@ -425,24 +464,7 @@ def extract_note(note_id: int, *, http_client=None) -> NoteExtractRun | None:
     if note is None:
         return None
 
-    result = extract.extract_from_note(note, http_client=http_client)
-    batch = create_from_extraction(result)
-
-    # Stamp the processing state LAST, so a failure anywhere above leaves the
-    # note looking unprocessed and the next pass picks it up again.
-    notes_service.mark_extracted(note_id, result.prompt_version)
-
-    return NoteExtractRun(
-        note_id=result.note_id,
-        created=batch.created,
-        replaced=batch.replaced,
-        skipped=batch.skipped,
-        dropped=result.dropped,
-        model=result.model,
-        prompt_version=result.prompt_version,
-        input_tokens=result.input_tokens,
-        output_tokens=result.output_tokens,
-    )
+    return record_extraction(extract.extract_from_note(note, http_client=http_client))
 
 
 def pending_count(opportunity_id: int) -> int:

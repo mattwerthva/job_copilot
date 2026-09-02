@@ -98,6 +98,20 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
       which is the per-opportunity assembly parked in `next_steps.md` §7 and
       built for Phase C's prep brief. Do it after that machinery exists, not
       before — and keep the human gate: merge produces a *proposal*, not a write.
+- [ ] **source authority as a precedence rule** — a value read from a pasted JD or
+      a JD URL is stronger evidence than one heard in conversation, and a stronger
+      source should win over a weaker one already in the column instead of asking
+      the human to arbitrate. Raised 2026-09-02 while reviewing the first bulk run.
+      → **This is NOT the confidence score `phase_b_plan.md` Commit 1 rejected.**
+      That was the MODEL scoring its own certainty — unfalsifiable, which is why
+      a checkable evidence quote replaced it. This is provenance: an objective
+      property of where the text came from, known before the model runs. The
+      earlier rejection does not apply to it and should not be cited against it.
+      → Deferred on purpose, and the reason is the interesting part: it only pays
+      off once one field is populated from two different SOURCE KINDS, and today
+      every extracted value comes from the same kind (a Granola conversation). A
+      ranking with one rank in it is a config file pretending to be a decision.
+      Revisit when JD ingest and extraction actually compete for the same column.
 - [ ] extract/populate Tracker notes from first screening meeting.  Skill?
 - [ ] auto-detect sync items → propose matching an existing opportunity, or propose a new one with company + POC extracted *(folder name already carries both)*
 - [ ] per-opportunity **prep brief** — assemble JD + transcripts + summaries + status history into one call

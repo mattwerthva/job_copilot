@@ -229,6 +229,22 @@ def create_from_extraction(result: ExtractionResult) -> ProposalCreateResult:
                 )
                 continue
 
+            # ALREADY_PROPOSED: another note on this opportunity is already
+            # asking this exact question. Collapsing IDENTICAL values is not
+            # supersession — there is no winner to pick, because the values do
+            # not differ. Three conversations saying "remote" is one answer.
+            if _is_already_proposed(
+                conn, note["opportunity_id"], item.field, value_key, note["id"]
+            ):
+                skipped.append(
+                    SkippedProposal(
+                        field=item.field,
+                        value=item.value,
+                        reason=ProposalSkipReason.ALREADY_PROPOSED,
+                    )
+                )
+                continue
+
             # A pending row for this note+field is the model's PREVIOUS opinion
             # and nobody has decided on it, so a newer run replaces it outright
             # — value, evidence, model and prompt_version together. If v2 fixed
@@ -299,6 +315,44 @@ def _load_targets(conn, opportunity_id: int | None) -> tuple[dict | None, dict |
         "SELECT * FROM companies WHERE id = %(id)s", {"id": opportunity["company_id"]}
     ).fetchone()
     return opportunity, company
+
+
+def _is_already_proposed(
+    conn, opportunity_id: int, field: ExtractableField, value_key: str, note_id: int
+) -> bool:
+    """Is another note on this opportunity already asking this exact question?
+
+    Scoped to the OPPORTUNITY, unlike `_is_rejected` which is per-note — and the
+    difference is deliberate. A rejection is a judgement about one conversation's
+    claim; a duplicate is the same claim arriving twice, and which conversation
+    carried it does not change the answer.
+
+    `note_id <> :note_id` excludes this note's own pending row, which the insert
+    path is about to replace. Without it a re-extraction of one note would skip
+    its own field forever, because it would find the row it is replacing.
+
+    THE FIRST NOTE TO SAY IT WINS, and that falls out rather than being decided:
+    the bulk pass walks notes chronologically (`notes.needing_extraction`), so
+    the surviving row is the earliest conversation that stated the value. The
+    evidence quote on it is therefore the first time it was said, which is the
+    more useful one to read.
+    """
+    row = conn.execute(
+        """
+        SELECT 1 FROM field_proposals
+        WHERE opportunity_id = %(opportunity_id)s AND field = %(field)s
+          AND value_key = %(value_key)s AND status = 'pending'
+          AND note_id <> %(note_id)s
+        LIMIT 1
+        """,
+        {
+            "opportunity_id": opportunity_id,
+            "field": field.value,
+            "value_key": value_key,
+            "note_id": note_id,
+        },
+    ).fetchone()
+    return row is not None
 
 
 def _is_rejected(conn, note_id: int, field: ExtractableField, value_key: str) -> bool:

@@ -334,10 +334,31 @@ class ProposalSkipReason(StrEnum):
                          and the column is the memory. It also catches a value
                          typed in by hand that never saw a proposal.
     * NO_TARGET        — nothing to write to: the note is still unattached
-                         (7 of 87 in this database), or `company_blurb` came
+                         (7 of 93 in this database), or `company_blurb` came
                          off an opportunity with no employer.
+    * ALREADY_PROPOSED — a DIFFERENT note on the same opportunity is already
+                         asking this exact question, so asking again costs a
+                         click and adds no information. Measured on the first
+                         full-corpus pass (2026-09-02): 24 of 206 proposals were
+                         byte-identical repeats — four separate "source =
+                         recruiter" rows for one role, three "work_mode =
+                         remote". Uniqueness is per-NOTE by design, which is
+                         what let them coexist.
+
+                         NOT supersession, and that distinction is why this one
+                         is safe to apply automatically: supersession picks a
+                         winner among DIFFERENT values, which is a judgement the
+                         system cannot make and `next_steps.md` §7 parks. This
+                         collapses IDENTICAL ones, where there is nothing to
+                         judge — three conversations saying "remote" is one
+                         answer, not three. The same measurement shows the
+                         split: `company_blurb`, `salary` and `location` had
+                         ZERO duplicates, because free text never repeats
+                         verbatim. Every duplicate was in a closed-set field,
+                         where notes agreeing is the normal case.
     """
 
     ALREADY_REJECTED = "already_rejected"
     MATCHES_CURRENT = "matches_current"
     NO_TARGET = "no_target"
+    ALREADY_PROPOSED = "already_proposed"

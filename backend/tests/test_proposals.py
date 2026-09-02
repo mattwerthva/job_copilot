@@ -692,3 +692,87 @@ def test_notes_come_back_in_review_order_chronological_within_an_opportunity():
     assert [i for i in ordered if i in {early, middle, late}] == [early, middle, late]
     # unattached notes sort last — they can only ever produce NO_TARGET skips
     assert ordered.index(loose) > ordered.index(late)
+
+
+# ── Commit 3 follow-up — collapsing IDENTICAL competing proposals ────────────
+#
+# Measured on the first full-corpus pass: 24 of 206 proposals were byte-identical
+# repeats of a question already pending from another note. Not supersession —
+# see `ProposalSkipReason.ALREADY_PROPOSED`.
+
+
+def test_the_same_value_from_a_second_note_is_not_asked_twice():
+    opp = _opportunity()
+    first = _note(opp, external_id="not_dup_a")
+    second = _note(opp, external_id="not_dup_b")
+
+    svc.create_from_extraction(_result(first, _REMOTE))
+    run = svc.create_from_extraction(_result(second, _REMOTE))
+
+    assert run.created == []
+    assert [s.reason for s in run.skipped] == [ProposalSkipReason.ALREADY_PROPOSED]
+    assert svc.pending_count(opp) == 1
+
+
+def test_a_DIFFERENT_value_from_a_second_note_is_still_asked():
+    """The line this must not cross. Collapsing identical values is safe;
+    picking a winner among different ones is supersession, which the system
+    cannot judge and `next_steps.md` §7 parks."""
+    opp = _opportunity()
+    first = _note(opp, external_id="not_diff_a")
+    second = _note(opp, external_id="not_diff_b")
+
+    svc.create_from_extraction(
+        _result(first, (ExtractableField.JOB_TITLE, "Senior Engineer", "Senior Engineer"))
+    )
+    run = svc.create_from_extraction(
+        _result(second, (ExtractableField.JOB_TITLE, "Staff Engineer", "Staff Engineer"))
+    )
+
+    assert [p.proposed_value for p in run.created] == ["Staff Engineer"]
+    assert svc.pending_count(opp) == 2
+
+
+def test_the_duplicate_check_normalises_like_every_other_comparison():
+    """`value_key`, not the raw string — otherwise "Remote" from a second note
+    sails past a pending "remote", which is the same capitalisation hole
+    `value_key` was introduced to close for rejections."""
+    opp = _opportunity()
+    first = _note(opp, external_id="not_case_a")
+    second = _note(opp, external_id="not_case_b")
+
+    svc.create_from_extraction(_result(first, _REMOTE))
+    run = svc.create_from_extraction(
+        _result(second, (ExtractableField.WORK_MODE, "REMOTE", "fully REMOTE role"))
+    )
+
+    assert [s.reason for s in run.skipped] == [ProposalSkipReason.ALREADY_PROPOSED]
+    assert svc.pending_count(opp) == 1
+
+
+def test_re_extracting_one_note_does_not_suppress_its_own_field():
+    """The `note_id <> :note_id` predicate. Without it a note would find the
+    pending row the insert path is about to replace, and skip its own field
+    forever — so a prompt bump would silently stop updating anything."""
+    opp = _opportunity()
+    note = _note(opp, external_id="not_self")
+
+    svc.create_from_extraction(_result(note, _REMOTE))
+    run = svc.create_from_extraction(_result(note, _REMOTE, prompt_version=2))
+
+    assert run.skipped == []
+    assert run.replaced == 1
+    assert [p.proposed_value for p in run.created] == ["remote"]
+    assert svc.pending_count(opp) == 1
+
+
+def test_an_identical_value_on_a_DIFFERENT_opportunity_is_untouched():
+    """Scoped to the opportunity: two roles can both be remote, and each is
+    its own question."""
+    mine = _opportunity()
+    other = _opportunity()
+    svc.create_from_extraction(_result(_note(mine, external_id="not_scope_a"), _REMOTE))
+    run = svc.create_from_extraction(_result(_note(other, external_id="not_scope_b"), _REMOTE))
+
+    assert len(run.created) == 1
+    assert svc.pending_count(other) == 1

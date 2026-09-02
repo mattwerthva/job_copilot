@@ -82,6 +82,10 @@ def test_enum_values_are_frozen() -> None:
         "already_rejected",
         "matches_current",
         "no_target",
+        # Appended, not inserted: the frontend mirror is a positional `as const`
+        # array, so a new value goes on the end in both files or the two drift
+        # in a way only a human reading both would notice.
+        "already_proposed",
     ]
     # Every extractable field must know which table and column it writes, or
     # accepting it raises a KeyError at the moment a human clicks the button.

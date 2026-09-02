@@ -202,6 +202,7 @@ export const PROPOSAL_SKIP_REASONS = [
   "already_rejected",
   "matches_current",
   "no_target",
+  "already_proposed",
 ] as const;
 export type ProposalSkipReason = (typeof PROPOSAL_SKIP_REASONS)[number];
 
@@ -209,4 +210,7 @@ export const PROPOSAL_SKIP_REASON_LABELS: Record<ProposalSkipReason, string> = {
   already_rejected: "already rejected",
   matches_current: "already the current value",
   no_target: "nothing to write to",
+  // Another note on the same opportunity is already asking this exact question.
+  // Not supersession: identical values, so there is no winner to pick.
+  already_proposed: "already proposed from another note",
 };

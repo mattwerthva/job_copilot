@@ -874,3 +874,61 @@ class DeleteResult(BaseModel):
 
     deleted: bool
     id: int
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Assembled context — Phase C, Commit 1
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# `services/brief.py` turns one opportunity into everything a model needs to
+# answer questions about it. Measured 2026-09-02: the LARGEST opportunity in the
+# corpus assembles to 48,051 real tokens against a 1M-token window, and the
+# median to 5,260 — so this is deliberately a JOIN and not a search
+# (`phase_c_plan.md` §0). Nothing here is truncated in normal operation.
+
+
+class AssembledNote(BaseModel):
+    """One conversation, as the model will see it.
+
+    `transcript_dropped` is NOT cosmetic. An answer built on a silently
+    shortened context looks exactly like a correct answer, so the oversize
+    guard reports every transcript it removed and the caller prints them.
+    """
+
+    id: int
+    title: str
+    occurred_at: datetime | None
+    meeting_type: MeetingType | None
+    summary: str
+    transcript: str
+    transcript_dropped: bool = False
+
+
+class AssembledContext(BaseModel):
+    """Everything known about ONE opportunity, ordered oldest-first.
+
+    Oldest-first on purpose, and it is the only ordering that reads correctly:
+    an opportunity's facts arrive in layers (lead → recruiter screen → hiring
+    manager → tech round), each layer restating less than the last, so a brief
+    written newest-first describes the ending before the story. It is also the
+    free approximation of the note-stage field `next_steps.md` §7 parks.
+
+    `profile` is the user's own reference documents (`kind='reference'`). It is
+    a SEPARATE field rather than more notes because it is the half of every
+    interesting question that is not about the company — "what's the gap", "is
+    this a fit" — and because it is byte-identical across every call, which is
+    what makes it cacheable (see `render`).
+    """
+
+    #: Carries the resolved employer on `.company` already, so there is no
+    #: second company field here — one source of truth for the blurb.
+    opportunity: OpportunityOut
+    contacts: list[ContactOut] = Field(default_factory=list)
+    status_changes: list[StatusChangeOut] = Field(default_factory=list)
+    notes: list[AssembledNote] = Field(default_factory=list)
+    emails: list[EmailOut] = Field(default_factory=list)
+    profile: list[AssembledNote] = Field(default_factory=list)
+
+    #: Note ids whose transcript the oversize guard removed. Empty in normal
+    #: operation — see `AssembledNote.transcript_dropped`.
+    dropped_transcripts: list[int] = Field(default_factory=list)

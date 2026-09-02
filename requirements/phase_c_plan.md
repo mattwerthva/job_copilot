@@ -669,7 +669,62 @@ same mechanism, with the corpus in a cached prefix.
 Same mechanism as Commit 2; only the scope and the turn count change. That is
 what makes this a small commit despite being a whole feature.
 
-### What gets stuffed: everything, cached
+### Scope is a first-class column, not a two-valued enum
+
+**Design input, 2026-09-02, and it improves three things at once.** The first
+draft of this table had `scope ('global' | 'opportunity')` plus a nullable
+`opportunity_id`. That shape cannot express "these three roles" or "this one
+conversation", which are both things a person actually asks about. Replaced
+with:
+
+```
+chat_threads.scope_opportunity_ids  integer[]  NOT NULL DEFAULT '{}'
+chat_threads.scope_note_ids         integer[]  NOT NULL DEFAULT '{}'
+```
+
+Empty on both means the whole corpus. **The two are a union, not an
+intersection** — "this opportunity, plus that unattached note" is the natural
+reading and the intersection reading would silently return almost nothing.
+
+What it buys, in ascending order of how much it matters:
+
+1. **Retrieval pre-filter (recall).** Commit 6's vector search takes the same
+   arrays and narrows the candidate set *before* the search — from ~951 chunks
+   to the few dozen belonging to the scoped opportunities. On a scoped
+   question the top-k then comes from the right place by construction rather
+   than by similarity being lucky.
+2. **Evaluation.** The harness's arms become one field apart rather than three
+   code paths: *stuff everything* is the empty scope, *stuff this scope* is a
+   populated one, *retrieve within this scope* is the same arrays handed to the
+   retriever. Fewer code paths in the measuring instrument is worth more than
+   it sounds.
+3. **Caching — and this is the real reason.** A cached prefix is a *prefix
+   match*: it survives only while the bytes ahead of the breakpoint are
+   identical. **Scope recorded on the thread is what makes that prefix stable
+   for the thread's lifetime.** A conversation that silently widened its own
+   context as it wandered would rebuild the prefix every turn and never read
+   the cache once — paying the 1.25× write premium on every question and never
+   the 0.1× read. Fixing the scope at creation is what turns caching from a
+   hopeful annotation into a property.
+
+**Arrays rather than a join table, and the reason is the ordering.** A join
+table (`chat_thread_scope`) would give foreign-key integrity, which is the
+usual argument and normally the right one — migration `0002` did exactly that
+for contacts. It loses here because **the prefix must be byte-identical between
+turns**, so the scope needs a deterministic order. An array preserves insertion
+order for free; a join table needs an explicit ordinal column to be
+deterministic at all, and a `SELECT` without `ORDER BY` that happens to be
+stable today is a cache that breaks on a vacuum. The integrity we give up is
+small and partly desirable: a scope naming a since-deleted opportunity is a
+true record of what was asked, so ids are resolved at send time and anything
+missing is skipped and reported.
+
+**Scope is fixed at thread creation.** Widening mid-thread would invalidate the
+prefix exactly when the conversation is longest and the cache is worth most.
+"Ask about something else" starts a new thread, which is a normal interaction
+and costs one row.
+
+### What gets stuffed at global scope: everything, cached
 
 Of the three options — summaries only (82K), everything (494K), or
 route-by-question — **everything, with caching.**
@@ -685,13 +740,21 @@ Conversation history appended *after* the breakpoint is what keeps the cache
 valid across turns — a detail that is easy to get backwards and expensive when
 it is.
 
+A *scoped* thread stuffs only its scope, which is why scope is also the cheap
+answer to the cost problem: three opportunities is ~60K tokens and $0.30 a
+question uncached, against $2.47 for the corpus. **That is not retrieval** — it
+is the user telling us what to load, which is a different thing and needs no
+embeddings. Worth stating plainly, because it means Commit 6 has to beat
+scoping too, not just corpus-stuffing.
+
 ### Chat history persists, in its own tables
 
 Migration `0008`:
 
 ```
 chat_threads
-  id, scope ('global' | 'opportunity'), opportunity_id NULL, title, created_at
+  id, title, scope_opportunity_ids integer[], scope_note_ids integer[],
+  created_at
 chat_messages
   id, thread_id, role, content, model, prompt_version,
   input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
@@ -710,11 +773,12 @@ Three reasons, and the third is the one that decides it:
    cannot distinguish opposite diagnoses. Cost per arm per question is exactly
    that kind of information.
 
-Rejected: in-memory only. The questions asked are themselves data — *what does
-he keep asking* is a Phase E signal, and it costs nothing to keep.
+Rejected: in-memory only. The questions asked are themselves data — *what keeps
+getting asked* is a Phase E signal, and it costs nothing to keep.
 
 ### Work
-- migration `0008`; `services/chat.py` (threads, messages, the cached prefix)
+- migration `0008` including the two scope arrays; `services/chat.py`
+  (threads, messages, scope resolution, the cached prefix)
 - `POST /api/chat/threads`, `POST /api/chat/threads/{id}/messages` (streamed),
   `GET /api/chat/threads`
 - `ChatPage` reusing `stream.ts` and the hook from Commit 2 unchanged — if it
@@ -724,7 +788,9 @@ he keep asking* is a Phase E signal, and it costs nothing to keep.
   commit in a row to need it manually
 - tests: a stable prefix across turns (assert the rendered prefix is
   byte-identical between turn 1 and turn 2 — the property caching depends on,
-  asserted directly rather than inferred from a cache-hit number)
+  asserted directly rather than inferred from a cache-hit number); scope is a
+  union not an intersection; a scope naming a deleted row is skipped and
+  reported rather than raising
 
 ---
 
@@ -922,11 +988,12 @@ rate is a long way off.
 ## Commit 6 — retrieval, and the scored comparison
 
 ### The decision
-`services/retrieval.py: retrieve(query, k, opportunity_id=None) -> list[Chunk]`
-— embed the query, `ORDER BY embedding <=> :qvec LIMIT k`, with
-`opportunity_id` as an optional **metadata pre-filter** that narrows the
-candidate set before the vector search. Then the second arm of the harness, and
-the numbers.
+`services/retrieval.py: retrieve(query, k, scope) -> list[Chunk]` — embed the
+query, `ORDER BY embedding <=> :qvec LIMIT k`, with `scope` (Commit 3's two id
+arrays) as a **metadata pre-filter** that narrows the candidate set before the
+vector search. Same scope object the chat thread already stores, so a scoped
+thread and a scoped retrieval cannot disagree about what they are looking at.
+Then the second arm of the harness, and the numbers.
 
 ### Designed for Phase D, deliberately
 
@@ -935,8 +1002,7 @@ comparison is the entire point of Phase D. So three things are built now to be
 reused rather than rewritten:
 
 1. **The harness takes a retriever, not a hard-coded query.** One protocol —
-   `retrieve(query, k, opportunity_id=None) -> list[Chunk]` — and the arm is a
-   parameter. Phase D supplies a LangChain-backed implementation satisfying the
+   `retrieve(query, k, scope) -> list[Chunk]` — and the arm is a parameter. Phase D supplies a LangChain-backed implementation satisfying the
    same protocol and **the harness does not change**. `job_copilot_legacy`'s
    retrieval module already named this seam: *"a later LangChain variant would
    replace `retrieve()` behind the SAME signature — so the agent code above it
@@ -974,13 +1040,13 @@ $2.47. If it wins on cost against the uncached figure and loses against the
 cached one, the honest write-up says so.
 
 ### Work
-- `services/retrieval.py`; the retriever protocol in `models.py`
+- `services/retrieval.py`; the retriever protocol and `ChatScope` in `models.py`
 - the RAG arm in chat (a mode flag, so both arms are reachable from the UI and
   a question can be asked both ways by hand)
 - `python -m evals.run --arm rag`; the comparison written into this file as a
   measured section, losses included
-- tests: retrieval against a seeded fixture index; the pre-filter narrows;
-  recall computed correctly on a known answer
+- tests: retrieval against a seeded fixture index; the scope pre-filter narrows
+  the candidate set; recall computed correctly on a known answer
 
 ---
 

@@ -1,0 +1,215 @@
+{
+  "_readme": [
+    "THE COMMITTED QUESTION SET — fictional cast only (CLAUDE.md).",
+    "The real set lives beside this file as questions.local.json, which is",
+    "gitignored: the real questions name real companies and this repo is shared.",
+    "The loader prefers the local file and falls back to this one, so the test",
+    "suite never needs the live database or a real name.",
+    "",
+    "Written BEFORE any of the three features existed (phase_c_plan.md §3). A",
+    "question set written after seeing a system's output is a description of",
+    "that output, not a test of it.",
+    "",
+    "expected_note_ids is what makes retrieval recall computable without a",
+    "human or an LLM judge. Populate it by hand against the real corpus in the",
+    "local file; the ids here are illustrative.",
+    "",
+    "Category D questions are STRUCTURED QUERIES wearing a natural-language",
+    "coat. They are scored and then excluded from the headline comparison —",
+    "they exist to catch a specific way the evaluation could be wrong. If",
+    "retrieval's losses concentrate in D, the harness is working and the",
+    "finding is 'this class of question wants a tool call', which is a Phase E",
+    "conclusion rather than a Phase C one."
+  ],
+  "categories": {
+    "A": "per-opportunity — the brief's home turf; retrieval must not LOSE here",
+    "B": "cross-corpus detail — one thing said once, somewhere (next_steps.md §3 trigger 1)",
+    "C": "cross-opportunity synthesis — patterns across many opportunities",
+    "D": "structured queries in disguise — really SQL; excluded from the headline"
+  },
+  "questions": [
+    {
+      "id": "A-01",
+      "category": "A",
+      "question": "Prepare me for the next interview at Acme.",
+      "scope_opportunity_names": ["Acme"],
+      "expected_note_ids": [],
+      "expected_answer": "TODO — write from the database before the first run.",
+      "notes": ""
+    },
+    {
+      "id": "A-02",
+      "category": "A",
+      "question": "What is the gap between my background and the Globex role?",
+      "scope_opportunity_names": ["Globex"],
+      "expected_note_ids": [],
+      "expected_answer": "TODO — needs the profile documents; a brief without them cannot answer this at all.",
+      "notes": "tests that the profile half of the context is actually present"
+    },
+    {
+      "id": "A-03",
+      "category": "A",
+      "question": "How did the last Initech conversation go, and what should I correct next time?",
+      "scope_opportunity_names": ["Initech"],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": ""
+    },
+    {
+      "id": "A-04",
+      "category": "A",
+      "question": "What has Acme told me about compensation, and when?",
+      "scope_opportunity_names": ["Acme"],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "supersession: later statements should win, and the answer should say so"
+    },
+    {
+      "id": "A-05",
+      "category": "A",
+      "question": "Who will I be talking to at Northwind and what do they care about?",
+      "scope_opportunity_names": ["Northwind"],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": ""
+    },
+    {
+      "id": "A-06",
+      "category": "A",
+      "question": "Is the Contoso role remote, and how do I know?",
+      "scope_opportunity_names": ["Contoso"],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "work_mode is the column that actually gates this search (phase_b_plan.md §0)"
+    },
+
+    {
+      "id": "B-01",
+      "category": "B",
+      "question": "Who asked about Kafka?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "next_steps.md §3 trigger 1, verbatim. THE tripwire for chunk overlap: check whether the retrieved chunk contains the QUESTION turn or only the answer."
+    },
+    {
+      "id": "B-02",
+      "category": "B",
+      "question": "Where did anyone mention an equity refresh?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "next_steps.md §3 trigger 1, verbatim"
+    },
+    {
+      "id": "B-03",
+      "category": "B",
+      "question": "Which conversations raised on-call expectations?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": ""
+    },
+    {
+      "id": "B-04",
+      "category": "B",
+      "question": "Has anyone asked about my fintech experience?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "next_steps.md §2 names this as a pattern Granola structurally cannot see"
+    },
+    {
+      "id": "B-05",
+      "category": "B",
+      "question": "Did anyone describe their team's size or composition?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "phase_b_plan.md Commit 1 measured that transcripts carry OTHER people's titles and team composition far more often than the role's own title"
+    },
+    {
+      "id": "B-06",
+      "category": "B",
+      "question": "Where was a specific technology I have never used brought up?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "needs the profile AND the corpus — the hardest shape in the set"
+    },
+
+    {
+      "id": "C-01",
+      "category": "C",
+      "question": "Which skill gap comes up most often across all my conversations?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "next_steps.md §2 — the defensible cross-opportunity layer"
+    },
+    {
+      "id": "C-02",
+      "category": "C",
+      "question": "Am I stalling at a particular interview stage?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "partly structured (status_changes) and partly not — deliberately mixed"
+    },
+    {
+      "id": "C-03",
+      "category": "C",
+      "question": "What does the evidence say about full-time versus contract?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": ""
+    },
+    {
+      "id": "C-04",
+      "category": "C",
+      "question": "Which questions have I been asked in more than one interview?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "summaries may be enough here; worth knowing if they are"
+    },
+
+    {
+      "id": "D-01",
+      "category": "D",
+      "question": "Which open roles have had no activity in the last 21 days?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO — compute it with the SQL below and paste the answer.",
+      "notes": "SQL: max(occurred_at) GROUP BY opportunity_id. TODO_features.md names this exact question as the counter-example."
+    },
+    {
+      "id": "D-02",
+      "category": "D",
+      "question": "How many opportunities are at the interviewing stage?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "SQL: count(*) FILTER (WHERE status='interviewing')"
+    },
+    {
+      "id": "D-03",
+      "category": "D",
+      "question": "Which company have I had the most conversations with?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "SQL: count(*) GROUP BY company_id ORDER BY count DESC LIMIT 1"
+    },
+    {
+      "id": "D-04",
+      "category": "D",
+      "question": "What is the median time from first contact to a rejection?",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO",
+      "notes": "SQL over status_changes. An embedding search answers this worse AND slower."
+    }
+  ]
+}

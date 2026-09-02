@@ -19,6 +19,8 @@ import {
   createContact,
   createEmail,
   createNote,
+  extractNote,
+  getHealth,
   getOpportunity,
   queryKeys,
   updateCompany,
@@ -32,16 +34,19 @@ import {
   type EmailCreate,
   type Note,
   type NoteCreate,
+  type NoteExtractRun,
   type OpportunityDetail,
   type OpportunityUpdate,
   type TimelineEvent,
 } from "../lib/api";
 import { opportunitySlug } from "../lib/display";
+import { PROPOSAL_SKIP_REASON_LABELS } from "../lib/enums";
 import { buildMockOpportunityDetail } from "../components/DetailMock";
 import DetailHeader from "../components/DetailHeader";
 import JdPanel from "../components/JdPanel";
 import ContactsPanel from "../components/ContactsPanel";
 import ActivityTimeline from "../components/ActivityTimeline";
+import ProposalsPanel from "../components/ProposalsPanel";
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -74,6 +79,26 @@ const AREA_LABELS: Record<string, string> = {
   notes: "Notes / meetings (WP1.2)",
   emails: "Emails (WP1.3)",
 };
+
+/** One line summarising what an extraction run did — the two funnels kept
+ * separate, because collapsing them hides which half of the pipeline worked.
+ *
+ * A DROP is the evidence check refusing a value the model could not quote from
+ * the note; a SKIP is a question that is already settled (rejected before, or
+ * already the column's value). Low yield on a late-stage note is the CORRECT
+ * answer, not a broken prompt — the facts were stated two conversations
+ * earlier — so this line reports both rather than only the count of proposals.
+ */
+function extractSummary(run: NoteExtractRun): string {
+  const parts = [`${run.created.length} proposed`];
+  if (run.replaced) parts.push(`${run.replaced} replaced`);
+  if (run.skipped.length) {
+    const reasons = [...new Set(run.skipped.map((s) => PROPOSAL_SKIP_REASON_LABELS[s.reason]))];
+    parts.push(`${run.skipped.length} skipped (${reasons.join(", ")})`);
+  }
+  if (run.dropped.length) parts.push(`${run.dropped.length} dropped — no evidence in the note`);
+  return `${run.model}, prompt v${run.prompt_version} — ${parts.join(" · ")}`;
+}
 
 export default function OpportunityDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -288,6 +313,22 @@ export default function OpportunityDetailPage() {
     },
   });
 
+  // Extraction needs an sk-ant- key. Health is already fetched on app load and
+  // on the sync page, so this is a cache read in practice rather than a third
+  // request — and it lets the button explain itself instead of 503-ing.
+  const healthQuery = useQuery({ queryKey: queryKeys.health, queryFn: getHealth });
+
+  const [lastRun, setLastRun] = useState<string | null>(null);
+  const extractMutation = useMutation({
+    mutationFn: (noteId: number) => extractNote(noteId),
+    onSuccess: (run) => {
+      setLastRun(extractSummary(run));
+      // The run created proposals; nothing was written to any column, so the
+      // opportunity itself is untouched and only the proposal list is stale.
+      queryClient.invalidateQueries({ queryKey: queryKeys.proposals(oppId) });
+    },
+  });
+
   // Every mutation on this page can fail for reasons the 501-fallback does not
   // cover (backend down, 404, validation). Without this, a failed inline edit
   // just reverts to the cached value and reads as a successful save. Same
@@ -299,6 +340,7 @@ export default function OpportunityDetailPage() {
       ["Update contact", updateContactMutation] as const,
       ["Add note", addNoteMutation] as const,
       ["Add email", addEmailMutation] as const,
+      ["Extract", extractMutation] as const,
     ] as const
   )
     .filter(([, m]) => m.isError)
@@ -360,6 +402,21 @@ export default function OpportunityDetailPage() {
         onPatchCompany={(companyId, body) => patchCompanyMutation.mutate({ companyId, body })}
       />
 
+      {/* Full width and above the fold: this is a decision queue, and it
+          renders nothing at all when there is nothing pending. Putting it in a
+          column beside the timeline would cramp the before → after diff and
+          bury it under activity on a busy opportunity. */}
+      <ProposalsPanel opportunity={opportunity} />
+
+      {lastRun && (
+        <div className="flex items-start justify-between gap-3 rounded-md border border-violet-200 bg-violet-50 p-2 text-xs text-violet-800">
+          <span>{lastRun}</span>
+          <button type="button" onClick={() => setLastRun(null)} className="text-violet-500">
+            dismiss
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="flex flex-col gap-4 lg:col-span-2">
           <JdPanel
@@ -381,6 +438,13 @@ export default function OpportunityDetailPage() {
             contacts={opportunity.contacts}
             onAddNote={(body) => addNoteMutation.mutate(body)}
             onAddEmail={(body) => addEmailMutation.mutate(body)}
+            onExtractNote={(noteId) => extractMutation.mutate(noteId)}
+            extractingNoteId={extractMutation.isPending ? extractMutation.variables : null}
+            extractDisabledReason={
+              healthQuery.data && !healthQuery.data.anthropic_configured
+                ? "Set ANTHROPIC_API_KEY in backend/.env to extract fields"
+                : null
+            }
           />
         </div>
         <ContactsPanel

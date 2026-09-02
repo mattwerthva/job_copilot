@@ -13,6 +13,8 @@ Split per domain so parallel agents never edit the same file:
     emails.py         WP1.3  manual emails
     timeline.py       WP1.2  the merged activity timeline + opportunity detail
     granola.py        WP1.4  read-only Granola sync (uses app/granola_client.py)
+    extract.py        PhB.1  LLM extraction; NO SQL, no writes, pure (note -> fields)
+    proposals.py      PhB.2  field_proposals + the accept/reject gate
 
 Import DAG (keep it acyclic — do not add an edge that reverses one of these):
 
@@ -21,6 +23,9 @@ Import DAG (keep it acyclic — do not add an edge that reverses one of these):
     emails ────────┘
     notes ←──────────── granola
     opportunities ←──── notes        (attach → create-new-opportunity)
+    extract ──────────┐
+    notes ────────────┼─→ proposals  (accept writes THROUGH opportunities;
+    opportunities ────┘               proposals never UPDATEs those tables)
 
 i.e. `opportunities.py` and `emails.py` import NO sibling service module.
 """

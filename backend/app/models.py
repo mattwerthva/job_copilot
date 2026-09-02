@@ -28,6 +28,9 @@ from app.enums import (
     MeetingType,
     OpportunityKind,
     OpportunitySource,
+    ProposalSkipReason,
+    ProposalStatus,
+    ProposalTarget,
     Source,
     Status,
     SyncStatus,
@@ -775,6 +778,90 @@ class ExtractionResult(BaseModel):
     #: the result came from a fixture rather than a live call.
     input_tokens: int | None = None
     output_tokens: int | None = None
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Field proposals — the human gate (Phase B, Commit 2)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class ProposalOut(BaseModel):
+    """One `field_proposals` row, plus the two note columns the panel shows.
+
+    `current_value` is the AUDIT SNAPSHOT taken when the model was asked — it is
+    deliberately not what the review UI renders as "before". That comes live
+    from the opportunity payload the detail page already holds, so the diff and
+    the field editor above it cannot disagree on screen. This column is here so
+    a proposal that looks strange three weeks later can say what it was
+    proposed against.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    note_id: int
+    opportunity_id: int
+    #: Which table an accept writes to. `company` means `target_id` is a
+    #: `companies.id`, not an `opportunities.id` — see `enums.FIELD_TARGETS`.
+    target: ProposalTarget
+    target_id: int
+    field: ExtractableField
+    current_value: str | None = None
+    proposed_value: str
+    evidence: str
+    status: ProposalStatus
+    model: str
+    prompt_version: int
+    created_at: datetime
+    decided_at: datetime | None = None
+    #: Joined from `notes`, so the panel can say WHICH conversation said this
+    #: without a second request. Yield tracks the note's stage in the process,
+    #: so the date is the closest thing to a stage label until one exists
+    #: (`next_steps.md` §7).
+    note_title: str | None = None
+    note_occurred_at: datetime | None = None
+
+
+class SkippedProposal(BaseModel):
+    """A verified field that never became a pending row, and why.
+
+    Distinct from `DroppedField`, and the distinction is the review budget: a
+    DROP is the model failing our evidence check, a SKIP is the check passing on
+    a value that is not worth a human's attention. Both counted, neither silent.
+    """
+
+    field: ExtractableField
+    value: str
+    reason: ProposalSkipReason
+
+
+class ProposalCreateResult(BaseModel):
+    """What `services.proposals.create_from_extraction` did with one extraction."""
+
+    note_id: int
+    #: New pending rows, ready to review.
+    created: list[ProposalOut] = Field(default_factory=list)
+    #: Pending rows a newer prompt version replaced. Nobody had decided on them,
+    #: so the newer prompt's opinion wins and nothing is lost.
+    replaced: int = 0
+    skipped: list[SkippedProposal] = Field(default_factory=list)
+
+
+class NoteExtractRun(ProposalCreateResult):
+    """`POST /api/notes/{id}/extract` — one live call, and what it became.
+
+    The two funnels are reported separately on purpose. `dropped` is Commit 1's
+    evidence check refusing a value the model could not quote; `skipped` is
+    Commit 2 declining to ask a question that is already settled. Reading them
+    as one number would hide which half of the pipeline is doing the work —
+    which is precisely the reading Commit 3's bulk summary needs.
+    """
+
+    model: str = ""
+    prompt_version: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    dropped: list[DroppedField] = Field(default_factory=list)
 
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -120,15 +120,20 @@ def build_user_prompt(note: dict) -> str:
 # ── Verification ─────────────────────────────────────────────────────────────
 
 
-def _normalise(text: str) -> str:
-    """Collapse whitespace and case for evidence comparison.
+def normalise(text: str) -> str:
+    """Collapse whitespace and case for comparison.
 
-    NOT a fuzzy match — the check must still fail on invented text. It absorbs
-    exactly the differences a faithful copy legitimately picks up: rendered
-    transcripts wrap lines and carry speaker labels, so a quote copied across a
-    line break differs from the source by whitespace alone. Without this the
-    check rejects good proposals for a reason that has nothing to do with
-    whether the model made the value up.
+    NOT a fuzzy match — the evidence check must still fail on invented text. It
+    absorbs exactly the differences a faithful copy legitimately picks up:
+    rendered transcripts wrap lines and carry speaker labels, so a quote copied
+    across a line break differs from the source by whitespace alone. Without
+    this the check rejects good proposals for a reason that has nothing to do
+    with whether the model made the value up.
+
+    PUBLIC because Commit 2 needs the SAME rule for a different job: a rejected
+    value is remembered under this normalisation, so re-proposing "Remote"
+    after "remote" was rejected is suppressed rather than asked again. One
+    definition, two call sites — see `services/proposals.py`.
     """
     return " ".join(text.split()).casefold()
 
@@ -150,7 +155,7 @@ def verify(
     is what the human gate in Commit 2 is for. Do not let the check's existence
     talk you into trusting the output.
     """
-    haystack = _normalise(source_text)
+    haystack = normalise(source_text)
     kept: list[ExtractedField] = []
     dropped: list[DroppedField] = []
     seen: set[ExtractableField] = set()
@@ -170,7 +175,7 @@ def verify(
             reason = DropReason.DUPLICATE_FIELD
         elif closed_set is not None and value.lower() not in {m.value for m in closed_set}:
             reason = DropReason.INVALID_ENUM
-        elif _normalise(evidence) not in haystack:
+        elif normalise(evidence) not in haystack:
             reason = DropReason.NO_EVIDENCE
 
         if reason is not None:

@@ -18,6 +18,25 @@ interface ActivityTimelineProps {
   contacts: Contact[];
   onAddNote: (body: NoteCreate) => void;
   onAddEmail: (body: EmailCreate) => void;
+  /** Read this note with the LLM and propose field values (Phase B).
+   *
+   * A BUTTON, never an effect that fires on render: it makes a paid API call,
+   * so it happens when a human asks for it. Same rule the JD fetch follows —
+   * and the same reason, that the thing which goes wrong is not an error, it
+   * is a plausible wrong answer arriving unasked. */
+  onExtractNote?: (noteId: number) => void;
+  /** Which note's extraction is in flight, so only that card shows as busy. */
+  extractingNoteId?: number | null;
+  /** Non-null disables the buttons and explains why (e.g. no API key). */
+  extractDisabledReason?: string | null;
+}
+
+/** Everything the note/meeting cards need to offer extraction. Bundled so the
+ * three props travel together rather than being threaded one at a time. */
+interface ExtractControls {
+  onExtract?: (noteId: number) => void;
+  extractingNoteId?: number | null;
+  disabledReason?: string | null;
 }
 
 function fmt(iso: string): string {
@@ -29,7 +48,15 @@ export default function ActivityTimeline({
   contacts,
   onAddNote,
   onAddEmail,
+  onExtractNote,
+  extractingNoteId,
+  extractDisabledReason,
 }: ActivityTimelineProps) {
+  const extract: ExtractControls = {
+    onExtract: onExtractNote,
+    extractingNoteId,
+    disabledReason: extractDisabledReason,
+  };
   const [openForm, setOpenForm] = useState<"none" | "note" | "email">("none");
 
   return (
@@ -78,7 +105,7 @@ export default function ActivityTimeline({
       <ol className="mt-4 flex flex-col gap-3">
         {timeline.length === 0 && <p className="text-sm text-slate-400">No activity yet.</p>}
         {timeline.map((event) => (
-          <TimelineRow key={event.id} event={event} />
+          <TimelineRow key={event.id} event={event} extract={extract} />
         ))}
       </ol>
     </div>
@@ -89,29 +116,59 @@ function TimelineCard({
   label,
   date,
   accent,
+  action,
   children,
 }: {
   label: string;
   date: string;
   accent: string;
+  /** Optional per-card control, rendered beside the date. */
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <li className={`rounded-md p-3 ${accent}`}>
       <div className="mb-1 flex items-center justify-between text-xs text-slate-500">
         <span className="font-semibold">{label}</span>
-        <span>{fmt(date)}</span>
+        <div className="flex items-center gap-2">
+          {action}
+          <span>{fmt(date)}</span>
+        </div>
       </div>
       {children}
     </li>
   );
 }
 
-function TimelineRow({ event }: { event: TimelineEvent }) {
+/** "Extract fields" for one note. Renders nothing when the page did not supply
+ * a handler, so the timeline still works everywhere it is used without one. */
+function ExtractButton({ noteId, extract }: { noteId: number; extract: ExtractControls }) {
+  if (!extract.onExtract) return null;
+  const busy = extract.extractingNoteId === noteId;
+  const disabled = busy || Boolean(extract.disabledReason);
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      title={extract.disabledReason ?? "Read this note and propose field values"}
+      onClick={() => extract.onExtract?.(noteId)}
+      className="rounded border border-violet-300 px-1.5 py-0.5 text-[11px] text-violet-700 hover:bg-violet-50 disabled:opacity-40"
+    >
+      {busy ? "Reading…" : "Extract fields"}
+    </button>
+  );
+}
+
+function TimelineRow({ event, extract }: { event: TimelineEvent; extract: ExtractControls }) {
   switch (event.type) {
     case "note":
       return (
-        <TimelineCard label="Note" date={event.occurred_at} accent="bg-slate-100">
+        <TimelineCard
+          label="Note"
+          date={event.occurred_at}
+          accent="bg-slate-100"
+          action={<ExtractButton noteId={event.note.id} extract={extract} />}
+        >
           {event.note.title && <p className="font-medium">{event.note.title}</p>}
           {event.note.body && (
             <ClampedText raw={event.note.body}>
@@ -125,7 +182,12 @@ function TimelineRow({ event }: { event: TimelineEvent }) {
         ? `Meeting · ${MEETING_TYPE_LABELS[event.note.meeting_type]}`
         : "Meeting";
       return (
-        <TimelineCard label={meetingLabel} date={event.occurred_at} accent="bg-indigo-50">
+        <TimelineCard
+          label={meetingLabel}
+          date={event.occurred_at}
+          accent="bg-indigo-50"
+          action={<ExtractButton noteId={event.note.id} extract={extract} />}
+        >
           {event.note.title && <p className="font-medium">{event.note.title}</p>}
           {event.note.body && (
             <ClampedText raw={event.note.body}>

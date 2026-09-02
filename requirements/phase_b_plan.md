@@ -328,17 +328,102 @@ correct fields to avoid one bad one, and they will stop reading.
 That third one is the same lesson as Granola's `force_refresh`: the gate cannot
 see *our own* pipeline changing, so version the pipeline and compare.
 
+### Two keys, because they do two different jobs
+
+The rules above use "the same value" twice and they do not mean the same scope.
+Kept apart in the schema so neither drifts into the other:
+
+| | key | why |
+|---|---|---|
+| **uniqueness** | `(note_id, field) WHERE status='pending'` | one note states a field once; two competing pending rows make per-field approval incoherent — accepting both means one silently overwrites the other |
+| **suppression** | `(note_id, field, value_key) WHERE status='rejected'` | rule 1, as written above |
+
+Uniqueness is per-NOTE and not per-opportunity **on purpose.** Collapsing
+pending proposals across the notes of one opportunity is *supersession*, and
+supersession is exactly what `next_steps.md` §7 parks for Phase C — it needs the
+assemble-an-opportunity's-full-history machinery the prep brief needs. Per-note
+data with per-opportunity uniqueness would be half-building the parked feature
+and calling it an index.
+
+`value_key` is the normalised proposed value (`extract.normalise` — whitespace
+collapsed, case folded). Keyed on the raw string instead, "Remote" after a
+rejected "remote" sails straight through, and rule 1's failure mode arrives
+through a capitalisation.
+
+### The third suppression rule, which rule 2 implies
+
+If the proposed value **already equals** what the column holds, there is no
+change, so there is nothing to decide. Skip it, counted as `MATCHES_CURRENT`.
+
+This is why an **accepted** value needs no memory of its own: accepting wrote
+the column, and the column is the memory. It also catches a value typed in by
+hand that never saw a proposal — a better rule than "suppress accepted values"
+for exactly that reason.
+
+### Clearing a bad batch must carry a status predicate
+
+Commit 3's `DELETE ... WHERE prompt_version = N` deletes the rejected rows too,
+and every refused value comes straight back on the next pass. Always:
+
+```sql
+DELETE FROM field_proposals WHERE prompt_version = N AND status = 'pending';
+```
+
+Decided rows are the human's, not the model's batch.
+
 ### Work
 - migration `0007`: `field_proposals`, plus `notes.extracted_at` /
   `notes.extraction_version`
 - `services/proposals.py`: create, list pending, accept (→ service layer write),
   reject
-- routes: `GET /api/proposals`, `POST /api/proposals/{id}/accept|reject`
+- routes: `GET /api/opportunities/{id}/proposals`,
+  `POST /api/proposals/{id}/accept|reject`, and
+  `POST /api/notes/{id}/extract` — **added to this commit**, because without a
+  trigger nothing in Commit 2 can create a proposal from the UI and the only way
+  to verify it is hand-inserted rows. Commit 3's bulk pass then loops the thing
+  that already exists rather than being a second code path. It is *not* the
+  per-opportunity extraction parked in `next_steps.md` §7 — same per-note call
+  Commit 1 built, only human-invoked
 - UI: a review panel on the opportunity detail page — field, current → proposed,
-  the evidence quote, accept / reject
+  the evidence quote, accept / reject; full width under the header, and rendering
+  nothing at all when there is nothing pending
 - mirrors: `models.py` ↔ `api.ts` in the same commit
 - tests: accepting writes through the service layer; rejecting is remembered;
   a populated column produces a change proposal, not a silent write
+
+### Measured on the first live run, 2026-08-31
+
+One real note (10.3K chars, an early-stage screen) at `claude-opus-5` /
+`effort: medium`: 5,756 input + 573 output tokens, **all six fields proposed,
+none dropped**, every one a fill against an empty column. Consistent with §8's
+calibration and with the stage-tracks-yield finding — this was an early note.
+
+Rejecting one field and re-extracting the same note confirmed rule 1
+(`already_rejected`) and the replace-the-pending-row behaviour (4 replaced).
+
+**It also surfaced the one gap in `MATCHES_CURRENT`, and it is worth writing
+down rather than fixing by guessing.** A `location` was accepted; the same note
+re-extracted proposed the same place with a qualifier appended — the shape is
+`"<region> area"` → `"<region> area preferred"`. Not an exact match, so it is
+not suppressed, and a settled field is back in the review queue as a *change*
+proposal.
+
+Leaving it alone, deliberately:
+
+- it only fires on **re-extraction of the same note**, which in normal operation
+  happens only on a prompt-version bump — not on every sync
+- the near-miss is *visible*: the panel shows it as "replaces" with the current
+  value struck through, so the human judges it in a second rather than being
+  misled
+- the obvious fix — a containment or fuzzy comparison — would also suppress
+  `"Austin"` → `"Austin, TX"`, which is a real improvement you want to see. The
+  cure is worse
+
+**Commit 3 is where this gets decided on evidence:** the bulk pass over 87 notes
+will show how often near-miss variants of an accepted value recur. If it is
+common, the answer is probably to key the memory on the *target* rather than the
+note (so a decision about the role covers every conversation about it) — not to
+loosen the comparison.
 
 ---
 

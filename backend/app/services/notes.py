@@ -447,6 +447,28 @@ def dismiss_note(note_id: int) -> NoteOut | None:
     return NoteOut(**row) if row else None
 
 
+def mark_extracted(note_id: int, prompt_version: int) -> None:
+    """Stamp `extracted_at` / `extraction_version` (migration 0007).
+
+    THE PROCESSING-STATE COLUMN, and it versions the PROMPT rather than the
+    note. Notes are effectively immutable once synced; prompts are what
+    iterate, so a gate that only watched the note could never see our own
+    pipeline change and would report every note as done forever. Same lesson as
+    Granola's `force_refresh`, one layer up.
+
+    What it buys: "what still needs processing?" is a query —
+    `WHERE extraction_version IS NULL OR extraction_version < :current` — which
+    is what makes Commit 3's bulk pass resumable instead of all-or-nothing.
+
+    Owned by this module because it writes `notes`; called from
+    `services.proposals`, which owns the extraction loop but not this table.
+    """
+    execute(
+        "UPDATE notes SET extracted_at = now(), extraction_version = %s WHERE id = %s",
+        (prompt_version, note_id),
+    )
+
+
 def upsert_external_note(
     payload: NoteCreate, force_refresh: bool = False
 ) -> tuple[NoteOut, SyncStatus]:

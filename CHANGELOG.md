@@ -20,6 +20,17 @@ a framework that abstracts it (`requirements/next_steps.md` §6).
   pass, and retired a RAG trigger that had become factually false (see
   `requirements/next_steps.md` §3).
 - Planned Phase B: [`requirements/phase_b_plan.md`](requirements/phase_b_plan.md).
+- **Phase B commit 1 — the extraction seam.** One note in, verified field values
+  out, nothing written. Each value carries an evidence quote instead of a
+  confidence score, and a value whose quote is not in the note is dropped: a
+  quote is checkable by code and a number is not.
+- **Phase B commit 2 — proposals and the human gate.** Extracted values land in
+  `field_proposals` and are accepted or rejected **one field at a time**, with a
+  before → after diff on the opportunity page. Accepting writes through the
+  existing service layer, so the LLM is the fourth writer through the same door
+  as the form, not a fifth path around it. A rejected value is never proposed
+  again — the rejected row is the memory, and that rule is what keeps the panel
+  worth reading.
 
 ---
 

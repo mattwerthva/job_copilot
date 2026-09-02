@@ -8,10 +8,14 @@
 // other agents.**
 
 import type {
+  ExtractableField,
   Kind,
   MeetingType,
   OpportunitySource,
   OpportunityKind,
+  ProposalSkipReason,
+  ProposalStatus,
+  ProposalTarget,
   Source,
   Status,
   SyncLookback,
@@ -448,6 +452,79 @@ export interface GranolaSyncResult {
   skipped_reason: string | null;
 }
 
+// ── Field proposals (Phase B) ───────────────────────────────────────────────
+
+/**
+ * One field value an LLM read out of a conversation, waiting for a human.
+ *
+ * `current_value` is an AUDIT SNAPSHOT of what the column held when the model
+ * was asked — deliberately NOT what the review panel renders as "before".
+ * That comes live off the `OpportunityDetail` the page already has cached, so
+ * the diff and the field editor above it cannot disagree on screen. Rendering
+ * this instead would show a strikethrough of a value that is no longer there
+ * the moment you edit the field by hand.
+ *
+ * `evidence` is the verbatim span the value was read from, and it replaces a
+ * confidence score: a quote is checkable (the backend drops any proposal whose
+ * quote is not in the note) and a number is not.
+ */
+export interface FieldProposal {
+  id: number;
+  note_id: number;
+  opportunity_id: number;
+  /** `company` means `target_id` is a companies.id, not an opportunities.id. */
+  target: ProposalTarget;
+  target_id: number;
+  field: ExtractableField;
+  current_value: string | null;
+  proposed_value: string;
+  evidence: string;
+  status: ProposalStatus;
+  model: string;
+  prompt_version: number;
+  created_at: IsoDateTime;
+  decided_at: IsoDateTime | null;
+  /** Joined from the note, so the panel can say which conversation said this. */
+  note_title: string | null;
+  note_occurred_at: IsoDateTime | null;
+}
+
+/** A verified field that was not worth asking about, and why. */
+export interface SkippedProposal {
+  field: ExtractableField;
+  value: string;
+  reason: ProposalSkipReason;
+}
+
+/** A field the model returned that failed the evidence check. */
+export interface DroppedField {
+  field: ExtractableField;
+  value: string;
+  evidence: string;
+  reason: "no_evidence" | "empty_value" | "invalid_enum" | "duplicate_field";
+}
+
+/**
+ * `POST /api/notes/{id}/extract` — one live model call, and what it became.
+ *
+ * `dropped` and `skipped` are separate on purpose: a DROP is the evidence
+ * check refusing a value the model could not quote, a SKIP is a settled
+ * question not being asked again. Collapsing them into one number would hide
+ * which half of the pipeline is doing the work.
+ */
+export interface NoteExtractRun {
+  note_id: number;
+  created: FieldProposal[];
+  /** How many of `created` displaced an earlier pending row for the same field. */
+  replaced: number;
+  skipped: SkippedProposal[];
+  dropped: DroppedField[];
+  model: string;
+  prompt_version: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+}
+
 export interface DeleteResult {
   deleted: boolean;
   id: number;
@@ -599,6 +676,30 @@ export const updateEmail = (id: number, body: EmailUpdate) =>
 
 export const deleteEmail = (id: number) => del<DeleteResult>(`/emails/${id}`);
 
+// ── Field proposals (Phase B) ───────────────────────────────────────────────
+
+/** Pending proposals for one opportunity, oldest conversation first.
+ *
+ * `include_decided` adds the accepted and rejected rows. The rejected ones are
+ * the memory that stops a value being offered again, so reading them back is
+ * how "why is it not proposing X?" gets answered. */
+export const listProposals = (opportunityId: number, params?: { include_decided?: boolean }) =>
+  get<FieldProposal[]>(`/opportunities/${opportunityId}/proposals${qs({ ...params })}`);
+
+/** Write the proposed value through the service layer. 409 if already decided. */
+export const acceptProposal = (id: number) => post<FieldProposal>(`/proposals/${id}/accept`);
+
+/** Refuse the value, permanently — this is what stops it being re-proposed. */
+export const rejectProposal = (id: number) => post<FieldProposal>(`/proposals/${id}/reject`);
+
+/** Read one note with the LLM and turn the result into proposals.
+ *
+ * MAKES A PAID API CALL, so it is only ever a button a human presses — never
+ * an effect that fires on render, same rule as the JD fetch. 503 when no
+ * `ANTHROPIC_API_KEY` is configured; gate the button on
+ * `health.anthropic_configured`. */
+export const extractNote = (noteId: number) => post<NoteExtractRun>(`/notes/${noteId}/extract`);
+
 // ── Funnel ──────────────────────────────────────────────────────────────────
 
 export const getFunnel = () => get<Funnel>("/funnel");
@@ -628,6 +729,13 @@ export const getGranolaInbox = (params?: { include_dismissed?: boolean }) =>
 //                                         timeline lives there) + `inbox`
 //   status change                       → invalidate `opportunities`, `funnel`
 //                                         and `opportunity(id)`
+//   accept a field proposal             → invalidate `proposals(id)` PLUS what
+//                                         the write touched: `opportunity(id)`,
+//                                         or for a company_blurb also
+//                                         `companies` + `opportunities`, since
+//                                         an employer is shared by every role
+//                                         at it. Invalidate what the write
+//                                         touched, not what the button is near.
 
 export const queryKeys = {
   health: ["health"] as const,
@@ -640,6 +748,7 @@ export const queryKeys = {
   opportunity: (id: number) => ["opportunity", id] as const,
   companies: ["companies"] as const,
   jdSuggestions: (id: number) => ["jd-suggestions", id] as const,
+  proposals: (id: number) => ["proposals", id] as const,
   contacts: ["contacts"] as const,
   funnel: ["funnel"] as const,
   inbox: (params?: { include_dismissed?: boolean }) => ["granola-inbox", params ?? {}] as const,

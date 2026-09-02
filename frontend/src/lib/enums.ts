@@ -154,3 +154,59 @@ export const SYNC_LOOKBACK_LABELS: Record<SyncLookback, string> = {
 /** Discriminator for the merged activity timeline (see `TimelineEvent` in api.ts). */
 export const TIMELINE_EVENT_TYPES = ["note", "meeting", "email", "status_change"] as const;
 export type TimelineEventType = (typeof TIMELINE_EVENT_TYPES)[number];
+
+// ── Field proposals (Phase B) ───────────────────────────────────────────────
+
+/**
+ * Which column an LLM proposal may target. A CLOSED SET on purpose: it rides
+ * in the extraction request as a JSON-Schema enum, so the model is
+ * structurally incapable of proposing a column with no home here.
+ *
+ * `company_blurb` is the odd one — it targets `companies.blurb`, not an
+ * `opportunities` column. The backend records which table it means on the
+ * proposal row (`target`), so nothing on this side has to know the mapping.
+ */
+export const EXTRACTABLE_FIELDS = [
+  "job_title",
+  "location",
+  "work_mode",
+  "salary",
+  "source",
+  "company_blurb",
+] as const;
+export type ExtractableField = (typeof EXTRACTABLE_FIELDS)[number];
+
+export const EXTRACTABLE_FIELD_LABELS: Record<ExtractableField, string> = {
+  job_title: "Job title",
+  location: "Location",
+  work_mode: "Work mode",
+  salary: "Salary",
+  source: "Lead source",
+  company_blurb: "Company blurb",
+};
+
+/** Which table an accepted proposal writes to. */
+export const PROPOSAL_TARGETS = ["opportunity", "company"] as const;
+export type ProposalTarget = (typeof PROPOSAL_TARGETS)[number];
+
+/**
+ * Where a proposal is in the human gate. A `rejected` row IS the memory that
+ * stops the value being offered again — there is no second table — so the
+ * review panel must never treat rejecting as merely dismissing.
+ */
+export const PROPOSAL_STATUSES = ["pending", "accepted", "rejected"] as const;
+export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
+
+/** Why a verified field never became a proposal. Shown in the extract summary. */
+export const PROPOSAL_SKIP_REASONS = [
+  "already_rejected",
+  "matches_current",
+  "no_target",
+] as const;
+export type ProposalSkipReason = (typeof PROPOSAL_SKIP_REASONS)[number];
+
+export const PROPOSAL_SKIP_REASON_LABELS: Record<ProposalSkipReason, string> = {
+  already_rejected: "already rejected",
+  matches_current: "already the current value",
+  no_target: "nothing to write to",
+};

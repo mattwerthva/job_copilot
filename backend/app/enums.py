@@ -266,3 +266,78 @@ class DropReason(StrEnum):
     EMPTY_VALUE = "empty_value"
     INVALID_ENUM = "invalid_enum"
     DUPLICATE_FIELD = "duplicate_field"
+
+
+class ProposalTarget(StrEnum):
+    """`field_proposals.target` — which TABLE an accepted proposal writes to.
+
+    Five of the six extractable fields are `opportunities` columns. `blurb`
+    is not, and this is the column that says so on every row rather than
+    leaving it to be re-derived at accept time.
+    """
+
+    OPPORTUNITY = "opportunity"
+    COMPANY = "company"
+
+
+#: For every extractable field: the table it writes, and the COLUMN NAME in
+#: that table. The only place `company_blurb`'s asymmetry is expressed — the
+#: enum member is `company_blurb`, the column is `companies.blurb`.
+#:
+#: Three consumers, all in `services/proposals.py`: resolving `target` /
+#: `target_id` when a proposal is created, reading `current_value` at the same
+#: moment, and choosing `OpportunityUpdate` vs `CompanyUpdate` on accept.
+#: Adding a seventh extractable field is one row here plus a prompt bump.
+FIELD_TARGETS: dict[ExtractableField, tuple[ProposalTarget, str]] = {
+    ExtractableField.JOB_TITLE: (ProposalTarget.OPPORTUNITY, "job_title"),
+    ExtractableField.LOCATION: (ProposalTarget.OPPORTUNITY, "location"),
+    ExtractableField.WORK_MODE: (ProposalTarget.OPPORTUNITY, "work_mode"),
+    ExtractableField.SALARY: (ProposalTarget.OPPORTUNITY, "salary"),
+    ExtractableField.SOURCE: (ProposalTarget.OPPORTUNITY, "source"),
+    ExtractableField.COMPANY_BLURB: (ProposalTarget.COMPANY, "blurb"),
+}
+
+
+class ProposalStatus(StrEnum):
+    """`field_proposals.status` — where a proposal is in the human gate.
+
+    A REJECTED ROW IS THE MEMORY. There is no second table of refused values:
+    the insert path queries this one, and a rejected `(note, field, value)` is
+    never offered again (`phase_b_plan.md`, Commit 2, re-extraction rule 1).
+
+    The consequence lands on Commit 3, so it is written here too: clearing a
+    bad batch is `DELETE ... WHERE prompt_version = N AND status = 'pending'`.
+    Run without that second predicate it deletes the human's decisions, and
+    every rejected value comes straight back on the next pass.
+    """
+
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
+class ProposalSkipReason(StrEnum):
+    """Why a VERIFIED extracted field never became a pending proposal.
+
+    Distinct from `DropReason`, and the distinction is the whole review budget:
+    a drop is the model failing our check, a skip is the check passing on a
+    value that is not worth a human's attention. Both are counted, neither is
+    silent.
+
+    * ALREADY_REJECTED — this exact value was refused on this note before.
+                         THE RULE THAT KEEPS THE PANEL WORTH READING: re-asking
+                         a settled question is what trains a human to stop
+                         looking, which kills a human-in-the-loop feature.
+    * MATCHES_CURRENT  — the column already holds this value, so there is no
+                         change to decide. This is why an ACCEPTED value needs
+                         no memory of its own: accepting it writes the column,
+                         and the column is the memory. It also catches a value
+                         typed in by hand that never saw a proposal.
+    * NO_TARGET        — nothing to write to: the note is still unattached
+                         (7 of 87 in this database), or `company_blurb` came
+                         off an opportunity with no employer.
+    """
+
+    ALREADY_REJECTED = "already_rejected"
+    MATCHES_CURRENT = "matches_current"
+    NO_TARGET = "no_target"

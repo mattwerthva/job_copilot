@@ -68,6 +68,24 @@ def test_enum_values_are_frozen() -> None:
     ]
     assert [s.value for s in enums.SyncStatus] == ["new", "update_available", "up_to_date"]
     assert set(enums.PIPELINE_STATUSES) | set(enums.TERMINAL_STATUSES) == set(enums.Status)
+    assert [s.value for s in enums.ExtractableField] == [
+        "job_title",
+        "location",
+        "work_mode",
+        "salary",
+        "source",
+        "company_blurb",
+    ]
+    assert [s.value for s in enums.ProposalTarget] == ["opportunity", "company"]
+    assert [s.value for s in enums.ProposalStatus] == ["pending", "accepted", "rejected"]
+    assert [s.value for s in enums.ProposalSkipReason] == [
+        "already_rejected",
+        "matches_current",
+        "no_target",
+    ]
+    # Every extractable field must know which table and column it writes, or
+    # accepting it raises a KeyError at the moment a human clicks the button.
+    assert set(enums.FIELD_TARGETS) == set(enums.ExtractableField)
 
 
 def test_opportunity_create_requires_nothing() -> None:

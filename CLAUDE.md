@@ -23,12 +23,33 @@ progression of smarter writers into the same tables through one service layer. S
 
 ## How to run
 ```bash
-docker compose -p job_copilot up -d                 # Postgres
-cd backend && uv run alembic upgrade head            # schema (Alembic; see below)
-cd backend && uv run python -m app.seed              # optional dev fixture (idempotent)
+make dev        # Postgres + migrations + backend + frontend. Ctrl-C stops all.
+make help       # every target
+```
+
+`make dev` is the whole loop: it brings up Postgres with the right `-p` project
+flag, **waits until it actually accepts connections**, runs `alembic upgrade
+head`, installs frontend deps on first run, then starts both dev servers with
+their output interleaved. Backend <http://localhost:8002/docs>, frontend
+<http://localhost:5175>.
+
+The pieces, when you want one of them on its own:
+
+```bash
+docker compose -p job_copilot up -d                 # Postgres          (= make db)
+cd backend && uv run alembic upgrade head            # schema           (= make migrate)
 cd backend && uv run uvicorn app.main:app --reload --port 8002
 cd frontend && npm install && npm run dev            # http://localhost:5175
 ```
+
+`python -m app.seed` is deliberately **not** in any make target: it refuses any
+database whose name does not end in `_test` (`app/dbsafety.py`), and the local
+database is the real pipeline. Run it by hand, against a disposable database.
+
+The `Makefile` is written for **GNU Make 3.81**, which is what macOS ships —
+`.ONESHELL` does not exist there and is silently ignored, so every multi-line
+recipe is one backslash-joined logical line. The header comment explains why
+this is a correctness constraint rather than a style choice.
 
 ## Architecture invariants
 - **SQL lives only in the service layer.** Routers call services; services own SQL

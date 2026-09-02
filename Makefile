@@ -1,0 +1,90 @@
+# One command to run job_copilot locally.  `make dev` is the whole thing.
+#
+# This replaces four commands across three terminals (CLAUDE.md "How to run"),
+# three of which carry a detail that is easy to get wrong: the `-p job_copilot`
+# project flag, port 8002, port 5175.
+#
+# ── why a Makefile and NOT a docker-compose.dev.yml ──────────────────────────
+# Running uvicorn and Vite in containers was considered and rejected. On macOS a
+# bind-mounted `node_modules` plus Vite HMR through Docker Desktop's filesystem
+# layer is measurably slower than native, and it adds a "my change did not
+# appear" failure mode that costs more attention than three terminals ever did.
+# Compose earns itself when the APP needs containerising — i.e. when there is a
+# deploy target. There isn't one; this is a single-user local tool.
+# Recorded in requirements/next_steps.md §8.
+#
+# ── WRITTEN FOR GNU MAKE 3.81, WHICH IS WHAT macOS SHIPS ─────────────────────
+# Not a style preference — a correctness constraint, and it cost a rewrite to
+# learn. `.ONESHELL` (run a whole recipe in ONE shell) arrived in GNU Make 3.82;
+# macOS has shipped 3.81 since 2006. On 3.81 the directive is not an error, it
+# is SILENTLY IGNORED, and every recipe line gets its own shell — so a `for`
+# loop split across lines dies with "unexpected end of file", and, far worse,
+# `cmd &` on one line and `wait` on the next waits on nothing, because the jobs
+# belonged to a shell that already exited. The servers would start and
+# immediately be orphaned.
+#
+# So: every multi-statement recipe below is ONE logical line, joined with `\`
+# and `;`. That behaves identically on 3.81 and on modern make, and needs no
+# `brew install make` for someone cloning this fresh.
+
+SHELL := /bin/bash
+
+# Postgres is a container; both dev servers run natively.
+COMPOSE := docker compose -p job_copilot
+BACKEND_PORT := 8002
+FRONTEND_PORT := 5175
+
+.PHONY: help dev db migrate stop
+
+# Default target: `make` with no arguments explains itself rather than doing
+# something. Starting servers is a thing you should have to ask for by name.
+help:
+	@echo "job_copilot — local development"
+	@echo ""
+	@echo "  make dev      Postgres + migrations + backend + frontend, one Ctrl-C stops all"
+	@echo "  make db       Postgres only (detached), waits until it accepts connections"
+	@echo "  make migrate  alembic upgrade head"
+	@echo "  make stop     stop the Postgres containers"
+	@echo ""
+	@echo "  backend   http://localhost:$(BACKEND_PORT)/docs"
+	@echo "  frontend  http://localhost:$(FRONTEND_PORT)"
+
+## Postgres up, and WAIT until it actually accepts connections.
+#
+# The wait is not politeness. `compose up -d` returns once the container is
+# created, which is well before Postgres is listening — so `make dev` would race
+# its own database and alembic would fail with a connection refused that reads
+# like a config problem rather than a timing one.
+db:
+	@$(COMPOSE) up -d
+	@printf "waiting for postgres"; \
+	for i in $$(seq 1 60); do \
+		if docker exec job_copilot_pg pg_isready -U dev -d job_copilot >/dev/null 2>&1; then \
+			echo " ready"; exit 0; \
+		fi; \
+		printf "."; sleep 1; \
+	done; \
+	echo " TIMED OUT after 60s" >&2; exit 1
+
+## Schema to head. Safe to run every time — alembic no-ops when already current,
+## and dumps to backups/ first when there is anything to apply.
+migrate: db
+	@cd backend && uv run alembic upgrade head
+
+## THE TARGET. Everything up, output interleaved, one Ctrl-C takes it all down.
+dev: migrate
+	@[ -d frontend/node_modules ] || { echo "==> installing frontend dependencies (first run)"; ( cd frontend && npm install ); }
+	@echo "==> backend  http://localhost:$(BACKEND_PORT)/docs"
+	@echo "==> frontend http://localhost:$(FRONTEND_PORT)"
+	@echo "==> Ctrl-C stops both"
+	@echo ""
+	@trap 'trap - INT TERM EXIT; kill 0' INT TERM EXIT; \
+	( cd backend && uv run uvicorn app.main:app --reload --port $(BACKEND_PORT) ) & \
+	( cd frontend && npm run dev ) & \
+	wait
+
+## Stop the containers, keep the volume. Postgres holds the real pipeline data,
+## so there is deliberately no `make clean` that would take the volume with it —
+## see app/dbsafety.py on why this database is not disposable.
+stop:
+	@$(COMPOSE) stop

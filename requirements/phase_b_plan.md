@@ -20,6 +20,10 @@ current model facts.
 
 ## 0. State this plan assumes
 
+**A snapshot, measured 2026-08-23.** Left as written: these figures are the
+argument the plan was made on, and rewriting them in place destroys the record
+of what was assumed. Where it stands now is under the table.
+
 | | |
 |---|---|
 | opportunities | 43 pipeline + 1 reference |
@@ -31,6 +35,41 @@ current model facts.
 | average note | ~3.9K tokens |
 | migrations | at `0006` |
 | tests | 219 passing |
+
+### Re-measured 2026-09-02, with Commits 1 and 2 shipped
+
+| | 2026-08-23 | **now** |
+|---|---|---|
+| opportunities | 43 pipeline + 1 reference | **49 pipeline** + 1 reference |
+| companies | 35 (2 url, 0 blurb) | **40** (3 url, **still 0 blurb**) |
+| notes | 81 summary / 80 transcript | **87 summary / 86 transcript** |
+| summaries | 176K chars | **182K chars** |
+| transcripts | 1.09M chars | **1.12M chars** |
+| biggest single note | ~21K tokens | **85K chars** (~27K tokens) |
+| average note | ~3.9K tokens | **14.9K chars** (~4.7K tokens) |
+| migrations | at `0006` | at **`0007`** |
+| tests | 219 passing | **262 passing** |
+
+**The target columns, out of 49 pipeline rows** — the case for this feature,
+and it has got *stronger*, not weaker:
+
+| column | 2026-08-23 (of 43) | **now (of 49)** |
+|---|---|---|
+| `job_title` | 17 | 21 |
+| `source` | 15 | 18 |
+| `work_mode` | 13 | 16 |
+| `salary` | 9 | 10 |
+| `jd_text` | 5 | 6 |
+| `location` | **3** | **still 3** |
+| `companies.blurb` | **0** | **still 0** |
+
+Six more roles arrived and `location` did not move once. Manual entry is not
+closing these columns, which is the premise the whole phase rests on.
+
+**Also worth carrying into Commit 3:** 7 of 87 notes are still **unattached**
+(`opportunity_id IS NULL`). Those have no target row, so the bulk pass will
+report them as `NO_TARGET` skips rather than failures — expect the count and do
+not read it as a broken prompt.
 
 **How empty the target columns are, out of 43 pipeline rows:**
 
@@ -160,7 +199,7 @@ is the point. The next AI write reuses it rather than inventing a fourth.
 
 ---
 
-## Commit 1 — the extraction seam
+## Commit 1 — the extraction seam  ✅ shipped 2026-08-26
 
 ### The decision
 A `services/extract.py` that takes one note and returns a validated Pydantic
@@ -289,7 +328,7 @@ vendor's models.
 
 ---
 
-## Commit 2 — proposals, and the approve loop
+## Commit 2 — proposals, and the approve loop  ✅ shipped 2026-08-31
 
 ### The decision
 Migration `0007`: a `field_proposals` table. Extraction writes rows here.
@@ -395,8 +434,9 @@ Decided rows are the human's, not the model's batch.
 
 One real note (10.3K chars, an early-stage screen) at `claude-opus-5` /
 `effort: medium`: 5,756 input + 573 output tokens, **all six fields proposed,
-none dropped**, every one a fill against an empty column. Consistent with §8's
-calibration and with the stage-tracks-yield finding — this was an early note.
+none dropped**, every one a fill against an empty column. Consistent with
+`phase_b_model_cost.md` §8's calibration and with the stage-tracks-yield
+finding — this was an early note.
 
 Rejecting one field and re-extracting the same note confirmed rule 1
 (`already_rejected`) and the replace-the-pending-row behaviour (4 replaced).
@@ -536,31 +576,61 @@ cd backend && uv run python -c "from app import dbsafety; print(dbsafety.dump('p
 
 ## Suggested prompt for the new session
 
+Commits 1 and 2 have shipped, so this is the **Commit 3** prompt. Replace it
+again when Commit 3 lands.
+
 ```
-Building Phase B in job_copilot: the first AI feature, extract-and-approve.
-This ships as v0.4.0.
+Building Phase B Commit 3 in job_copilot: the retroactive pass. Commits 1
+(the extraction seam) and 2 (field_proposals + the approve loop) are in —
+see git log; Commit 2 is 12ada8b.
 
-Read requirements/phase_b_plan.md first — it's the build plan, decided and
-measured. next_steps.md §5 has the phase order and §6 the build-raw-first rule;
-phase_a_plan.md is what just shipped (v0.3.0); CHANGELOG.md is the version
-history; CLAUDE.md has the stack, the invariants, who the docs are written for,
-and the commit workflow.
+Read requirements/phase_b_plan.md first, especially "Commit 3 — the
+retroactive pass" and its "Read the yield by note STAGE, or this review
+will go wrong" subsection. §0 carries a fresh re-measurement. Then
+phase_b_model_cost.md §8 (measured, not estimated) and next_steps.md §8
+(a dev/prod split, deliberately parked — this commit runs against the live
+database with a manual backup, and §8 says why that is adequate).
 
-Re-measure the database before you start — the corpus moves, and the empty-column
-table in §0 is the whole case for this feature.
+Read backend/app/services/proposals.py before writing anything.
+`extract_note(note_id)` is the unit this commit loops — Commit 2 built it
+so the bulk pass would not be a second code path. Also read
+services/extract.py and app/anthropic_client.py; the Batch API is a
+different SDK surface from the synchronous parse() that client wraps today.
 
-Then, before writing any code, teach me the structured-output mechanism: what
-`messages.parse()` with a Pydantic schema actually does, how it differs from
-"ask for JSON and hope", and why it's the same machinery tool-use is built on.
-That mental model is the point of this phase — I want it before the code, not
-alongside it.
+Run the app with `make dev` (one command, Ctrl-C stops everything).
 
-Then Commit 1, the extraction seam. Two decisions in the plan I want you to
-walk me through before implementing, because they're the ones with teeth:
-evidence quotes instead of confidence scores, and what happens when a note is
-re-extracted after I've already rejected a value.
+BACK UP FIRST. alembic/env.py dumps before migrations, but this run has no
+DDL, so nothing fires automatically — this is the commit next_steps.md §4
+("backups cover migrations, not the data that actually accrues") was
+written about:
+  cd backend && uv run python -c "from app import dbsafety; print(dbsafety.dump('postgresql://dev:devpass@localhost:5435/job_copilot', label='pre_extract_all'))"
 
-I'm a senior backend engineer, new to Applied AI; explain frontend choices a bit
-more than backend ones. Commit locally after each step with an approved message,
-never push.
+Before implementing, teach me the Batch API as a mechanism: how submitting
+a job differs from a synchronous call, what the polling and result model
+is, what the 24h window and the 50% discount actually buy, and where it
+would be the wrong tool. That is the new concept in this commit — Commit 2
+had none, it was plumbing.
+
+Then two things to walk me through before code:
+1. Resumability. notes.extracted_at / extraction_version landed in
+   migration 0007. Show me the exact "what still needs processing?" query
+   and what happens when a batch half-completes.
+2. What the summary prints, and why `dropped` and `skipped` stay separate
+   numbers rather than one "did not propose" count.
+
+I want to rehearse on ~10 notes and read the output before committing to
+all 87 — the plan says expect to throw the first run away, and ~$0.40 to
+find that out beats ~$1.74.
+
+Two things to expect in the bulk output rather than treat as bugs:
+- 7 of 87 notes are unattached, so they have no target row and come back
+  as NO_TARGET skips.
+- MATCHES_CURRENT is an exact comparison, so a near-miss variant of an
+  already-accepted value is NOT suppressed (found live 2026-08-31, see
+  Commit 2's measured section). Count how often it happens; do not fix it
+  by guessing.
+
+I am a senior backend engineer, new to Applied AI; explain frontend choices
+a bit more than backend ones. Commit locally after each step with an
+approved message, never push.
 ```

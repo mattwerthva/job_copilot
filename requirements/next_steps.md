@@ -392,7 +392,7 @@ scored on.
     note misclassified as a tech round gets a prompt that never asks for salary,
     and the miss leaves no trace.
   - **Deferred out of Phase B**, which is one concept (structured output) and has
-    Commits 2 and 3 outstanding. Deferring is cheap *because* Commit 1 versions
+    Commit 3 outstanding (Commit 2 shipped 2026-08-31). Deferring is cheap *because* Commit 1 versions
     the prompt: adding stage-awareness later is a `extraction_prompt_version`
     bump and a re-run, which is exactly what that column exists for. What the
     insight changes **now** is how Commit 3's bulk output is read — recorded

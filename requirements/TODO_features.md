@@ -116,6 +116,20 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] auto-detect sync items → propose matching an existing opportunity, or propose a new one with company + POC extracted *(folder name already carries both)*
 - [ ] per-opportunity **prep brief** — assemble JD + transcripts + summaries + status history into one call
 - [ ] ingest company + JD URL → blurb and full text
+- [ ] **stale-opportunity nudge** — open roles with no activity for N days, so a
+      follow-up email asking about feedback or progress can be sent. Raised
+      2026-09-02.
+      → **Worth noting WHY this is not the Phase C prep brief:** the brief
+      assembles one opportunity's history; this ranges across all of them. But
+      it is also not a retrieval question — "which open roles have no note newer
+      than 21 days" is `max(occurred_at) GROUP BY opportunity_id`, exact and
+      cheap, and an embedding search would answer it worse and slower.
+      → That makes it useful as a **counter-example in Phase C's evaluation**:
+      some of what this app gets asked is SQL wearing a natural-language coat.
+      Scoring RAG on questions that are really structured queries makes
+      retrieval look bad and teaches nothing. Keep a few of these in the
+      question set deliberately, labelled, so the comparison in §5 item 6
+      measures retrieval on the questions retrieval is for.
 - [ ] ongoing cumulative skill-gap assessment
 - [ ] follow-up email drafting, aware of what was already sent
 - [ ] email monitoring — auto-assign, detect needed follow-ups, draft responses

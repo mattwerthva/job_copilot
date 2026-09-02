@@ -12,6 +12,31 @@ a framework that abstracts it (`requirements/next_steps.md` §6).
 
 ## Unreleased
 
+*(nothing yet — Phase C begins here)*
+
+---
+
+## v0.4.0 — Phase B: extract and approve
+
+*The first real AI feature. A model reads what was already said and proposes
+values; a human decides; the service layer writes.*
+Plan: [`requirements/phase_b_plan.md`](requirements/phase_b_plan.md)
+
+**Measured on the live corpus, 2026-09-02** — 93 notes read for **$1.98** total,
+210 proposals, **193 accepted / 4 rejected**. What it filled:
+
+| column | before | after |
+|---|---|---|
+| `companies.blurb` | **0** of 42 | **31** of 44 |
+| `work_mode` | 16 of 51 | **41** of 53 |
+| `source` | 18 of 51 | **45** of 53 |
+| `job_title` | 22 of 51 | **44** of 53 |
+| `salary` | 10 of 51 | **34** of 53 |
+| `location` | 3 of 51 | **16** of 53 |
+
+*(Two opportunities and two companies were created during the review, so the
+denominators moved; the gains are not measured against a frozen base.)*
+
 - **Separated the engineering record from the learning notes.** Decision docs
   here are written for maintainers; anything written for another reader moved to
   the parent workspace, which has no remote. See `CLAUDE.md` → *Who this repo's

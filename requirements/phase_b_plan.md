@@ -749,42 +749,85 @@ cd backend && uv run python -c "from app import dbsafety; print(dbsafety.dump('p
 
 ## Suggested prompt for the new session
 
-Commits 1, 2 and 3 have shipped. What is left in Phase B is **reviewing the
-rehearsal, deciding on the full pass, and tagging `v0.4.0`** — no new mechanism.
+**Phase B is closed and tagged `v0.4.0`.** The next session PLANS Phase C — it
+writes `requirements/phase_c_plan.md` and does not build. Same shape as this
+file: what to build, in what order, what was rejected and why.
 
 ```
-Phase B in job_copilot is built: Commit 1 (extraction seam), Commit 2
-(field_proposals + the approve loop) and Commit 3 (the retroactive pass,
-Batch API) are all in. 15 proposals from a 16-note rehearsal are sitting
-pending in the live database.
+Plan Phase C for job_copilot and write requirements/phase_c_plan.md. Do not
+build anything this session — the deliverable is the plan.
 
-Read requirements/phase_b_plan.md — Commit 3's "Measured on the rehearsal
-run" and "Still open after the rehearsal" are the state of play. The three
-findings that matter: NO_TARGET never fired, dropped was 0, and one
-opportunity produced five competing `job_title` proposals — supersession,
-which `next_steps.md` §7 parks, now real on live data.
+WHERE THINGS STAND
+Phase B shipped and is tagged v0.4.0: an LLM reads a note, proposes field
+values with a verbatim evidence quote, a human accepts or rejects one field
+at a time, and accepted values write through the service layer. The whole
+corpus has been through it — 93 notes for $1.98, 193 proposals accepted,
+0 pending. companies.blurb went 0 of 42 -> 31 of 44; work_mode 16 -> 41.
+So the structured columns are populated for the first time, which matters
+because Phase C's features read them.
 
-Two things to do, in this order:
+READ FIRST
+- requirements/next_steps.md §3 (when RAG becomes the right tool — note
+  trigger 2 is already retired), §5 (the phase sequence), §6 (build the
+  mechanism before the abstraction), §7 (open decisions, incl. parked
+  supersession)
+- requirements/phase_b_plan.md — especially Commit 3's measured sections.
+  The useful part is not the extraction detail, it is how a phase plan is
+  written here: decisions with their rejected alternatives, and figures
+  that were measured rather than assumed.
+- requirements/TODO_features.md — several entries carry caveats aimed at
+  Phase C. Read the ones on source authority, blurb merge, and the
+  stale-opportunity nudge.
+- CHANGELOG.md v0.4.0 for the measured outcome.
 
-1. REVIEW THE 15 PENDING PROPOSALS in the UI (make dev, opportunity detail
-   page). Read them as a progression within each opportunity — yield tracks
-   the note's STAGE, not its size, and a quiet late note is the model
-   correctly declining rather than a broken prompt. Accepting or rejecting
-   is what tells us whether the prompt is worth running over the rest.
+THE SEQUENCE, AND IT IS NOT NEGOTIABLE
+next_steps.md §5 items 4, 5, 6, in that order, ALL THREE. Do not compress
+or skip item 5 — that is an explicit decision (2026-09-02), not an
+oversight to optimise away.
 
-2. THEN decide on the full pass over the remaining 77 notes:
-     cd backend && uv run python -m app.extract_all --dry-run
-     cd backend && uv run python -m app.extract_all
-   ~$1.45 batched, ~30 minutes. Judge it on `company_blurb` (0 of 42
-   populated) and `work_mode` — the search is for fully remote roles, so
-   work_mode is the column that gates a decision and `location` is the
-   lowest-value target in the set. BACK UP FIRST; the command is in the
-   module docstring of backend/app/extract_all.py.
+  4. Per-opportunity prep brief. Assemble JD + transcripts + summaries +
+     status history into ONE streamed call. No retrieval. This is the
+     highest-value feature in the backlog AND the control group item 6 is
+     measured against.
+  5. Streaming chat across the whole corpus. The feature that actually
+     fires §3's retrieval triggers.
+  6. Raw RAG — own the chunking, embedding and retrieval (pgvector is
+     already installed) — scored against item 4 on the same question set.
+     Record cost, latency and quality INCLUDING the questions where
+     retrieval loses.
 
-Do not paste bulk output or proposal values into requirements/*.md or a
-commit message: they carry real company names and this repo is shared.
+Phase D re-implements item 6 on LangChain (§6). So item 6's evaluation
+harness and question set are not throwaway — design them to be reused by
+the framework pass, because that comparison is the entire point of D.
+
+THE NEW CONCEPT IN ITEM 4 IS STREAMING (SSE), and it is the reason the
+brief comes first: one mechanism at a time. Phase B was structured output;
+this is streaming; item 6 is embeddings and retrieval.
+
+DECIDE THESE EXPLICITLY IN THE PLAN
+- What goes in the assembled context for item 4, and what is left out. The
+  corpus is ~1.43M chars; one opportunity is far smaller, so measure a real
+  one rather than assuming.
+- The question set. Write it early — it is what items 4 and 6 are both
+  scored on. Include a few questions that are really STRUCTURED QUERIES
+  ("which open roles have no note newer than 21 days" is
+  max(occurred_at) GROUP BY opportunity_id), labelled as such. Scoring
+  retrieval on questions that are actually SQL makes retrieval look bad
+  and teaches nothing.
+- Chunking strategy for item 6, and how you will know it was wrong.
+- Whether chat history persists, and where.
+- What "quality" means before you measure it. A number you define after
+  seeing results is not a measurement.
+
+CONSTRAINTS
+- Do not build. If a decision needs a fact, MEASURE it against the live
+  database and record the query, the way phase_b_plan.md §0 does.
+- No real company or human names in the plan or in commit messages — the
+  repo is shared. Human names matter most.
+- Docs here are engineering decision records for maintainers. Anything
+  written for another audience belongs in the sibling learning folder.
+- Commit locally after each step with an approved message; never push.
 
 I am a senior backend engineer, new to Applied AI; explain frontend choices
-a bit more than backend ones. Commit locally after each step with an
-approved message, never push.
+a bit more than backend ones.
 ```

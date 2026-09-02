@@ -130,6 +130,16 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
       retrieval look bad and teaches nothing. Keep a few of these in the
       question set deliberately, labelled, so the comparison in §5 item 6
       measures retrieval on the questions retrieval is for.
+      → **Where it is actually heading, and when.** The nudge is the narrow case
+      of a broader idea: a tool that sweeps for state that has gone stale and
+      proposes what to do about it — open roles with no recent contact, a status
+      that no longer matches the newest note, a thread that needs a follow-up.
+      That is tool use over the pipeline, not a report: the model decides what
+      to look at and what to propose, and every proposal still goes through the
+      human gate Phase B built. **Deliberately sequenced AFTER Phase D**
+      (2026-09-02) — it is the first thing here that genuinely wants an agent
+      loop, and building it before the framework pass would mean building it
+      twice or building it badly.
 - [ ] ongoing cumulative skill-gap assessment
 - [ ] follow-up email drafting, aware of what was already sent
 - [ ] email monitoring — auto-assign, detect needed follow-ups, draft responses

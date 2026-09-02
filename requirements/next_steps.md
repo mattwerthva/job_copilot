@@ -410,6 +410,174 @@ scored on.
 - **Embedding provider** — `job_copilot_legacy` used Voyage (Anthropic's
   recommended partner) with a local-model fallback. Reuse unless there's a reason
   not to; note the vector dimension is fixed at column-definition time.
+- **A dev/prod database split, and a one-command local stack.** Deferred with
+  triggers — see §8.
 - ~~Is the profile one row or a document set?~~ **Resolved:** it arrives as
   Granola notes under a `kind='reference'` opportunity. No new table needed;
   it flows through the ingest path everything else uses.
+
+---
+
+## 8. Local environment — a dev/prod split, and why not yet
+
+Raised 2026-08-31, while verifying Phase B commit 2.
+
+### What exists today, and the name that misleads
+
+| instance | port | database | data | volume |
+|---|---|---|---|---|
+| `job_copilot_pg` | 5435 | `job_copilot` | **the real pipeline** | named; survives `down` |
+| `job_copilot_pg_test` | 5436 | `job_copilot_test` | disposable, rebuilt per run | none; `down` wipes it |
+
+**There is no prod. The database called "dev" holds the production data.**
+`app/dbsafety.py` already documents the trap and why `_dev` was struck from the
+disposable list: the word invites casual treatment, and `job_copilot` is the
+only copy of months of hand-triage.
+
+### What a split would buy, against what is already covered
+
+| benefit | status |
+|---|---|
+| schema changes rehearsed before real data | **covered** — the suite rebuilds from the real migrations, and `alembic/env.py` dumps first |
+| protection from a mistyped connection string | **covered** — separate instance, separate credentials, one name predicate driving three guards |
+| deploy rehearsal | **does not apply** — single-user tool, no deploy target |
+| several developers not colliding | **does not apply** — one developer |
+| **safe exploratory runs** | **the actual gap** |
+
+### The gap is exploratory work, not the test suite
+
+Verifying commit 2 end to end meant pointing the running app at the live
+database: a paid model call against a real transcript, a real value written to
+`opportunities.location`, and a rejection row created — which is *permanent
+suppression state*, not a display artefact. It was reverted with hand-written
+SQL. `opportunities.updated_at` had already been bumped by the trigger and
+could not be restored.
+
+Nothing was lost, and the mechanism is the point: there was no safer path
+available. This is the same shape as §4's "backups cover migrations, not the
+data that actually accrues" — the protected operation is DDL, and the risky one
+is everything else.
+
+### Rebuilding a dev database from Granola — open, and the interesting option
+
+Tempting, because the notes come from Granola and re-sync is idempotent. The
+catch is that Granola supplies the raw text and none of the *meaning*:
+
+| | source | arrives from a re-sync? |
+|---|---|---|
+| `notes` title / summary / transcript | Granola | ✅ |
+| **which opportunity a note is attached to** | a human clicking attach | ❌ |
+| `opportunities`, `companies`, `contacts` | UI-owned (PRD §2.3) | ❌ |
+| `status`, `status_changes` | human pipeline decisions | ❌ |
+| `external_folder_id` mappings | learned from past attaches | ❌ |
+
+So a **straight** re-sync yields N *unattached* notes, and an unattached note is
+exactly the case that proposes nothing (`ProposalSkipReason.NO_TARGET`) — a
+database that cannot exercise the feature being developed.
+
+**But the structure does not have to be hand-built, and that is the open
+question.** This project already proposes all of it:
+
+- `app/foldername.py` reads `{company} [- {role}] - {POC}` off a folder name,
+  **correct on 31 of the 34 real folders** (the other 3 are single-segment, where
+  "no POC" is the right answer)
+- `services/notes._prefill_from` turns that into a create-an-opportunity proposal
+- `attach_note` already creates the opportunity, company and contact in one call
+
+Chained — sync N notes, parse each folder name, create and attach — that is a
+populated dev database with no hand-triage, reusing machinery Phase A shipped.
+The proposals exist to be corrected by a human, and in a **dev** database being
+wrong on 3 of 34 costs nothing, which is the whole reason this is worth trying
+here and not in the live one.
+
+What it still would not reproduce is `status` / `status_changes` and
+`excitement` — genuine human decisions with no upstream. Irrelevant to extraction
+(which reads title, summary and transcript, and writes none of those columns),
+but it means a Granola-built dev database is not a substitute for the live one
+when the thing under test is the pipeline itself.
+
+**Unresolved, and worth measuring before committing to it:** what fraction of
+auto-attached notes land on a sensible opportunity, and whether the absent status
+history bites anything beyond the funnel. Roughly 30–40 lines if it works.
+
+### If built, the simpler shape is a clone with a LIMIT
+
+```
+dbsafety.dump(prod) → restore into job_copilot_dev
+                    → DELETE opportunities WHERE id NOT IN (N most recent)
+                    → cascades remove the rest
+```
+
+Small, deterministic, no network call, and it keeps the real attachments and
+status history rather than synthesising them. Half the code of the Granola route
+and none of the open questions — but it is a *copy* of real data, where the
+Granola route derives a fresh one, which is the better property if it works.
+
+The two are not exclusive: the clone is the fast path to a usable dev database
+now, and the Granola rebuild is the better long-term shape. Try the clone first;
+reach for the rebuild when a *fresh* dev database, rather than a smaller copy of
+the live one, is what is actually wanted.
+
+`job_copilot_test` stays ephemeral and CI-owned either way — it must never depend
+on a live Granola call or on the live database existing.
+
+### A small dataset is right for screens and wrong for prompts
+
+Normal advice — develop against a small fixture — is **partly wrong here**. For
+an extraction feature the corpus *is* the problem being solved. Every figure this
+phase turns on (yield by note stage, cost per note, accept rate by model, whether
+the evidence check is too strict) only exists against real transcripts; the
+near-miss suppression gap recorded in `phase_b_plan.md` surfaced from one real
+transcript's phrasing and could not have come from a fixture.
+
+So: a small dev database for building screens and wiring, yes. Prompt work and
+anything intended to be *measured*, no. The failure mode is silent — a prompt
+tuned against five notes looks excellent and is tuned to nothing.
+
+### Naming, and the ordering that makes it safe
+
+If this is built, the names should say `dev` and `prod` rather than leaving the
+live database answering to "dev". That means widening `dbsafety`'s predicate
+from *"disposable iff `_test`"* to a two-sided rule — the exact change that file
+warns about, since `_dev` was removed from it once already.
+
+Safe only in this order:
+
+1. rename the live database `job_copilot` → `job_copilot_prod`
+2. **then** widen the predicate to `_test | _dev`, and add an explicit `_prod` guard
+3. **then** create `job_copilot_dev`
+
+Reversed, there is a window in which the live data answers to a name the code
+has just begun treating as scratch. That, plus the docker volume rename,
+`settings.postgres_container`, backup filenames and every stored connection
+string, is why this is its own commit with its own backup — never a step inside
+another one.
+
+### Not the fix for the three-terminal problem
+
+Running Postgres, uvicorn and Vite as one `docker compose` is a separate idea
+and a worse one on macOS: bind-mounted `node_modules` and Vite HMR through
+Docker Desktop's filesystem layer trade a fast inner loop for a slow one plus a
+new class of "the change did not appear". There is currently no Makefile and no
+shell script in this repo; the actual fix is ~10 lines that bring up the
+containers and run both dev servers natively with trap cleanup.
+
+A `docker-compose.prod.yml` serving a static build is a **deploy** story, and
+there is no deploy target.
+
+### Deferred, and what would change that
+
+Nothing is currently unsafe: commit 3 already requires a manual
+`dbsafety.dump()`, and `prompt_version` on every proposal row makes a bad batch
+a targeted `DELETE ... AND status = 'pending'` rather than a restore. Backup
+before, restore after is adequate at this size.
+
+Revisit when any of these fires:
+
+1. **A deploy target appears** (home server, Tailscale) — the prod compose and
+   static build earn themselves that day, and not before.
+2. **A second person works on the code.**
+3. **An exploratory run damages live data in a way a restore does not cleanly
+   undo** — the `updated_at` bump above is the harmless version of this.
+4. **Hand-reverting after a run becomes routine** rather than occasional. That
+   is the signal that the cost has crossed the build cost.

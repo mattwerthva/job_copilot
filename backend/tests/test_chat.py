@@ -1,0 +1,259 @@
+"""Tests for `app.services.chat` — Phase C, Commit 3.
+
+Runs against the test database. No network: the one streaming test injects the
+same `httpx2.MockTransport` the brief tests use.
+
+The assertions worth having here are the three properties the design turns on —
+scope is a union, the prefix is byte-stable, and a failed turn leaves the
+question rather than a hollow answer.
+"""
+
+import json
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import httpx2
+import psycopg
+import pytest
+
+from app import db
+from app.services import chat
+from tests.conftest import TEST_DATABASE_URL
+from tests.test_stream import _sse_wire
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _apply_schema_once() -> None:
+    from app import db_migrate
+
+    db_migrate.reset()
+
+
+@pytest.fixture(autouse=True)
+def _use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import Settings
+
+    monkeypatch.setattr(db, "get_settings", lambda: Settings(database_url=TEST_DATABASE_URL))
+    monkeypatch.setattr(chat, "get_settings", lambda: Settings(database_url=TEST_DATABASE_URL))
+
+
+@pytest.fixture(autouse=True)
+def _reset_database() -> Iterator[None]:
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
+        conn.execute(
+            "TRUNCATE companies, opportunities, contacts, notes, emails, status_changes, "
+            "chat_threads, chat_messages, sync_state RESTART IDENTITY CASCADE"
+        )
+    yield
+
+
+def _company(name: str) -> int:
+    row = db.execute("INSERT INTO companies (name) VALUES (%s) RETURNING id", (name,))
+    assert row is not None
+    return row["id"]
+
+
+def _opportunity(company: str | None = None, kind: str = "pipeline") -> int:
+    company_id = _company(company) if company else None
+    row = db.execute(
+        "INSERT INTO opportunities (company_id, kind) VALUES (%s, %s) RETURNING id",
+        (company_id, kind),
+    )
+    assert row is not None
+    return row["id"]
+
+
+def _note(opportunity_id: int | None, title: str, day: int = 1, transcript: str = "t") -> int:
+    row = db.execute(
+        "INSERT INTO notes (opportunity_id, title, ai_summary, transcript, occurred_at) "
+        "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+        (opportunity_id, title, "s", transcript, datetime(2026, 8, day, tzinfo=UTC)),
+    )
+    assert row is not None
+    return row["id"]
+
+
+# ── scope ─────────────────────────────────────────────────────────────────────
+
+
+def test_empty_scope_is_the_whole_corpus() -> None:
+    a = _opportunity("Acme")
+    b = _opportunity("Globex")
+    _note(a, "acme call")
+    _note(b, "globex call")
+
+    resolved = chat.resolve(chat.ChatScope())
+    assert {n.title for n in resolved.notes} == {"acme call", "globex call"}
+
+
+def test_scope_is_a_union_not_an_intersection() -> None:
+    """ "This opportunity, PLUS that unattached note" is the natural reading.
+
+    An intersection would return nothing here — silently, which is the whole
+    reason this is asserted rather than assumed.
+    """
+    opp = _opportunity("Acme")
+    _note(opp, "attached")
+    loose = _note(None, "unattached")
+
+    resolved = chat.resolve(chat.ChatScope(opportunity_ids=(opp,), note_ids=(loose,)))
+    assert {n.title for n in resolved.notes} == {"attached", "unattached"}
+
+
+def test_a_note_reachable_twice_appears_once() -> None:
+    """Named directly AND via its opportunity. Two copies of one conversation
+    read like two conversations, not like one emphasised."""
+    opp = _opportunity("Acme")
+    note = _note(opp, "only once")
+
+    resolved = chat.resolve(chat.ChatScope(opportunity_ids=(opp,), note_ids=(note,)))
+    assert [n.title for n in resolved.notes] == ["only once"]
+
+
+def test_a_deleted_scope_target_is_reported_not_raised() -> None:
+    """A scope naming a since-deleted row is a true record of what was asked.
+    Failing the thread over it would lose the conversation to protect a foreign
+    key."""
+    opp = _opportunity("Acme")
+    _note(opp, "kept")
+
+    resolved = chat.resolve(chat.ChatScope(opportunity_ids=(opp, 9999), note_ids=(8888,)))
+    assert [n.title for n in resolved.notes] == ["kept"]
+    assert resolved.missing_opportunity_ids == [9999]
+    assert resolved.missing_note_ids == [8888]
+
+
+def test_scoping_is_the_cheap_alternative_to_the_corpus() -> None:
+    """Scope is the user telling us what to load. That is NOT retrieval, and it
+    means item 6 has to beat scoping too — not just corpus-stuffing."""
+    a = _opportunity("Acme")
+    b = _opportunity("Globex")
+    _note(a, "small", transcript="x" * 100)
+    _note(b, "large", transcript="y" * 10_000)
+
+    everything = chat.estimate(chat.ChatScope())
+    scoped = chat.estimate(chat.ChatScope(opportunity_ids=(a,)))
+
+    assert scoped.estimated_tokens < everything.estimated_tokens
+    assert scoped.estimated_first_turn_usd < everything.estimated_first_turn_usd
+
+
+def test_reference_documents_are_not_corpus() -> None:
+    """The profile is the STABLE half of the prompt and is loaded on its own.
+    Pulling it in as corpus too would duplicate it inside the cached prefix."""
+    reference = _opportunity(None, kind="reference")
+    _note(reference, "resume")
+    opp = _opportunity("Acme")
+    _note(opp, "screen")
+
+    resolved = chat.resolve(chat.ChatScope())
+    assert [n.title for n in resolved.notes] == ["screen"]
+
+    context, _ = chat.build_context(chat.ChatScope())
+    assert "resume" in context  # present exactly once, via the profile block
+    assert context.count("[note ") == 2
+
+
+# ── the cached prefix ─────────────────────────────────────────────────────────
+
+
+def test_the_prefix_is_byte_identical_across_turns() -> None:
+    """THE property caching depends on, asserted directly rather than inferred
+    from a cache-hit number after the fact.
+
+    Scope is fixed at thread creation precisely so this holds: a thread that
+    widened its own context would rebuild the prefix every turn and never read
+    the cache once.
+    """
+    opp = _opportunity("Acme")
+    _note(opp, "call")
+    scope = chat.ChatScope(opportunity_ids=(opp,))
+
+    first, _ = chat.build_context(scope)
+    second, _ = chat.build_context(scope)
+    assert first == second
+
+
+# ── threads, and what a turn records ─────────────────────────────────────────
+
+
+def _mock_client(texts: list[str], seen: list | None = None) -> httpx2.Client:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if seen is not None:
+            seen.append(json.loads(request.content))
+        return httpx2.Response(
+            200, content=_sse_wire(texts), headers={"content-type": "text/event-stream"}
+        )
+
+    return httpx2.Client(transport=httpx2.MockTransport(handler))
+
+
+def test_a_turn_records_both_sides_with_its_usage(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import anthropic_client
+    from app.config import Settings
+
+    monkeypatch.setattr(anthropic_client, "get_settings", lambda: Settings())
+
+    opp = _opportunity("Acme")
+    _note(opp, "call")
+    thread = chat.create_thread("t", chat.ChatScope(opportunity_ids=(opp,)))
+
+    list(chat.ask(thread["id"], "what did they say?", http_client=_mock_client(["an ", "answer"])))
+
+    messages = chat.list_messages(thread["id"])
+    assert [(m["role"], m["content"]) for m in messages] == [
+        ("user", "what did they say?"),
+        ("assistant", "an answer"),
+    ]
+    # Measured, from the API's own numbers — the reason these columns exist.
+    assert messages[1]["input_tokens"] == 57_000
+    assert messages[1]["cache_read_tokens"] == 9_000
+    assert messages[1]["model"] == "claude-opus-5"
+
+
+def test_history_is_replayed_after_the_breakpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prior turns go behind the cached prefix, which is what lets a multi-turn
+    conversation read the cache instead of rebuilding it."""
+    from app import anthropic_client
+    from app.config import Settings
+
+    monkeypatch.setattr(anthropic_client, "get_settings", lambda: Settings())
+
+    opp = _opportunity("Acme")
+    _note(opp, "call")
+    thread = chat.create_thread("t", chat.ChatScope(opportunity_ids=(opp,)))
+
+    list(chat.ask(thread["id"], "first", http_client=_mock_client(["one"])))
+    sent: list[dict] = []
+    list(chat.ask(thread["id"], "second", http_client=_mock_client(["two"], seen=sent)))
+
+    assert [m["content"] for m in sent[0]["messages"]] == ["first", "one", "second"]
+    assert sent[0]["system"][1]["cache_control"] == {"type": "ephemeral"}
+
+
+def test_a_failed_turn_keeps_the_question_and_records_no_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed turn should read as a question awaiting an answer, not as an
+    answer that said nothing."""
+    from app import anthropic_client
+
+    opp = _opportunity("Acme")
+    _note(opp, "call")
+    thread = chat.create_thread("t", chat.ChatScope(opportunity_ids=(opp,)))
+
+    def explode(**_kwargs):
+        raise RuntimeError("upstream went away")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(anthropic_client, "stream_text", explode)
+    with pytest.raises(RuntimeError):
+        list(chat.ask(thread["id"], "a question"))
+
+    messages = chat.list_messages(thread["id"])
+    assert [m["role"] for m in messages] == ["user"]
+
+
+def test_asking_an_unknown_thread_raises() -> None:
+    with pytest.raises(LookupError):
+        list(chat.ask(9999, "hello"))

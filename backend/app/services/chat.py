@@ -1,0 +1,346 @@
+"""Ask questions of the corpus.  OWNER: Phase C, Commit 3.
+
+Same streaming mechanism as the brief; only the SCOPE and the turn count change.
+That is what makes this a small module despite being a whole feature — if
+anything here had to reach into `anthropic_client` differently, Commit 2's seam
+was drawn in the wrong place.
+
+── what gets stuffed, and why it is not retrieval ───────────────────────────
+A thread with an empty scope stuffs the whole corpus: every summary and every
+transcript, ~494K tokens measured. The alternatives were rejected for reasons
+worth keeping:
+
+  * SUMMARIES ONLY (82K tokens) is cheaper and loses exactly the detail
+    `next_steps.md` §3 trigger 1 is about. Answering "who asked about Kafka"
+    from summaries is answering it from the wrong source.
+  * ROUTE-BY-QUESTION is retrieval with a hand-written retriever — Phase C item
+    6 built early, badly, and with no control group to measure it against.
+
+A SCOPED thread stuffs only its scope, which makes scope the cheap answer to the
+cost problem: three opportunities is ~60K tokens against 494K. That is NOT
+retrieval — it is the user telling us what to load, which needs no embeddings
+and is worth stating plainly, because it means item 6 has to beat scoping too
+and not just corpus-stuffing.
+
+── the ordering is the cache ────────────────────────────────────────────────
+`instructions` + `profile` + `corpus` are byte-identical for the life of a
+thread, so they go ahead of the breakpoint; the conversation and the new
+question go behind it. That is the whole reason scope is fixed at thread
+creation (migration 0008): a thread that widened its own context mid-flight
+would rebuild the prefix every turn and never read the cache once.
+"""
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import NamedTuple
+
+from app import anthropic_client
+from app.config import get_settings
+from app.db import query, query_one, transaction
+from app.services import brief as brief_service
+
+#: $ per 1M input tokens for the configured model, used only for the
+#: before-you-send estimate in the UI. A rough number on purpose: the REAL
+#: figure is reported by the API afterwards and stored per message.
+INPUT_DOLLARS_PER_MTOK = 5.0
+
+
+@dataclass(frozen=True)
+class ChatScope:
+    """What a thread is allowed to look at.
+
+    Empty on both = the whole corpus. THE TWO ARE A UNION: "this opportunity,
+    plus that unattached note" is the natural reading, and an intersection would
+    silently return almost nothing.
+    """
+
+    opportunity_ids: tuple[int, ...] = ()
+    note_ids: tuple[int, ...] = ()
+
+    @property
+    def is_global(self) -> bool:
+        return not self.opportunity_ids and not self.note_ids
+
+
+@dataclass
+class ResolvedScope:
+    """The notes a scope actually names, plus what it named and could not find.
+
+    `missing` is reported rather than raised. A scope pointing at a
+    since-deleted opportunity is a true record of what was asked; failing the
+    whole thread over it would lose the conversation to protect a foreign key.
+    """
+
+    notes: list = field(default_factory=list)
+    missing_opportunity_ids: list[int] = field(default_factory=list)
+    missing_note_ids: list[int] = field(default_factory=list)
+
+
+def _rows_to_notes(rows: list[dict]) -> list:
+    return [brief_service._to_note(row) for row in rows]
+
+
+def resolve(scope: ChatScope) -> ResolvedScope:
+    """Load the notes a scope names, oldest first, never duplicated.
+
+    A note can be reached twice — named directly AND attached to a named
+    opportunity — so the union is deduplicated by id. Without that the same
+    transcript would appear twice in the prefix, which is not just wasteful: two
+    copies of one conversation read like two conversations.
+    """
+    resolved = ResolvedScope()
+
+    if scope.is_global:
+        resolved.notes = _rows_to_notes(
+            query(
+                f"""
+                SELECT {brief_service._NOTE_COLUMNS}
+                FROM notes n
+                JOIN opportunities o ON o.id = n.opportunity_id
+                WHERE n.dismissed_at IS NULL AND o.kind = 'pipeline'
+                ORDER BY n.occurred_at ASC NULLS LAST, n.id ASC
+                """
+            )
+        )
+        return resolved
+
+    found_opportunities = {
+        row["id"]
+        for row in query(
+            "SELECT id FROM opportunities WHERE id = ANY(%(ids)s)",
+            {"ids": list(scope.opportunity_ids)},
+        )
+    }
+    resolved.missing_opportunity_ids = [
+        oid for oid in scope.opportunity_ids if oid not in found_opportunities
+    ]
+
+    rows = query(
+        f"""
+        SELECT {brief_service._NOTE_COLUMNS}
+        FROM notes n
+        WHERE n.dismissed_at IS NULL
+          AND (n.opportunity_id = ANY(%(opps)s) OR n.id = ANY(%(notes)s))
+        ORDER BY n.occurred_at ASC NULLS LAST, n.id ASC
+        """,
+        {"opps": list(scope.opportunity_ids), "notes": list(scope.note_ids)},
+    )
+    resolved.notes = _rows_to_notes(rows)
+
+    found_notes = {n.id for n in resolved.notes}
+    resolved.missing_note_ids = [nid for nid in scope.note_ids if nid not in found_notes]
+    return resolved
+
+
+_INSTRUCTIONS = """\
+You are answering questions about a software engineer's job search, using that
+person's own background documents and the record of every conversation in the
+tracker.
+
+Ground every factual claim in the material you are given.
+
+  * Quote the span you read a claim from, verbatim, and name the note it is in.
+    A quote can be checked; a confidence score cannot.
+  * When the material does not answer the question, say so. "No conversation in
+    the tracker mentions that" is a useful answer.
+  * Do not infer a fact from the absence of one.
+
+Some questions are counting or filtering questions — how many, which is most
+recent, what is the median. Answer those from the material if you can, and say
+plainly when the material is not the right shape to answer them precisely.
+"""
+
+
+def build_context(scope: ChatScope) -> tuple[str, ResolvedScope]:
+    """The stable half of a thread's prompt: profile + everything in scope."""
+    resolved = resolve(scope)
+    profile = brief_service.load_profile()
+
+    parts = [
+        "# The candidate's own background",
+        brief_service._render_notes(profile)
+        if profile
+        else "(no profile documents in the tracker)",
+        "# Conversations, oldest first",
+        brief_service._render_notes(resolved.notes)
+        if resolved.notes
+        else "(no conversations in scope)",
+    ]
+    return "\n\n".join(parts), resolved
+
+
+class ContextEstimate(NamedTuple):
+    """What a thread will cost BEFORE the first question is asked.
+
+    Shown in the UI on purpose. A global thread is ~494K tokens and about $2.47
+    on its first turn; discovering that on a bill rather than in the interface
+    is how a cost decision gets made by accident.
+    """
+
+    notes: int
+    chars: int
+    estimated_tokens: int
+    estimated_first_turn_usd: float
+    missing_opportunity_ids: list[int]
+    missing_note_ids: list[int]
+
+
+def estimate(scope: ChatScope) -> ContextEstimate:
+    context, resolved = build_context(scope)
+    tokens = int(len(context) * brief_service.TOKENS_PER_CHAR)
+    return ContextEstimate(
+        notes=len(resolved.notes),
+        chars=len(context),
+        estimated_tokens=tokens,
+        # 1.25x because the first turn WRITES the cache; later turns read it at
+        # 0.1x, which is the entire argument for the prefix split.
+        estimated_first_turn_usd=round(tokens / 1_000_000 * INPUT_DOLLARS_PER_MTOK * 1.25, 4),
+        missing_opportunity_ids=resolved.missing_opportunity_ids,
+        missing_note_ids=resolved.missing_note_ids,
+    )
+
+
+# ── threads and messages ─────────────────────────────────────────────────────
+
+
+def create_thread(title: str | None, scope: ChatScope) -> dict:
+    row = query_one(
+        """
+        INSERT INTO chat_threads (title, scope_opportunity_ids, scope_note_ids)
+        VALUES (%(title)s, %(opps)s, %(notes)s)
+        RETURNING *
+        """,
+        {
+            "title": title,
+            "opps": list(scope.opportunity_ids),
+            "notes": list(scope.note_ids),
+        },
+    )
+    assert row is not None
+    return row
+
+
+def get_thread(thread_id: int) -> dict | None:
+    return query_one("SELECT * FROM chat_threads WHERE id = %(id)s", {"id": thread_id})
+
+
+def list_threads() -> list[dict]:
+    return query(
+        """
+        SELECT t.*, count(m.id) AS message_count
+        FROM chat_threads t
+        LEFT JOIN chat_messages m ON m.thread_id = t.id
+        GROUP BY t.id
+        ORDER BY t.updated_at DESC
+        """
+    )
+
+
+def list_messages(thread_id: int) -> list[dict]:
+    return query(
+        "SELECT * FROM chat_messages WHERE thread_id = %(id)s ORDER BY id ASC",
+        {"id": thread_id},
+    )
+
+
+def scope_of(thread: dict) -> ChatScope:
+    return ChatScope(
+        opportunity_ids=tuple(thread["scope_opportunity_ids"] or ()),
+        note_ids=tuple(thread["scope_note_ids"] or ()),
+    )
+
+
+def _history(thread_id: int) -> list[dict]:
+    """Prior turns, in API shape. Goes AFTER the cache breakpoint."""
+    return [
+        {"role": row["role"], "content": row["content"]}
+        for row in list_messages(thread_id)
+        if row["role"] in ("user", "assistant")
+    ]
+
+
+def _record(thread_id: int, role: str, content: str, usage=None) -> None:
+    settings = get_settings()
+    with transaction() as conn:
+        conn.execute(
+            """
+            INSERT INTO chat_messages
+                (thread_id, role, content, model, prompt_version,
+                 input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens)
+            VALUES (%(thread)s, %(role)s, %(content)s, %(model)s, %(pv)s,
+                    %(in)s, %(out)s, %(cread)s, %(cwrite)s)
+            """,
+            {
+                "thread": thread_id,
+                "role": role,
+                "content": content,
+                "model": usage.model if usage else None,
+                "pv": settings.brief_prompt_version if usage else None,
+                "in": usage.input_tokens if usage else None,
+                "out": usage.output_tokens if usage else None,
+                "cread": usage.cache_read_input_tokens if usage else None,
+                "cwrite": usage.cache_creation_input_tokens if usage else None,
+            },
+        )
+        conn.execute(
+            "UPDATE chat_threads SET updated_at = now() WHERE id = %(id)s", {"id": thread_id}
+        )
+
+
+def ask(
+    thread_id: int, question: str, *, http_client=None
+) -> Iterator[str | anthropic_client.StreamedText]:
+    """Stream one answer and persist both sides of the turn.
+
+    The user's message is recorded BEFORE the call and the answer after it, so a
+    stream that dies mid-flight leaves the question in the thread rather than
+    losing it. An empty assistant turn is not recorded — a failed turn should
+    read as a question awaiting an answer, not as an answer that said nothing.
+    """
+    thread = get_thread(thread_id)
+    if thread is None:
+        raise LookupError(f"no chat thread with id {thread_id}")
+
+    context, _resolved = build_context(scope_of(thread))
+    history = _history(thread_id)
+    _record(thread_id, "user", question)
+
+    answer: list[str] = []
+    for chunk in anthropic_client.stream_text(
+        instructions=_INSTRUCTIONS,
+        stable=context,
+        volatile=question,
+        history=history,
+        http_client=http_client,
+    ):
+        if isinstance(chunk, anthropic_client.StreamedText):
+            if answer:
+                _record(thread_id, "assistant", "".join(answer), usage=chunk)
+            yield chunk
+        else:
+            answer.append(chunk)
+            yield chunk
+
+
+def cost_by_thread() -> list[dict]:
+    """What each thread has cost, from the API's own numbers.
+
+    The reason the token columns are per-message rather than per-thread: this
+    is a GROUP BY instead of a scraped terminal log, and it is what Commit 4's
+    harness reads to compare arms. `cache_read` summing to zero across a
+    multi-turn thread means the prefix is being invalidated — a bug, and a
+    query rather than a hunch.
+    """
+    return query(
+        """
+        SELECT thread_id,
+               count(*) FILTER (WHERE role = 'assistant') AS answers,
+               sum(coalesce(input_tokens, 0))          AS input_tokens,
+               sum(coalesce(output_tokens, 0))         AS output_tokens,
+               sum(coalesce(cache_read_tokens, 0))     AS cache_read_tokens,
+               sum(coalesce(cache_creation_tokens, 0)) AS cache_creation_tokens
+        FROM chat_messages
+        GROUP BY thread_id
+        ORDER BY thread_id
+        """
+    )

@@ -4,6 +4,7 @@ import { getHealth, queryKeys } from "./lib/api";
 import PipelinePage from "./pages/PipelinePage";
 import OpportunityDetailPage from "./pages/OpportunityDetailPage";
 import SyncPage from "./pages/SyncPage";
+import ChatPage from "./pages/ChatPage";
 
 // App shell — FROZEN by WP0.2 so three frontend agents don't collide here.
 // The route table and the nav are the contract:
@@ -11,6 +12,7 @@ import SyncPage from "./pages/SyncPage";
 //   /                     PipelinePage           WP2.1  funnel + grid + create
 //   /opportunities/:id    OpportunityDetailPage  WP2.2  the tracker page
 //   /sync                 SyncPage               WP2.3  Granola inbox
+//   /chat                 ChatPage               Phase C, Commit 3
 //
 // Each agent owns exactly one file under src/pages/. Shared widgets go in
 // src/components/ as NEW small files — do not create a shared "everything" file.
@@ -49,6 +51,9 @@ export default function App() {
             <NavLink to="/sync" className={navClass}>
               Sync
             </NavLink>
+            <NavLink to="/chat" className={navClass}>
+              Chat
+            </NavLink>
           </nav>
           <div className="ml-auto">
             <HealthBadge />
@@ -60,6 +65,7 @@ export default function App() {
           <Route path="/" element={<PipelinePage />} />
           <Route path="/opportunities/:id" element={<OpportunityDetailPage />} />
           <Route path="/sync" element={<SyncPage />} />
+          <Route path="/chat" element={<ChatPage />} />
           <Route path="*" element={<p className="text-slate-500">Not found.</p>} />
         </Routes>
       </main>

@@ -737,6 +737,77 @@ export const getGranolaInbox = (params?: { include_dismissed?: boolean }) =>
 //                                         at it. Invalidate what the write
 //                                         touched, not what the button is near.
 
+// ── Chat (Phase C, Commit 3) ────────────────────────────────────────────────
+//
+// Scope is TWO ID ARRAYS, not a two-valued enum. Empty on both = the whole
+// corpus (~494K tokens). The two lists are a UNION — "this opportunity, plus
+// that unattached note" — not an intersection.
+//
+// Scope is fixed when the thread is created and never widened: a cached prefix
+// survives only while the bytes ahead of the breakpoint are identical, so a
+// thread that grew its own context would rebuild the prefix every turn and
+// never read the cache once. "Ask about something else" starts a new thread.
+
+export interface ChatThread {
+  id: number;
+  title: string | null;
+  scope_opportunity_ids: number[];
+  scope_note_ids: number[];
+  message_count: number;
+  created_at: IsoDateTime;
+  updated_at: IsoDateTime;
+}
+
+export interface ChatThreadCreate {
+  title?: string | null;
+  scope_opportunity_ids?: number[];
+  scope_note_ids?: number[];
+}
+
+export interface ChatMessage {
+  id: number;
+  thread_id: number;
+  role: string;
+  content: string;
+  model: string | null;
+  prompt_version: number | null;
+  /** The UNCACHED REMAINDER, not the prompt size. Total = this + cache_read +
+   *  cache_creation. */
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_creation_tokens: number | null;
+  created_at: IsoDateTime;
+}
+
+/** What a thread will cost BEFORE the first question is sent. Shown in the UI
+ *  because discovering a $2.47 first turn on a bill rather than in the
+ *  interface is how a cost decision gets made by accident. */
+export interface ChatEstimate {
+  notes: number;
+  chars: number;
+  estimated_tokens: number;
+  estimated_first_turn_usd: number;
+  missing_opportunity_ids: number[];
+  missing_note_ids: number[];
+}
+
+export function listChatThreads(): Promise<ChatThread[]> {
+  return request<ChatThread[]>("/chat/threads");
+}
+
+export function createChatThread(body: ChatThreadCreate): Promise<ChatThread> {
+  return request<ChatThread>("/chat/threads", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function estimateChatContext(body: ChatThreadCreate): Promise<ChatEstimate> {
+  return request<ChatEstimate>("/chat/estimate", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function listChatMessages(threadId: number): Promise<ChatMessage[]> {
+  return request<ChatMessage[]>(`/chat/threads/${threadId}/messages`);
+}
+
 export const queryKeys = {
   health: ["health"] as const,
   opportunities: (params?: {
@@ -752,4 +823,6 @@ export const queryKeys = {
   contacts: ["contacts"] as const,
   funnel: ["funnel"] as const,
   inbox: (params?: { include_dismissed?: boolean }) => ["granola-inbox", params ?? {}] as const,
+  chatThreads: ["chat-threads"] as const,
+  chatMessages: (id: number) => ["chat-messages", id] as const,
 };

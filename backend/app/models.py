@@ -932,3 +932,78 @@ class AssembledContext(BaseModel):
     #: Note ids whose transcript the oversize guard removed. Empty in normal
     #: operation — see `AssembledNote.transcript_dropped`.
     dropped_transcripts: list[int] = Field(default_factory=list)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Chat — Phase C, Commit 3
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class ChatThreadCreate(BaseModel):
+    """A new conversation, and the scope it is allowed to look at.
+
+    EMPTY ON BOTH MEANS THE WHOLE CORPUS (~494K tokens). The two lists are a
+    UNION — "this opportunity, plus that unattached note" — not an intersection,
+    which would silently return almost nothing.
+
+    Scope is fixed at creation and never widened: a cached prefix survives only
+    while the bytes ahead of the breakpoint are identical, so a thread that grew
+    its own context would rebuild the prefix every turn and never read the cache
+    once. See migration `0008`.
+    """
+
+    title: str | None = None
+    scope_opportunity_ids: list[int] = Field(default_factory=list)
+    scope_note_ids: list[int] = Field(default_factory=list)
+
+
+class ChatThreadOut(BaseModel):
+    id: int
+    title: str | None = None
+    scope_opportunity_ids: list[int] = Field(default_factory=list)
+    scope_note_ids: list[int] = Field(default_factory=list)
+    message_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChatMessageOut(BaseModel):
+    """One turn. The token columns are the point, not bookkeeping.
+
+    `input_tokens` is the UNCACHED REMAINDER, not the prompt size — the total is
+    input + cache_read + cache_creation. All three are stored because summing
+    them at read time is possible and un-summing them is not, and because
+    `cache_read_tokens` is the falsifiable half of the caching claim.
+    """
+
+    id: int
+    thread_id: int
+    role: str
+    content: str
+    model: str | None = None
+    prompt_version: int | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cache_read_tokens: int | None = None
+    cache_creation_tokens: int | None = None
+    created_at: datetime
+
+
+class ChatAskRequest(BaseModel):
+    question: str = Field(min_length=1)
+
+
+class ChatEstimateOut(BaseModel):
+    """What a thread will cost BEFORE the first question is sent.
+
+    Shown in the UI on purpose: a global thread is ~494K tokens and about $2.47
+    on its first turn, and discovering that on a bill rather than in the
+    interface is how a cost decision gets made by accident.
+    """
+
+    notes: int
+    chars: int
+    estimated_tokens: int
+    estimated_first_turn_usd: float
+    missing_opportunity_ids: list[int] = Field(default_factory=list)
+    missing_note_ids: list[int] = Field(default_factory=list)

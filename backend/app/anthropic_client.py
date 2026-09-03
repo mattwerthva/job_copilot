@@ -138,6 +138,98 @@ def parse_note_extraction(*, system: str, user: str, http_client=None) -> tuple:
     )
 
 
+# ── Streaming ────────────────────────────────────────────────────────────────
+#
+# A THIRD SURFACE, and the one Phase C exists to teach. The synchronous call
+# computes the whole answer and then returns it; a brief over ~58K tokens of
+# input takes tens of seconds to do that, and the user watches a spinner for all
+# of it. Streaming returns the same answer as it is generated.
+#
+# Two properties drive every design decision downstream of here:
+#
+#   1. THE STATUS CODE IS COMMITTED BEFORE THE ANSWER IS. Once the first byte
+#      is flushed the response is a 200, so a failure thirty seconds in cannot
+#      become a 500 — the client has already been told everything is fine. The
+#      router therefore frames the stream as typed events and a stream that ends
+#      without a `done` is a failure BY CONSTRUCTION. Raw text streaming is the
+#      rejected alternative: fewer lines, and it makes truncation silent.
+#   2. `max_tokens` CAPS THINKING PLUS VISIBLE TEXT. Extraction's answers were a
+#      few hundred tokens so this never bit; a brief is a page of prose over 58K
+#      tokens of input with adaptive thinking on by default, and a cap sized for
+#      the visible answer truncates mid-sentence while the user is reading it.
+#
+# Streaming is also not optional at this size: the SDK refuses a non-streaming
+# request it estimates will exceed the HTTP timeout.
+
+#: Caps thinking PLUS response text — see (2) above. A brief runs long because
+#: it is reasoning over a whole opportunity, not because the prose is long.
+BRIEF_MAX_TOKENS = 16_000
+
+
+class StreamedText(NamedTuple):
+    """What a completed stream reports once the text has all been yielded."""
+
+    model: str
+    input_tokens: int | None
+    output_tokens: int | None
+    cache_read_input_tokens: int | None
+    cache_creation_input_tokens: int | None
+
+
+def stream_text(
+    *,
+    instructions: str,
+    stable: str,
+    volatile: str,
+    history: Sequence[dict] = (),
+    http_client=None,
+) -> Iterator[str | StreamedText]:
+    """Stream one answer. Yields text chunks, then exactly one `StreamedText`.
+
+    THE THREE-PART PROMPT IS A CACHING DECISION, not a formatting one. Caching
+    is a prefix match, so `instructions` and `stable` — byte-identical on every
+    call this app makes — become two system blocks with `cache_control` on the
+    second, and `volatile` becomes the user turn behind the breakpoint. Reads
+    cost 0.1x against a 1.25x write, so this pays for itself on the second call.
+    `history` is appended AFTER the breakpoint, which is what keeps a multi-turn
+    conversation reading the cache instead of rebuilding it every turn.
+
+    The trailing `StreamedText` is how the caller learns what it just spent. It
+    is yielded rather than returned so a generator-consuming route gets it
+    without a second call — and it is the reason cost per brief is a measured
+    number in this app from the first run rather than something reconstructed
+    afterwards from a console log.
+    """
+    settings = get_settings()
+    client = build_client(http_client)
+    extra = {}
+    if settings.brief_effort:
+        extra["output_config"] = {"effort": settings.brief_effort}
+
+    with client.messages.stream(
+        model=settings.anthropic_model,
+        max_tokens=BRIEF_MAX_TOKENS,
+        system=[
+            {"type": "text", "text": instructions},
+            # The breakpoint. Everything above it is reused across calls.
+            {"type": "text", "text": stable, "cache_control": {"type": "ephemeral"}},
+        ],
+        messages=[*history, {"role": "user", "content": volatile}],
+        **extra,
+    ) as stream:
+        yield from stream.text_stream
+        final = stream.get_final_message()
+
+    usage = final.usage
+    yield StreamedText(
+        model=final.model,
+        input_tokens=getattr(usage, "input_tokens", None),
+        output_tokens=getattr(usage, "output_tokens", None),
+        cache_read_input_tokens=getattr(usage, "cache_read_input_tokens", None),
+        cache_creation_input_tokens=getattr(usage, "cache_creation_input_tokens", None),
+    )
+
+
 # ── The Batch API ────────────────────────────────────────────────────────────
 #
 # A DIFFERENT SDK SURFACE, not a flag on the one above. The synchronous call is

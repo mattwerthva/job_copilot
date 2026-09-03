@@ -67,6 +67,21 @@ class Settings(BaseSettings):
     # is a query rather than a guess — and a bad batch is one DELETE. The gate
     # cannot see our own pipeline changing, so we version the pipeline.
     extraction_prompt_version: int = 1
+    # Effort for the STREAMED calls (brief, chat). A setting for the same reason
+    # `extraction_effort` is one: re-measuring cost against quality is then a
+    # config change rather than a code change.
+    #
+    # Deliberately NOT `thinking={"type": "disabled"}` to make briefs cheaper.
+    # On claude-opus-5 disabled thinking is capped at `high` effort anyway, and
+    # below that it has two documented failure modes — tool calls emitted as
+    # plain text, and `<thinking>` tags leaking into the visible answer, which
+    # on a STREAM the user watches happen. Lower effort is the same saving
+    # without either.
+    brief_effort: str = "medium"
+    #: Bumped when the brief/chat PROMPT changes, so a stored chat message
+    #: records which prompt produced it — same reason as
+    #: `extraction_prompt_version`.
+    brief_prompt_version: int = 1
 
     @property
     def cors_origin_list(self) -> list[str]:

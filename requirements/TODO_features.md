@@ -172,6 +172,21 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
       DDL; 21 notes + 21 attach decisions accrued over three days with no
       backup. `dbsafety.dump()` exists — it needs a trigger tied to sync.
 
+- [ ] **A frontend test runner, when frontend logic earns one.** Deferred
+      2026-09-02 during Phase C Commit 2, with a trigger rather than a shrug.
+      The project's frontend verification is `npm run build` (tsc + vite) and
+      there is deliberately no test runner — until Commit 2 nothing on that side
+      had algorithmic content worth testing. `lib/stream.ts` is the first piece
+      that does: it reassembles SSE frames across network chunk boundaries, and
+      the failure mode (a frame split mid-way by a slow connection) is invisible
+      in local development, where responses arrive fast enough to look atomic.
+      → The backend covers the *protocol* — `tests/test_stream.py` asserts the
+      frames the server emits — but nothing covers the *parser*.
+      → Trigger: the next piece of non-trivial frontend logic, or the first
+      streaming bug that only reproduces off localhost. Adding vitest is one dev
+      dependency and a script; it was held back because a toolchain addition is
+      its own decision, not a rider on a feature commit.
+
 ## Open technical questions
 
 - [ ] **What do we actually RAG?** See `next_steps.md` §3 — the working set

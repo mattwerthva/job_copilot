@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import emails, granola, health, notes, opportunities, proposals
+from app.routers import brief, emails, granola, health, notes, opportunities, proposals
 
 settings = get_settings()
 
@@ -34,6 +34,7 @@ app.include_router(notes.router)
 app.include_router(emails.router)
 app.include_router(granola.router)
 app.include_router(proposals.router)
+app.include_router(brief.router)
 
 
 @app.get("/")

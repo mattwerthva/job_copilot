@@ -46,6 +46,7 @@ import DetailHeader from "../components/DetailHeader";
 import JdPanel from "../components/JdPanel";
 import ContactsPanel from "../components/ContactsPanel";
 import ActivityTimeline from "../components/ActivityTimeline";
+import BriefPanel from "../components/BriefPanel";
 import ProposalsPanel from "../components/ProposalsPanel";
 
 function errorMessage(error: unknown): string {
@@ -407,6 +408,11 @@ export default function OpportunityDetailPage() {
           column beside the timeline would cramp the before → after diff and
           bury it under activity on a busy opportunity. */}
       <ProposalsPanel opportunity={opportunity} />
+
+      {/* Below the proposals queue on purpose: proposals are work waiting
+          on a decision, the brief is something you ask for. Pending
+          decisions should not be pushed under a page of prose. */}
+      <BriefPanel opportunity={opportunity} />
 
       {lastRun && (
         <div className="flex items-start justify-between gap-3 rounded-md border border-violet-200 bg-violet-50 p-2 text-xs text-violet-800">

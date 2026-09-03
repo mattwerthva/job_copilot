@@ -25,9 +25,9 @@ import sys
 from app.services import chunking, embeddings
 from app.services import chunks as chunks_service
 
-#: Voyage accepts batches; one call per note would be ~100 round trips and would
-#: hit the rate limiter far sooner.
-BATCH_SIZE = 64
+# Batching is by TOKENS, not by chunk count — see `embeddings.batch_by_tokens`.
+# A count-based batch size is a proxy for what is actually rate-limited, and it
+# is the proxy that broke the first run.
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -76,9 +76,8 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         vectors: list[list[float]] = []
-        for start in range(0, len(pieces), BATCH_SIZE):
-            batch = pieces[start : start + BATCH_SIZE]
-            vectors.extend(embeddings.embed_documents([p.content for p in batch]))
+        for batch in embeddings.batch_by_tokens([p.content for p in pieces]):
+            vectors.extend(embeddings.embed_documents(batch))
 
         chunks_service.replace_chunks(note["id"], note["opportunity_id"], pieces, vectors)
         print(f"[{index}/{len(notes)}] note {note['id']}: {len(pieces)} chunks embedded")

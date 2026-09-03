@@ -28,9 +28,13 @@ def _apply_schema_once() -> None:
 def _use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.config import Settings
 
-    settings = Settings(database_url=TEST_DATABASE_URL)
+    # voyage_min_request_interval=0 because the real default paces requests 21s
+    # apart to clear Voyage's free tier. A suite that sleeps for that is a suite
+    # that gets skipped.
+    settings = Settings(database_url=TEST_DATABASE_URL, voyage_min_request_interval=0)
     monkeypatch.setattr(db, "get_settings", lambda: settings)
     monkeypatch.setattr(chunks_service, "get_settings", lambda: settings)
+    monkeypatch.setattr(embeddings, "get_settings", lambda: settings)
 
 
 @pytest.fixture(autouse=True)
@@ -185,3 +189,44 @@ def test_embedding_nothing_makes_no_call() -> None:
 
 def test_vector_literal_is_pgvector_shaped() -> None:
     assert embeddings.to_vector_literal([1.0, -0.5]) == "[1.0,-0.5]"
+
+
+def test_batches_are_capped_by_tokens_not_by_count() -> None:
+    """The bug that killed the first backfill.
+
+    64 chunks of ~470 tokens is ~30K tokens in one call — three times the free
+    tier's per-minute allowance, failing on the very first request. No batch
+    size expressed in CHUNKS would have made that visible, because chunk lengths
+    vary and a count is a proxy for the thing that is actually limited.
+    """
+    # ~470 tokens each at the measured 0.313 ratio.
+    texts = ["x" * 1_500] * 10
+    batches = embeddings.batch_by_tokens(texts, max_tokens=1_000)
+
+    assert len(batches) > 1
+    for batch in batches:
+        estimated = sum(int(len(t) * 0.313) + 1 for t in batch)
+        # One oversized text still gets its own batch rather than being dropped.
+        assert estimated <= 1_000 or len(batch) == 1
+    assert sum(len(b) for b in batches) == len(texts), "nothing is lost in batching"
+
+
+def test_pacing_holds_requests_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retrying into a 3-requests-per-minute limit mostly sleeps; not exceeding
+    it is cheaper. Asserted with a tiny interval so the suite stays fast."""
+    import time
+
+    slept: list[float] = []
+    monkeypatch.setattr(embeddings.time, "sleep", lambda s: slept.append(s))
+    monkeypatch.setattr(embeddings, "_last_request_at", time.monotonic())
+
+    embeddings._pace(5.0)
+    assert slept and 0 < slept[0] <= 5.0
+
+
+def test_pacing_is_off_when_the_interval_is_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A paid key must not crawl through a backfill."""
+    slept: list[float] = []
+    monkeypatch.setattr(embeddings.time, "sleep", lambda s: slept.append(s))
+    embeddings._pace(0)
+    assert slept == []

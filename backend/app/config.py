@@ -96,6 +96,18 @@ class Settings(BaseSettings):
     #: Bumped when the CHUNKING or the model changes, so "what still needs
     #: re-embedding?" is a query. Same mechanism as extraction_prompt_version.
     embedding_version: int = 1
+    # Voyage's FREE TIER is 3 requests/minute and 10K tokens/minute until a
+    # payment method is on file — and the 200M free tokens for the voyage-3
+    # series apply either way, so a card lifts throughput without changing the
+    # bill. These two defaults are set to clear the free tier; set the interval
+    # to 0 once the account has standard limits, or a backfill crawls for no
+    # reason.
+    #
+    # Learned by measurement on 2026-09-03: the first backfill attempt died
+    # after 2 of 100 notes because 64-chunk batches were ~30K tokens, three
+    # times the per-minute allowance in a single request.
+    voyage_max_tokens_per_request: int = 8_000
+    voyage_min_request_interval: float = 21.0
 
     @property
     def cors_origin_list(self) -> list[str]:

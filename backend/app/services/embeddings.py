@@ -34,10 +34,19 @@ from app.config import get_settings
 #: Must equal the `vector(N)` width in migration 0009. Asserted, not assumed.
 EMBEDDING_DIM = 1024
 
-#: Voyage rate-limits, and a burst of retrieval calls should slow down and
-#: recover rather than crash the request. Same shape as the legacy client.
-_MAX_ATTEMPTS = 5
-_INITIAL_BACKOFF_SECONDS = 2.0
+#: Voyage rate-limits, and a burst of calls should slow down and recover rather
+#: than crash. Backoff reaches ~60s on purpose: the limits are PER MINUTE, so a
+#: schedule that gives up after 30 seconds gives up before the window it is
+#: waiting for has even reset. Measured the hard way — a backfill died on
+#: 2026-09-03 with 2 of 100 notes done because the old 2/4/8/16 schedule topped
+#: out inside the minute it needed to wait through.
+_MAX_ATTEMPTS = 6
+_INITIAL_BACKOFF_SECONDS = 4.0
+_MAX_BACKOFF_SECONDS = 75.0
+
+#: Wall-clock of the last request, for the pacing below. Module-level because
+#: the limit is per API key, not per caller.
+_last_request_at = 0.0
 
 
 class EmbeddingsNotConfigured(RuntimeError):
@@ -61,6 +70,26 @@ def _client():
     return voyageai.Client(api_key=settings.voyage_api_key)
 
 
+def _pace(interval: float) -> None:
+    """Hold requests at least `interval` apart.
+
+    THE FREE TIER IS 3 REQUESTS PER MINUTE AND 10K TOKENS PER MINUTE until a
+    payment method is on file. Retrying into a limit that low mostly sleeps, so
+    it is cheaper to simply not exceed it: one request every ~21 seconds clears
+    3 RPM with margin.
+
+    Set `voyage_min_request_interval=0` once the account has standard limits —
+    otherwise a paid key crawls through a backfill for no reason.
+    """
+    global _last_request_at
+    if interval <= 0:
+        return
+    wait = interval - (time.monotonic() - _last_request_at)
+    if wait > 0:
+        time.sleep(wait)
+    _last_request_at = time.monotonic()
+
+
 def _embed(texts: list[str], input_type: str, client=None) -> list[list[float]]:
     if not texts:
         return []
@@ -71,6 +100,7 @@ def _embed(texts: list[str], input_type: str, client=None) -> list[list[float]]:
     delay = _INITIAL_BACKOFF_SECONDS
     for attempt in range(_MAX_ATTEMPTS):
         try:
+            _pace(settings.voyage_min_request_interval)
             result = (client or _client()).embed(
                 texts, model=settings.voyage_model, input_type=input_type
             )
@@ -79,7 +109,7 @@ def _embed(texts: list[str], input_type: str, client=None) -> list[list[float]]:
             if attempt == _MAX_ATTEMPTS - 1:
                 raise
             time.sleep(delay)
-            delay *= 2
+            delay = min(delay * 2, _MAX_BACKOFF_SECONDS)
     else:  # pragma: no cover — the loop either breaks or raises
         raise RuntimeError("unreachable")
 
@@ -94,6 +124,33 @@ def _embed(texts: list[str], input_type: str, client=None) -> list[list[float]]:
                 "model needs a migration and a full re-embed — see migration 0009."
             )
     return vectors
+
+
+def batch_by_tokens(texts: list[str], max_tokens: int | None = None) -> list[list[str]]:
+    """Group texts into requests that stay under a per-request token ceiling.
+
+    BY TOKENS, NOT BY COUNT, and the difference is what broke the first
+    backfill: 64 chunks of ~470 tokens is ~30K tokens in one call, three times
+    the free tier's 10K-per-minute allowance — so the very first request failed
+    and no batch size expressed in *chunks* would have made that visible.
+    Chunk lengths vary, so a count is a proxy for the thing that is actually
+    limited and a bad one.
+    """
+    ceiling = max_tokens if max_tokens is not None else get_settings().voyage_max_tokens_per_request
+    batches: list[list[str]] = []
+    current: list[str] = []
+    budget = 0
+
+    for text in texts:
+        cost = int(len(text) * 0.313) + 1  # the measured ratio for this corpus
+        if current and budget + cost > ceiling:
+            batches.append(current)
+            current, budget = [], 0
+        current.append(text)
+        budget += cost
+    if current:
+        batches.append(current)
+    return batches
 
 
 def embed_documents(texts: list[str], client=None) -> list[list[float]]:

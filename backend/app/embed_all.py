@@ -62,7 +62,19 @@ def main(argv: list[str] | None = None) -> int:
             # Below the floor: a test recording or an abandoned call. Its
             # SUMMARY still reaches every prompt, so nothing is lost except
             # noise in the index.
+            #
+            # STAMPED ANYWAY, with zero chunks. Skipping the stamp left these 29
+            # notes queued forever: `needing_embedding` reported work that would
+            # never be done, "nothing to do" could never print, and a reader
+            # could not tell "29 notes need embedding" from "29 notes never
+            # will". A resumability query that permanently over-reports is not
+            # answering the question it exists to answer.
+            #
+            # Safe because the stamp carries the version: bump the chunking
+            # version and these are re-evaluated with everything else.
             skipped += 1
+            if not args.dry_run:
+                chunks_service.replace_chunks(note["id"], note["opportunity_id"], [], [])
             print(f"[{index}/{len(notes)}] note {note['id']}: skipped (transcript too short)")
             continue
 

@@ -99,6 +99,22 @@ def test_notes_without_a_transcript_are_never_queued() -> None:
     assert chunks_service.needing_embedding() == []
 
 
+def test_a_below_floor_note_is_stamped_so_the_queue_empties() -> None:
+    """A resumability query that permanently over-reports is not answering the
+    question it exists to answer.
+
+    29 real notes are below the chunking floor. Left unstamped they stayed
+    queued forever: `needing_embedding` reported work that would never be done,
+    "nothing to do" could never print, and a reader could not tell "29 notes
+    need embedding" from "29 notes never will".
+    """
+    note = _note("too short to chunk")
+    chunks_service.replace_chunks(note["id"], None, [], [])
+
+    assert chunks_service.needing_embedding() == []
+    assert db.query("SELECT id FROM chunks WHERE note_id = %s", (note["id"],)) == []
+
+
 # ── re-chunking is wholesale ─────────────────────────────────────────────────
 
 

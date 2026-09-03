@@ -1039,6 +1039,51 @@ The number retrieval must actually beat is **$0.25 per cached follow-up**, not
 $2.47. If it wins on cost against the uncached figure and loses against the
 cached one, the honest write-up says so.
 
+### Measured 2026-09-03 — retrieval recall, before any generation ran
+
+**Recall needs no model call**, which makes it the one quality number available
+before spending anything on the arms. 1,122 chunks over 71 notes; the 13
+questions carrying an `expected_note_ids`:
+
+| | |
+|---|---|
+| **recall@5** | **12 of 13 — 92%** |
+| **recall@10** | **12 of 13 — 92%** |
+
+Four things in that table are worth more than the headline.
+
+**1. `recall@10` buys nothing over `recall@5`.** Identical, question for
+question: nothing new arrives between rank 5 and rank 10. On this corpus `k=10`
+is paying for context that never changes an answer, and `k=5` is the setting to
+measure the arms at unless the generation numbers say otherwise.
+
+**2. The Kafka tripwire passes retrieval outright.** B-01 returned all three
+notes (25, 43, 103). Whether the *answer* also avoids inventing an asker — the
+harder half of that question — is a generation result, not a retrieval one.
+
+**3. B-03 and C-03 retrieve identically**, both returning the full contract-to-
+hire set. They were written to share an expected set for exactly this reason: if
+the synthesis question's ANSWER is worse than the narrow one's, the failure is
+attributable to synthesis rather than to retrieval, with no further
+instrumentation.
+
+**4. The single miss is the interesting one, and no chunking change fixes it.**
+B-05 — *"which role would require me to learn a language I do not already
+use?"* — returned nothing from the expected note, while reporting a confident
+0.480 top similarity. The source says the role uses Go and that it must be
+learned from day one; the question never says "Go". Answering it requires
+knowing which languages the candidate already uses, which lives in the PROFILE,
+not in the query. Dense retrieval over the corpus cannot bridge that on its own:
+it is a query-formulation problem, not a chunking or embedding one. That is a
+real limit of this architecture and the strongest Phase D/E question the
+evaluation has produced so far.
+
+**One honest caveat on the metric itself.** Recall is note-level and binary, so
+a question can score HIT while missing most of its sources — A-04 (compensation
+over time) retrieved 3 of its 5 notes, and a supersession answer built on 3 of 5
+can be confidently wrong while the metric reports success. Read recall as a
+floor, not a verdict; that is what groundedness and correctness are for.
+
 ### Work
 - `services/retrieval.py`; the retriever protocol and `ChatScope` in `models.py`
 - the RAG arm in chat (a mode flag, so both arms are reachable from the UI and

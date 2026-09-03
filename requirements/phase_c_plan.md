@@ -1019,6 +1019,59 @@ The temptation this resists: wiring retrieval directly into the chat route and
 calling the eval "run some questions and read the answers". That produces a
 feeling about which is better and nothing Phase D can build on.
 
+### Measured 2026-09-03 — both arms run, and retrieval LOSES on cost
+
+20 questions, both arms, `k=5`. Correctness is still unscored (blind sheet
+pending); everything below is computed or reported by the API.
+
+| | context sent | cost | groundedness | first token | total |
+|---|---|---|---|---|---|
+| **stuff** | 1,069,908 chars avg | **$8.61** | 0.74 | 26.1s | 42.9s |
+| **rag** | 162,345 chars avg | **$8.91** | 0.73 | **12.4s** | **26.5s** |
+
+**RETRIEVAL SENT 85% LESS CONTEXT AND COST MORE.** That is the headline, it
+is the opposite of the naive expectation, and the mechanism is exact:
+
+| arm | cache written | cache read | questions that hit the cache |
+|---|---|---|---|
+| stuff | 629,742 | **6,265,380** | **14 of 20** |
+| rag | 1,285,496 | **0** | **0 of 20** |
+
+**Retrieval defeats prompt caching, and that is not a tuning problem.** The
+stuffing arm sends a byte-identical corpus prefix to all fourteen corpus
+questions, so it writes the cache once and reads it thirteen times at 0.1x.
+The retrieval arm assembles a DIFFERENT prefix for every question — that is
+what retrieval *is* — so no two requests share a prefix and every single one
+is a cache write at 1.25x. Sending a fifth of the tokens at ten times the
+unit price is a net loss.
+
+§1 predicted the direction ("retrieval's real competitor is prompt caching,
+not naive stuffing") and understated it. The prediction was that retrieval
+would have to beat $0.25 per cached follow-up rather than $2.47. What
+actually happens is worse than that: retrieval cannot *reach* the cached
+regime at all, because per-question context and a shared cached prefix are
+mutually exclusive by construction.
+
+**What retrieval does win is latency, and it is not close** — 12.4s to first
+token against 26.1s, and 26.5s total against 42.9s. For a feature a human
+waits on, halving time-to-first-token is worth real money. That is the
+trade this corpus actually offers: **latency, not cost.**
+
+**Groundedness is a wash** (0.73 vs 0.74), which is itself informative: the
+retrieval arm is not less faithful for having seen less.
+
+**Where this leaves the case for retrieval on this corpus.** On cost, at this
+size, it loses — and it loses for a structural reason that a bigger corpus
+does not fix, only rebalances (the crossover is where the stuffed prefix stops
+fitting or stops being reused). On latency it wins clearly. The honest summary
+is that at ~500K tokens with a stable prefix and repeated questions, caching
+is the stronger tool, and retrieval earns its place on responsiveness and on
+the questions a cached prefix cannot answer — not on the token bill.
+
+Correctness may still change this. It is the metric that decides whether a
+fifth of the context costs anything in answer quality, and it is deliberately
+the one a human scores blind.
+
 ### What gets reported, including the losses
 
 Per category, per arm: recall@5/@10 (retrieval arm), groundedness, correctness,

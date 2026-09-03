@@ -230,3 +230,54 @@ def test_pacing_is_off_when_the_interval_is_zero(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(embeddings.time, "sleep", lambda s: slept.append(s))
     embeddings._pace(0)
     assert slept == []
+
+
+def test_transient_network_failures_are_retried_not_fatal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rate limits are not the only transient failure.
+
+    The second backfill attempt died at note 39 of 98 on a DNS resolution
+    error, having already paced through half an hour of work. An hour-long run
+    on a laptop WILL meet a wifi drop or a DNS hiccup, and throwing the run away
+    for a blip that would clear in four seconds is the wrong trade.
+    """
+    import voyageai.error as errors
+
+    monkeypatch.setattr(embeddings.time, "sleep", lambda _s: None)
+    attempts = {"n": 0}
+
+    class Flaky:
+        def embed(self, texts, model, input_type):  # noqa: ANN001
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                raise errors.APIConnectionError("dns went away")
+
+            class Result:
+                embeddings = [[0.0] * embeddings_dim for _ in texts]
+
+            return Result()
+
+    embeddings_dim = embeddings.EMBEDDING_DIM
+    vectors = embeddings.embed_documents(["a passage"], client=Flaky())
+
+    assert attempts["n"] == 2, "retried once, then succeeded"
+    assert len(vectors) == 1
+
+
+def test_an_auth_failure_is_surfaced_immediately(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retrying a bad key six times with backoff turns a clear error message
+    into a two-minute wait for the same clear error message."""
+    import voyageai.error as errors
+
+    monkeypatch.setattr(embeddings.time, "sleep", lambda _s: None)
+    attempts = {"n": 0}
+
+    class BadKey:
+        def embed(self, texts, model, input_type):  # noqa: ANN001
+            attempts["n"] += 1
+            raise errors.AuthenticationError("bad key")
+
+    with pytest.raises(errors.AuthenticationError):
+        embeddings.embed_documents(["a passage"], client=BadKey())
+    assert attempts["n"] == 1, "not retried"

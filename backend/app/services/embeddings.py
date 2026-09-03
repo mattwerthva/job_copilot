@@ -49,6 +49,35 @@ _MAX_BACKOFF_SECONDS = 75.0
 _last_request_at = 0.0
 
 
+@lru_cache
+def _retryable() -> tuple[type[Exception], ...]:
+    """Failures worth waiting out, as opposed to failures worth surfacing.
+
+    Resolved lazily and cached so importing this module never imports voyageai —
+    the whole app boots without an embedding key, same rule as the Granola and
+    Anthropic clients.
+
+    RATE LIMITS ARE NOT THE ONLY TRANSIENT FAILURE, which the second backfill
+    attempt proved: it died at note 39 of 98 on a DNS resolution error, having
+    already paced its way through half an hour of work. A backfill that takes an
+    hour on a laptop WILL meet a wifi drop, a sleep, or a DNS hiccup — treating
+    only rate limits as retryable throws the whole run away for a blip that
+    would have cleared in four seconds.
+
+    Auth and malformed-request errors are deliberately NOT here. Retrying a bad
+    key six times with backoff turns a clear error message into a two-minute
+    wait for the same clear error message.
+    """
+    import voyageai.error as errors
+
+    return (
+        errors.RateLimitError,
+        errors.APIConnectionError,
+        errors.ServiceUnavailableError,
+        errors.ServerError,
+    )
+
+
 class EmbeddingsNotConfigured(RuntimeError):
     """Raised when an embedding call is attempted without a Voyage key."""
 
@@ -94,8 +123,6 @@ def _embed(texts: list[str], input_type: str, client=None) -> list[list[float]]:
     if not texts:
         return []
 
-    import voyageai
-
     settings = get_settings()
     delay = _INITIAL_BACKOFF_SECONDS
     for attempt in range(_MAX_ATTEMPTS):
@@ -105,7 +132,7 @@ def _embed(texts: list[str], input_type: str, client=None) -> list[list[float]]:
                 texts, model=settings.voyage_model, input_type=input_type
             )
             break
-        except voyageai.error.RateLimitError:
+        except _retryable():
             if attempt == _MAX_ATTEMPTS - 1:
                 raise
             time.sleep(delay)

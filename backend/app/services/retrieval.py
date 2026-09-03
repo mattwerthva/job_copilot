@@ -34,10 +34,22 @@ from app.db import query
 from app.services import embeddings
 from app.services.chat import ChatScope
 
-#: How many chunks a query returns by default. ~10 chunks is ~4,700 tokens
-#: against the 82K of summaries that ride along regardless — retrieval is the
-#: small half of the retrieval arm's context, which is easy to forget.
-DEFAULT_K = 10
+#: How many chunks a query returns by default.
+#:
+#: FIVE, ON EVIDENCE, measured 2026-09-03 before either arm was run: recall@10
+#: was IDENTICAL to recall@5 across all 13 questions carrying an expected
+#: source — nothing new arrives between rank 5 and rank 10, so k=10 was paying
+#: for context that never changed an answer.
+#:
+#: Tuning k here is legitimate and worth saying why: k is a system parameter and
+#: recall is a metric the plan registered in advance (§4). Choosing it on
+#: pre-registered recall BEFORE any generation ran is different in kind from
+#: choosing a quality bar after seeing quality results, which §4 forbids.
+#:
+#: ~5 chunks is ~2,350 tokens against the 82K of summaries that ride along
+#: regardless — retrieval is the small half of the retrieval arm's context,
+#: which is easy to forget when reading the cost numbers.
+DEFAULT_K = 5
 
 
 @dataclass(frozen=True)

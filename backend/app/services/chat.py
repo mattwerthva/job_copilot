@@ -151,10 +151,20 @@ plainly when the material is not the right shape to answer them precisely.
 """
 
 
-def build_context(scope: ChatScope) -> tuple[str, ResolvedScope]:
-    """The stable half of a thread's prompt: profile + everything in scope."""
+def build_context(scope: ChatScope, *, transcripts: bool = True) -> tuple[str, ResolvedScope]:
+    """The stable half of a thread's prompt: profile + everything in scope.
+
+    `transcripts=False` renders summaries only. That is not a size knob — it is
+    the retrieval arm's half of the split: all 101 summaries fit in context at
+    82K tokens, so retrieval's job is the transcripts, which do not. Commit 6
+    calls this and then appends the retrieved excerpts.
+    """
     resolved = resolve(scope)
     profile = brief_service.load_profile()
+
+    notes = resolved.notes
+    if not transcripts:
+        notes = [n.model_copy(update={"transcript": ""}) for n in notes]
 
     parts = [
         "# The candidate's own background",
@@ -162,9 +172,7 @@ def build_context(scope: ChatScope) -> tuple[str, ResolvedScope]:
         if profile
         else "(no profile documents in the tracker)",
         "# Conversations, oldest first",
-        brief_service._render_notes(resolved.notes)
-        if resolved.notes
-        else "(no conversations in scope)",
+        brief_service._render_notes(notes) if notes else "(no conversations in scope)",
     ]
     return "\n\n".join(parts), resolved
 

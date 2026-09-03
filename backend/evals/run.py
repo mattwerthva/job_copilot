@@ -33,6 +33,7 @@ from pathlib import Path
 
 from app import anthropic_client
 from app.services import chat as chat_service
+from app.services import retrieval as retrieval_service
 from evals import groundedness
 from evals.questions import Question, load
 
@@ -146,7 +147,73 @@ def _scope_for(question: Question) -> chat_service.ChatScope:
     return chat_service.ChatScope(opportunity_ids=tuple(r["id"] for r in rows))
 
 
-ARMS: dict[str, Callable[[Question], Answer]] = {"stuff": stuff_arm}
+def rag_arm(question: Question) -> Answer:
+    """The treatment: summaries in context, transcript chunks retrieved.
+
+    A HYBRID, and it is named as one so the comparison is not quietly testing a
+    weaker version. Summaries are not embedded — all 101 fit in context at 82K
+    tokens — so retrieval's job is the transcripts, which do not. Retrieval
+    contributes ~4,700 tokens against those 82K: it is the SMALL half of this
+    arm's context, which is easy to forget when reading the numbers.
+
+    Scope is the same object the stuffing arm uses, so the two arms cannot
+    disagree about what they were allowed to look at.
+    """
+    scope = _scope_for(question)
+
+    retrieval_started = time.monotonic()
+    chunks = retrieval_service.retrieve(question.question, scope=scope)
+    retrieval_seconds = time.monotonic() - retrieval_started
+
+    summaries, _resolved = chat_service.build_context(scope, transcripts=False)
+    context = f"{summaries}\n\n# Relevant transcript excerpts\n\n{retrieval_service.render(chunks)}"
+
+    started = time.monotonic()
+    first_token: float | None = None
+    parts: list[str] = []
+    usage: anthropic_client.StreamedText | None = None
+
+    for chunk in anthropic_client.stream_text(
+        instructions=chat_service._INSTRUCTIONS,
+        stable=context,
+        volatile=question.question,
+    ):
+        if isinstance(chunk, anthropic_client.StreamedText):
+            usage = chunk
+        else:
+            if first_token is None:
+                first_token = time.monotonic() - started
+            parts.append(chunk)
+
+    return Answer(
+        text="".join(parts),
+        context_chars=len(context),
+        input_tokens=usage.input_tokens if usage else None,
+        output_tokens=usage.output_tokens if usage else None,
+        cache_read_tokens=usage.cache_read_input_tokens if usage else None,
+        cache_creation_tokens=usage.cache_creation_input_tokens if usage else None,
+        retrieved_chunk_ids=[c.id for c in chunks],
+        retrieved_note_ids=sorted({c.note_id for c in chunks}),
+        # The embedding round-trip is charged to time-to-first-token, because
+        # that is where the user feels it. An arm that halves TOTAL time but
+        # adds a second before the first token can feel slower, and one
+        # combined number would hide that.
+        first_token_seconds=(first_token + retrieval_seconds) if first_token else None,
+        total_seconds=time.monotonic() - started + retrieval_seconds,
+    )
+
+
+def _rechunk_texts(chunk_ids: list[int]) -> list[tuple[int, int, str]]:
+    """Re-read the chunks an arm was given, for the groundedness check."""
+    from app.db import query
+
+    rows = query(
+        "SELECT id, note_id, content FROM chunks WHERE id = ANY(%(ids)s)", {"ids": chunk_ids}
+    )
+    return [(r["id"], r["note_id"], r["content"]) for r in rows]
+
+
+ARMS: dict[str, Callable[[Question], Answer]] = {"stuff": stuff_arm, "rag": rag_arm}
 
 
 def run(arm: str, questions: list[Question], run_id: str) -> list[dict]:
@@ -176,8 +243,21 @@ def run(arm: str, questions: list[Question], run_id: str) -> list[dict]:
             rows.append(row)
             continue
 
-        context, _ = chat_service.build_context(_scope_for(question))
-        grounded = groundedness.check(answer.text, context)
+        # Checked against WHAT THIS ARM WAS ACTUALLY SHOWN, not the whole
+        # corpus. Grading the retrieval arm against everything would pass a
+        # quote from a chunk it never received — which is precisely the failure
+        # groundedness exists to catch, inverted.
+        if answer.retrieved_chunk_ids:
+            summaries, _ = chat_service.build_context(_scope_for(question), transcripts=False)
+            shown = summaries + retrieval_service.render(
+                [
+                    retrieval_service.RetrievedChunk(cid, nid, None, text, 0.0)
+                    for cid, nid, text in _rechunk_texts(answer.retrieved_chunk_ids)
+                ]
+            )
+        else:
+            shown, _ = chat_service.build_context(_scope_for(question))
+        grounded = groundedness.check(answer.text, shown)
 
         row.update(asdict(answer))
         row["groundedness"] = grounded.score

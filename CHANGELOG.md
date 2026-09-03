@@ -10,9 +10,48 @@ a framework that abstracts it (`requirements/next_steps.md` §6).
 
 ---
 
-## Unreleased
+## Unreleased — Phase C in progress
 
-*(nothing yet — Phase C begins here)*
+*Streaming, scope, and retrieval. The first two ship as working features; the
+third ships as code with its measurement outstanding.*
+Plan: [`requirements/phase_c_plan.md`](requirements/phase_c_plan.md)
+
+- **Commit 1 — the assembly seam, and the question set written first.** One
+  opportunity in, everything a model needs out; no LLM, no route, no UI.
+  Measured against the live database: the largest opportunity renders to
+  **58,649 real tokens** against a 1M window, so this is a `JOIN` and not a
+  search. The question set is written *before* any of the three features exist,
+  because a set written afterwards describes the output rather than testing it.
+- **Commit 2 — the streamed brief (SSE).** The phase's new mechanism. Typed
+  frames rather than raw text, because once the first byte flushes the status is
+  already 200 and a failure can no longer be a 500 — so a stream that ends
+  without a `done` is a failure by construction. Prompt caching verified rather
+  than asserted: **10,022 tokens written on the first call, read on every one
+  after**.
+- **Commit 3 — corpus chat, scoped and cached.** Scope is two id arrays and a
+  union, fixed at thread creation — which is what makes the cached prefix stable
+  for a thread's life. Verified live: turn 2 sent **443 uncached tokens against
+  19,851 served from cache**.
+- **Commit 4 — the eval harness, built before retrieval exists.** Quality is
+  three numbers fixed in advance: groundedness computed by reusing Phase B's
+  evidence-quote check, retrieval recall@k, and *blind* human correctness.
+  Deliberately not an LLM judge — an unvalidated judge inside the measurement is
+  an unmeasured instrument.
+- **Commit 5 — chunking and embedding.** `next_steps.md` §3's recommended
+  turn-boundary chunking is **wrong, and the corpus is what says so**: 4,009
+  turns, median 90 chars, max 30,326 — too small in the common case and too
+  large in the tail, simultaneously. Packing with one turn of overlap yields
+  **1,122 chunks, median 1,419 chars, p95 1,989**. Three bugs were caught by the
+  plan's own "how will we know this was wrong" checks rather than by review.
+- **Commit 6 — retrieval.** Vector search with scope as a *pre*-filter, and the
+  retriever behind a `Retriever` protocol so Phase D's LangChain pass is a join
+  over runs rather than a rewrite.
+
+**Outstanding, and deliberately so:** the scored comparison. It needs the real
+question set with expected answers written from the database *before* any model
+sees them, a `VOYAGE_API_KEY` and the embedding backfill, and an evening of
+blind scoring. Until those exist Phase C has built the instrument and not yet
+taken the measurement — which is the honest state to record.
 
 ---
 

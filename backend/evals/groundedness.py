@@ -30,11 +30,6 @@ from dataclasses import dataclass
 
 from app.services.extract import normalise
 
-#: Quotes the answer is expected to carry. Markdown emphasis and code spans are
-#: not quotes, so only real quotation marks count — including the curly ones a
-#: model reaches for unprompted.
-_QUOTE = re.compile(r"[\"“](?P<text>[^\"”]{12,})[\"”]")
-
 #: Below this, a "quote" is a fragment: `"remote"` appears in almost any
 #: transcript and asserting it proves nothing. Long enough to be evidence,
 #: short enough that a real citation is not rejected for being terse.
@@ -63,11 +58,66 @@ class Groundedness:
         return self.total == 0
 
 
+#: What a citation actually looks like in practice, measured on the first real
+#: run rather than assumed: the model emits markdown BLOCKQUOTES —
+#:
+#:     **1. Listed in a role's stack (note 18, 2026-08-03).** The summary reads:
+#:
+#:     > "Ideal stack: Node.js, TypeScript, REST APIs, microservices, SQL, Kafka"
+#:
+#: 808 straight quotes and 332 `note N` references across 20 answers, and not a
+#: single curly quote or backtick.
+#:
+#: THE FIRST VERSION OF THIS FILE PAIRED QUOTE CHARACTERS NAIVELY and scored
+#: 0.57 — a number that was mostly an artifact. Over a long markdown answer,
+#: `"..."` matching from one quote character to the next pairs quote 1 with
+#: quote 2 and quote 3 with quote 4, so ONE use of quotes for emphasis shifts
+#: every pairing after it and the gaps between real citations get scored as
+#: citations. That is where "and then, more honestly," and "Your anchor:" came
+#: from — text between quotes, not text inside them.
+#:
+#: A quote is still what makes this checkable rather than a self-reported score.
+#: What changed is refusing to guess at which spans were meant as evidence.
+_BLOCKQUOTE = re.compile(r"^\s*>\s*(.+)$", re.MULTILINE)
+
+#: An inline citation must not cross a line: a "quote" spanning a blank line and
+#: a markdown heading is a pairing accident, not a citation.
+#: Curly quotes are accepted even though the first real run produced ZERO of
+#: them across 20 answers — one character class is cheaper than the day a model
+#: revision starts emitting them and the metric silently drops to zero.
+_INLINE = re.compile(r'["\u201c]([^"\u201c\u201d\n]{12,})["\u201d]')
+
+#: Trailing punctuation the model adds when a quote is spliced into a sentence.
+#: Dropping it is not fuzzy matching — the failure it fixes is a comma the
+#: source never had, not a word the source never had.
+_EDGE = " \t\n.,;:!?\u2014-\u201c\u201d\"'"
+
+
+def extract_citations(answer: str) -> list[str]:
+    """The spans the answer actually offers as evidence.
+
+    Blockquotes first, because that is what the model emits unprompted. Inline
+    quotes are taken too, but only within a line — see `_INLINE`.
+    """
+    seen: list[str] = []
+    for line in _BLOCKQUOTE.findall(answer):
+        inner = _INLINE.findall(line)
+        seen.extend(inner if inner else [line])
+    for block in _BLOCKQUOTE.split(answer)[::2]:  # the non-blockquote remainder
+        seen.extend(_INLINE.findall(block))
+
+    out: list[str] = []
+    for raw in seen:
+        cleaned = raw.strip(_EDGE)
+        if len(cleaned) >= MIN_QUOTE_CHARS and cleaned not in out:
+            out.append(cleaned)
+    return out
+
+
 def check(answer: str, context: str) -> Groundedness:
     """Every quoted span in `answer`, looked up in `context`."""
     haystack = normalise(context)
-    quotes = [m.group("text").strip() for m in _QUOTE.finditer(answer)]
-    quotes = [q for q in quotes if len(q) >= MIN_QUOTE_CHARS]
+    quotes = extract_citations(answer)
 
     unsupported = tuple(q for q in quotes if normalise(q) not in haystack)
     return Groundedness(

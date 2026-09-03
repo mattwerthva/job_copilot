@@ -1,0 +1,187 @@
+"""Tests for `app.services.chunks` and the embedding seam — Phase C, Commit 5.
+
+No network: the Voyage client is injected. The properties asserted are the ones
+that make a backfill safe to interrupt, and the one that stops a wrong-width
+vector reaching Postgres.
+"""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import psycopg
+import pytest
+
+from app import db
+from app.services import chunking, embeddings
+from app.services import chunks as chunks_service
+from tests.conftest import TEST_DATABASE_URL
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _apply_schema_once() -> None:
+    from app import db_migrate
+
+    db_migrate.reset()
+
+
+@pytest.fixture(autouse=True)
+def _use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import Settings
+
+    settings = Settings(database_url=TEST_DATABASE_URL)
+    monkeypatch.setattr(db, "get_settings", lambda: settings)
+    monkeypatch.setattr(chunks_service, "get_settings", lambda: settings)
+
+
+@pytest.fixture(autouse=True)
+def _reset_database() -> Iterator[None]:
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
+        conn.execute(
+            "TRUNCATE companies, opportunities, contacts, notes, emails, status_changes, "
+            "chunks, chat_threads, chat_messages, sync_state RESTART IDENTITY CASCADE"
+        )
+    yield
+
+
+def _note(transcript: str, opportunity_id: int | None = None) -> dict:
+    row = db.execute(
+        "INSERT INTO notes (opportunity_id, title, transcript, occurred_at) "
+        "VALUES (%s, %s, %s, %s) RETURNING id, opportunity_id",
+        (opportunity_id, "call", transcript, datetime(2026, 8, 1, tzinfo=UTC)),
+    )
+    assert row is not None
+    return row
+
+
+def _vectors(n: int) -> list[list[float]]:
+    return [[0.1] * embeddings.EMBEDDING_DIM for _ in range(n)]
+
+
+def _long_transcript() -> str:
+    turn = "Them: " + "substantive content here. " * 11
+    return "\n\n".join([turn] * 12)
+
+
+# ── resumability ──────────────────────────────────────────────────────────────
+
+
+def test_needing_embedding_finds_unstamped_notes() -> None:
+    note = _note(_long_transcript())
+    assert [n["id"] for n in chunks_service.needing_embedding()] == [note["id"]]
+
+
+def test_a_stamped_note_is_not_reprocessed() -> None:
+    """The stamp is written last, after the chunks commit, so this query is
+    always exactly the remaining work."""
+    note = _note(_long_transcript())
+    pieces = chunking.chunk_transcript(_long_transcript())
+    chunks_service.replace_chunks(note["id"], None, pieces, _vectors(len(pieces)))
+
+    assert chunks_service.needing_embedding() == []
+
+
+def test_rolling_a_version_back_does_not_re_embed_the_corpus() -> None:
+    """`IS NULL OR <`, deliberately not `<>` — the same rule extraction uses."""
+    note = _note(_long_transcript())
+    pieces = chunking.chunk_transcript(_long_transcript())
+    chunks_service.replace_chunks(note["id"], None, pieces, _vectors(len(pieces)), version=5)
+
+    assert chunks_service.needing_embedding(version=3) == []
+    assert [n["id"] for n in chunks_service.needing_embedding(version=6)] == [note["id"]]
+
+
+def test_notes_without_a_transcript_are_never_queued() -> None:
+    _note("")
+    assert chunks_service.needing_embedding() == []
+
+
+# ── re-chunking is wholesale ─────────────────────────────────────────────────
+
+
+def test_re_chunking_replaces_rather_than_merges() -> None:
+    """A chunk's identity is its position under a strategy, so two strategies'
+    chunks are not comparable rows. Leaving the old ones would mix them."""
+    note = _note(_long_transcript())
+    pieces = chunking.chunk_transcript(_long_transcript())
+    chunks_service.replace_chunks(note["id"], None, pieces, _vectors(len(pieces)))
+    first = db.query("SELECT id, ordinal FROM chunks ORDER BY ordinal")
+
+    fewer = pieces[:1]
+    chunks_service.replace_chunks(note["id"], None, fewer, _vectors(1))
+    second = db.query("SELECT id, ordinal FROM chunks ORDER BY ordinal")
+
+    assert len(first) > 1
+    assert len(second) == 1
+    assert second[0]["id"] not in {c["id"] for c in first}, "rows replaced, not updated"
+
+
+def test_deleting_a_note_takes_its_chunks() -> None:
+    """Chunks are derived; the note is the provenance."""
+    note = _note(_long_transcript())
+    pieces = chunking.chunk_transcript(_long_transcript())
+    chunks_service.replace_chunks(note["id"], None, pieces, _vectors(len(pieces)))
+
+    db.execute("DELETE FROM notes WHERE id = %s", (note["id"],))
+    assert db.query("SELECT id FROM chunks") == []
+
+
+def test_the_stamp_and_the_chunks_land_together() -> None:
+    """One transaction, so a crash cannot leave a note that looks done and is
+    not."""
+    note = _note(_long_transcript())
+    pieces = chunking.chunk_transcript(_long_transcript())
+    chunks_service.replace_chunks(note["id"], None, pieces, _vectors(len(pieces)))
+
+    row = db.query_one(
+        "SELECT embedded_at, embedding_version FROM notes WHERE id = %s", (note["id"],)
+    )
+    assert row is not None
+    assert row["embedded_at"] is not None
+    assert row["embedding_version"] == 1
+    assert len(db.query("SELECT id FROM chunks")) == len(pieces)
+
+
+# ── the embedding seam ───────────────────────────────────────────────────────
+
+
+class _FakeVoyage:
+    def __init__(self, dim: int) -> None:
+        self.dim = dim
+        self.calls: list[tuple[int, str]] = []
+
+    def embed(self, texts, model, input_type):  # noqa: ANN001
+        self.calls.append((len(texts), input_type))
+
+        class Result:
+            embeddings = [[0.0] * self.dim for _ in texts]
+
+        return Result()
+
+
+def test_documents_and_queries_use_different_input_types() -> None:
+    """Asymmetric retrieval: a short question against a long passage is a
+    different job, and the model embeds it differently. Two functions rather
+    than one with a flag, because calling the wrong one is silent."""
+    client = _FakeVoyage(embeddings.EMBEDDING_DIM)
+    embeddings.embed_documents(["a passage"], client=client)
+    embeddings.embed_query("a question", client=client)
+
+    assert [t for _, t in client.calls] == ["document", "query"]
+
+
+def test_a_wrong_width_vector_is_refused_here_not_at_postgres() -> None:
+    """Storing it would surface as a dimension mismatch from the database,
+    several steps away from the cause — a changed embedding model."""
+    client = _FakeVoyage(512)
+    with pytest.raises(RuntimeError, match="dimensions"):
+        embeddings.embed_documents(["a passage"], client=client)
+
+
+def test_embedding_nothing_makes_no_call() -> None:
+    client = _FakeVoyage(embeddings.EMBEDDING_DIM)
+    assert embeddings.embed_documents([], client=client) == []
+    assert client.calls == []
+
+
+def test_vector_literal_is_pgvector_shaped() -> None:
+    assert embeddings.to_vector_literal([1.0, -0.5]) == "[1.0,-0.5]"

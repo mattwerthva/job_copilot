@@ -83,6 +83,20 @@ class Settings(BaseSettings):
     #: `extraction_prompt_version`.
     brief_prompt_version: int = 1
 
+    # --- Voyage (embeddings; Phase C Commit 5) ---
+    # Anthropic does not serve an embeddings API, so this is the one second
+    # vendor in the app. Optional like every other key: the whole app boots and
+    # every non-retrieval path works without it.
+    voyage_api_key: str = ""
+    # The model id is a setting, but its DIMENSION is not — that is frozen in
+    # migration 0009's `vector(N)`. Changing this model is a migration plus a
+    # full re-embed, and `services/embeddings.py` asserts the width rather than
+    # letting a mismatch surface as a Postgres error three steps later.
+    voyage_model: str = "voyage-3"
+    #: Bumped when the CHUNKING or the model changes, so "what still needs
+    #: re-embedding?" is a query. Same mechanism as extraction_prompt_version.
+    embedding_version: int = 1
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

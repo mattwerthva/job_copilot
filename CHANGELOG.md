@@ -10,10 +10,17 @@ a framework that abstracts it (`requirements/next_steps.md` §6).
 
 ---
 
-## Unreleased — Phase C in progress
+## Unreleased
 
-*Streaming, scope, and retrieval. The first two ship as working features; the
-third ships as code with its measurement outstanding.*
+*(nothing yet — Phase D begins here)*
+
+---
+
+## v0.5.0 — Phase C: streaming, scope, and measured retrieval
+
+*Three mechanisms in a fixed order, with the first two serving as the control
+group the third is measured against — and the measurement says something
+different from what everyone expects.*
 Plan: [`requirements/phase_c_plan.md`](requirements/phase_c_plan.md)
 
 - **Commit 1 — the assembly seam, and the question set written first.** One
@@ -47,11 +54,36 @@ Plan: [`requirements/phase_c_plan.md`](requirements/phase_c_plan.md)
   retriever behind a `Retriever` protocol so Phase D's LangChain pass is a join
   over runs rather than a rewrite.
 
-**Outstanding, and deliberately so:** the scored comparison. It needs the real
-question set with expected answers written from the database *before* any model
-sees them, a `VOYAGE_API_KEY` and the embedding backfill, and an evening of
-blind scoring. Until those exist Phase C has built the instrument and not yet
-taken the measurement — which is the honest state to record.
+**Measured on the live corpus, 2026-09-03** — 20 questions, both arms, `k=5`:
+
+| | context sent | cost | groundedness | first token | total |
+|---|---|---|---|---|---|
+| stuff everything | 1,069,908 chars | **$8.61** | 0.74 | 26.1s | 42.9s |
+| retrieve | 162,345 chars | **$8.91** | 0.73 | **12.4s** | **26.5s** |
+
+**Retrieval sent 85% less context and cost more**, and the mechanism is exact:
+it hit the cache **0 times in 20** against the stuffing arm's **14 of 20**. A
+per-question context is a per-question prefix, so every retrieval request is a
+cache *write* at 1.25× where stuffing writes once and reads thirteen times at
+0.1×. **Retrieval defeats prompt caching by construction** — the plan predicted
+the direction and understated it.
+
+What retrieval wins is **latency**, and not narrowly: half the time to first
+token. That is the trade this corpus actually offers.
+
+- **Retrieval recall: 92% @5**, and `@10` was identical — so `k=10` was paying
+  for context that never changed an answer, and `k=5` is the setting. The single
+  miss needs the *profile* to formulate the query, which no chunking change
+  fixes.
+- **The chunking the strategy doc recommended was wrong, and the corpus said
+  so:** 4,009 turns, median 90 chars, max 30,326 — too small in the common case
+  and too large in the tail, at once. Three bugs were caught by the plan's own
+  falsification checks rather than by review.
+- **The groundedness checker was scoring its own artifacts** at 0.57; it paired
+  quote *characters* across a long markdown answer, so the gaps between real
+  citations were scored as citations. Fixed, re-scored offline: **0.74**.
+- **Blind correctness scoring is outstanding** and deliberately human — an
+  unvalidated LLM judge inside the measurement is an unmeasured instrument.
 
 ---
 

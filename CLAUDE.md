@@ -129,6 +129,13 @@ interview" is a feature, `interviewing` is a pipeline stage, "ingest job
 descriptions" is a capability. That vocabulary is what the app **is**, and it
 belongs here.
 
+## Where to look
+
+[`requirements/ROADMAP.md`](requirements/ROADMAP.md) is the entry point —
+phases, steps and status on one screen, and a map of which document answers
+which question. It holds status only; the reasoning lives in `next_steps.md`
+and the per-phase build plans.
+
 ## Workflow conventions
 - **Version control:** see the workspace `ai_learning/CLAUDE.md` — assistants may
   commit here *after the maintainer approves the drafted message*, and never push.

@@ -37,6 +37,7 @@ export default function ChatPage() {
   const [threadId, setThreadId] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
   const [scope, setScope] = useState<number[]>([]);
+  const [useRetrieval, setUseRetrieval] = useState(false);
 
   const threads = useQuery({ queryKey: queryKeys.chatThreads, queryFn: listChatThreads });
   const opportunities = useQuery({
@@ -85,7 +86,7 @@ export default function ChatPage() {
     if (!threadId || !draft.trim()) return;
     const question = draft.trim();
     setDraft("");
-    void stream.ask(threadId, question);
+    void stream.ask(threadId, question, useRetrieval);
   }
 
   return (
@@ -228,6 +229,20 @@ export default function ChatPage() {
                 {stream.error}
               </p>
             )}
+
+            {/* Per question, not per thread. Phase C measured the trade:
+                retrieval halves time-to-first-token and costs MORE, because a
+                per-question context forfeits the cached prefix. Which side of
+                that matters depends on what is being asked. */}
+            <label className="flex items-center gap-2 text-xs text-slate-500">
+              <input
+                type="checkbox"
+                checked={useRetrieval}
+                onChange={(e) => setUseRetrieval(e.target.checked)}
+              />
+              Search excerpts instead of reading everything (faster to start, no
+              cached prefix)
+            </label>
 
             <div className="flex gap-2">
               <input

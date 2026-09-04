@@ -257,3 +257,38 @@ def test_a_failed_turn_keeps_the_question_and_records_no_answer(
 def test_asking_an_unknown_thread_raises() -> None:
     with pytest.raises(LookupError):
         list(chat.ask(9999, "hello"))
+
+
+def test_retrieval_mode_swaps_transcripts_for_excerpts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both arms reachable from one thread.
+
+    Phase C measured the trade rather than assuming it: retrieval halves
+    time-to-first-token and COSTS more, because a per-question context forfeits
+    the cached prefix. Which side matters depends on the question, so the choice
+    is per question rather than a config value.
+    """
+    from app import anthropic_client
+    from app.config import Settings
+    from app.services import retrieval as retrieval_service
+
+    monkeypatch.setattr(anthropic_client, "get_settings", lambda: Settings())
+
+    opp = _opportunity("Acme")
+    note = _note(opp, "call", transcript="THE FULL TRANSCRIPT TEXT")
+    thread = chat.create_thread("t", chat.ChatScope(opportunity_ids=(opp,)))
+
+    monkeypatch.setattr(
+        retrieval_service,
+        "retrieve",
+        lambda *a, **k: [
+            retrieval_service.RetrievedChunk(1, note, opp, "THE RETRIEVED EXCERPT", 0.9)
+        ],
+    )
+
+    sent: list[dict] = []
+    list(chat.ask(thread["id"], "q", retrieve=True, http_client=_mock_client(["a"], seen=sent)))
+
+    prefix = sent[0]["system"][1]["text"]
+    assert "THE RETRIEVED EXCERPT" in prefix
+    assert "THE FULL TRANSCRIPT TEXT" not in prefix, "transcripts give way to excerpts"
+    assert "call" in prefix, "summaries still ride along — retrieval's job is transcripts"

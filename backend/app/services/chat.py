@@ -296,7 +296,7 @@ def _record(thread_id: int, role: str, content: str, usage=None) -> None:
 
 
 def ask(
-    thread_id: int, question: str, *, http_client=None
+    thread_id: int, question: str, *, retrieve: bool = False, http_client=None
 ) -> Iterator[str | anthropic_client.StreamedText]:
     """Stream one answer and persist both sides of the turn.
 
@@ -309,7 +309,25 @@ def ask(
     if thread is None:
         raise LookupError(f"no chat thread with id {thread_id}")
 
-    context, _resolved = build_context(scope_of(thread))
+    scope = scope_of(thread)
+    if retrieve:
+        # The hybrid Phase C measured: summaries stay in context (all 101 fit at
+        # 82K tokens), transcript chunks are retrieved. Retrieval's job is the
+        # content that cannot be sent whole.
+        #
+        # NOTE this forfeits the cached prefix — a per-question context is a
+        # per-question prefix, which is the structural reason the retrieval arm
+        # cost MORE than stuffing despite sending 85% less. Chosen per question,
+        # not globally, because the trade is latency against cost.
+        from app.services import retrieval as retrieval_service
+
+        chunks = retrieval_service.retrieve(question, scope=scope)
+        summaries, _resolved = build_context(scope, transcripts=False)
+        context = (
+            f"{summaries}\n\n# Relevant transcript excerpts\n\n{retrieval_service.render(chunks)}"
+        )
+    else:
+        context, _resolved = build_context(scope)
     history = _history(thread_id)
     _record(thread_id, "user", question)
 

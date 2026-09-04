@@ -1,0 +1,130 @@
+# Roadmap — phases, steps, progress
+
+**Start here.** This file holds status and nothing else — no reasoning, no
+design, no argument. That is the rule that keeps it from rotting into a fourth
+long document that disagrees with the other three.
+
+| you want to know | read |
+|---|---|
+| where we are, what's next | **this file** |
+| *why* the sequence is what it is | [`next_steps.md`](./next_steps.md) |
+| how to build the current phase | `phase_<n>_plan.md` |
+| what we might do, unsequenced | [`TODO_features.md`](./TODO_features.md) |
+| what shipped | [`../CHANGELOG.md`](../CHANGELOG.md) |
+
+A backlog item stops being a laundry-list line when it is **sequenced into a
+phase** — at that point it appears here with a status.
+
+**Update this in the commit that changes a status**, never as a tidy-up pass.
+Same rule as the `schema.sql` ↔ `models.py` ↔ `api.ts` mirror, and for the same
+reason: a status file maintained separately is a status file that lies.
+
+`✅ done · 🔶 in progress · ⬜ not started · ⏸ deferred (with a trigger)`
+
+---
+
+## Phase A — data plumbing · `v0.3.0` ✅
+
+Nothing AI works well without these. Plan: [`phase_a_plan.md`](./phase_a_plan.md)
+
+- ✅ `companies` table — company-level facts shared across roles
+- ✅ JD ingest — save `jd_url`, fetch and store `jd_text`
+- ✅ Auto-match on sync — folder name → opportunity, or propose a new one
+- ✅ Reference documents — the user's own resume/skills, via Granola
+
+---
+
+## Phase B — extract and approve · `v0.4.0` ✅
+
+**The concept: structured output.** An LLM reads what was already said and
+proposes field values; a human decides; the service layer writes.
+Plan: [`phase_b_plan.md`](./phase_b_plan.md) · Cost work:
+[`phase_b_model_cost.md`](./phase_b_model_cost.md)
+
+- ✅ 1 — the extraction seam (`services/extract.py`, evidence quotes, no writes)
+- ✅ 2 — proposals + the human gate (migration `0007`, per-field accept/reject)
+- ✅ 3 — the retroactive pass (`app.extract_all`, Batch API, resumable)
+
+Measured: 93 notes for **$1.98**, 193 accepted / 4 rejected.
+`companies.blurb` 0 → 31 of 44; `work_mode` 16 → 41.
+
+---
+
+## Phase C — streaming → scope → retrieval · `v0.5.0` 🔶
+
+**Three concepts, in order: streaming (SSE), scope, then embeddings and
+retrieval — with the first two as the control group the third is measured
+against.** Plan: [`phase_c_plan.md`](./phase_c_plan.md)
+
+- ✅ 1 — assembly seam + the question set, written first
+- ✅ 2 — the streamed prep brief (SSE, typed frames, cached prefix)
+- ✅ 3 — corpus chat, scoped and cached (migration `0008`)
+- ✅ 4 — the eval harness, built *before* retrieval existed
+- ✅ 5 — chunking + embedding (migration `0009`, 1,122 chunks)
+- ✅ 6 — vector retrieval behind the `Retriever` seam
+- ✅ recall measured — **92% @5**, and `@10` bought nothing, so `k=5`
+- ✅ both arms run — cost, latency, groundedness
+- 🔶 **blind correctness scoring** — sheet generated, 40 answers, *needs a human*
+- ✅ RAG reachable from the chat UI (per-question toggle)
+- ✅ CHANGELOG release entry + tag `v0.5.0`
+
+Measured: retrieval sent **85% less context and cost more** ($8.91 vs $8.61) —
+it defeats prompt caching by making every prefix unique. It **halves latency**
+(12.4s vs 26.1s to first token). Groundedness is a wash (0.73 vs 0.74).
+
+---
+
+## Phase D — the framework pass · `v0.6.0` ⬜
+
+**Re-implement Phase C's retrieval on LangChain / LlamaIndex.** Same feature,
+one level of abstraction up, scored on the same question set through the same
+harness — which is why C built the `Retriever` protocol and keyed results by
+`(run_id, question_id, arm)`.
+
+- ⬜ plan it (`phase_d_plan.md`)
+- ⬜ LangChain retriever satisfying the existing protocol
+- ⬜ run as a third arm; join against C's runs rather than re-running them
+- ⬜ write up what the abstraction bought and where it got in the way
+
+Ready to start: harness, question set, expected answers and the swappable seam
+all exist.
+
+---
+
+## Phase E — agents ⬜
+
+**Tool use over the pipeline**, then multi-step. Structured output → tool use →
+agents, in that order (`next_steps.md` §5).
+
+- ⬜ tool use over the pipeline (portfolio analysis as one such tool)
+- ⬜ the stale-state sweep — sequenced *after* D on purpose
+- ⬜ reopen the queue/worker decision (`next_steps.md` §4, §9)
+
+---
+
+## Cross-cutting, deferred with triggers ⏸
+
+Each of these has its reasoning and its trigger recorded where it was decided —
+this is only the index.
+
+- ⏸ **Source authority as a precedence rule** — fires when JD ingest and
+  extraction compete for the same column (`TODO_features.md`)
+- ⏸ **Blurb merge** — needs entity resolution first; the assembly it wanted
+  shipped in C Commit 1 (`TODO_features.md`)
+- ⏸ **Note stage field** — `occurred_at` ordering is the free approximation
+  (`next_steps.md` §7)
+- ⏸ **dev/prod database split** — four triggers listed (`next_steps.md` §8)
+- ⏸ **Backup on data growth, not just DDL** — needed manually four times now
+- ⏸ **Frontend test runner** — `lib/stream.ts` is the first FE code with
+  algorithmic content (`TODO_features.md`)
+- ⏸ **ANN index for pgvector** — at ~100K chunks; 1,122 today
+- ⏸ **Terminology sweep** — mechanical, deferred to avoid burying real changes
+
+---
+
+## Known loose ends
+
+- `backup/pre-scrub` branch still holds pre-rewrite history with a scrubbed
+  company name. `git branch -D backup/pre-scrub` finishes the job.
+- B-01's `expected_note_ids` were grepped from transcripts only and missed a
+  summary-only mention, so 92% recall is a slight under-count of the denominator.

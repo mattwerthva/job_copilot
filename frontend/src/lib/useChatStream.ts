@@ -19,7 +19,7 @@ export interface ChatStream {
   error: string | null;
   missingScopeIds: number[];
   usage: StreamUsage | null;
-  ask: (threadId: number, question: string) => Promise<void>;
+  ask: (threadId: number, question: string, retrieve?: boolean) => Promise<void>;
   cancel: () => void;
 }
 
@@ -37,7 +37,7 @@ export function useChatStream(onComplete: () => void): ChatStream {
   }, []);
 
   const ask = useCallback(
-    async (threadId: number, question: string) => {
+    async (threadId: number, question: string, retrieve = false) => {
       cancel();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -54,7 +54,7 @@ export function useChatStream(onComplete: () => void): ChatStream {
       try {
         for await (const frame of postSse(
           `/api/chat/threads/${threadId}/messages`,
-          { question },
+          { question, retrieve },
           controller.signal,
         )) {
           if (frame.event === "token") {

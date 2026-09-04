@@ -804,6 +804,11 @@ export function estimateChatContext(body: ChatThreadCreate): Promise<ChatEstimat
   return request<ChatEstimate>("/chat/estimate", { method: "POST", body: JSON.stringify(body) });
 }
 
+/** Ask with retrieval instead of the full scope.
+ *
+ *  Phase C measured both: retrieval halves time-to-first-token and COSTS more,
+ *  because a per-question context forfeits the cached prefix. Which matters
+ *  depends on the question, so it is a per-question choice. */
 export function listChatMessages(threadId: number): Promise<ChatMessage[]> {
   return request<ChatMessage[]>(`/chat/threads/${threadId}/messages`);
 }

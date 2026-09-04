@@ -991,6 +991,14 @@ class ChatMessageOut(BaseModel):
 
 class ChatAskRequest(BaseModel):
     question: str = Field(min_length=1)
+    #: Answer from RETRIEVED transcript excerpts instead of the whole scope.
+    #:
+    #: Both arms reachable from one thread on purpose: Phase C measured them on
+    #: a fixed question set, and the numbers say retrieval halves time-to-first
+    #: token while COSTING more (it gives up the cached prefix). Which of those
+    #: matters depends on the question being asked, so the choice belongs to
+    #: whoever is asking rather than to a config value.
+    retrieve: bool = False
 
 
 class ChatEstimateOut(BaseModel):

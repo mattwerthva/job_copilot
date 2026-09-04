@@ -71,9 +71,9 @@ def list_messages(thread_id: int) -> list[ChatMessageOut]:
     return [ChatMessageOut(**row) for row in chat_service.list_messages(thread_id)]
 
 
-def _events(thread_id: int, question: str) -> Iterator[str]:
+def _events(thread_id: int, question: str, retrieve: bool) -> Iterator[str]:
     try:
-        for chunk in chat_service.ask(thread_id, question):
+        for chunk in chat_service.ask(thread_id, question, retrieve=retrieve):
             if isinstance(chunk, anthropic_client.StreamedText):
                 yield _frame("done", chunk._asdict())
             else:
@@ -101,8 +101,15 @@ def ask(thread_id: int, payload: ChatAskRequest) -> StreamingResponse:
         # Reported before the answer: a scope that has lost rows since the
         # thread was created is answering a narrower question than it was asked,
         # and the reader needs that while reading rather than afterwards.
-        yield _frame("start", {"notes": len(resolved.notes), "missing_scope_ids": missing})
-        yield from _events(thread_id, payload.question)
+        yield _frame(
+            "start",
+            {
+                "notes": len(resolved.notes),
+                "missing_scope_ids": missing,
+                "retrieval": payload.retrieve,
+            },
+        )
+        yield from _events(thread_id, payload.question, payload.retrieve)
 
     return StreamingResponse(
         stream(),

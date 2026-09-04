@@ -1237,34 +1237,115 @@ are the argument.
 
 ## Suggested prompt for the new session
 
-**Phase C is planned. The next session BUILDS Commit 1** — the assembly seam and
-the question set — and does not start Commit 2.
+**Phase C shipped as `v0.5.0`.** The next session **PLANS Phase D** — it writes
+`requirements/phase_d_plan.md` and does not build. Same shape as this file:
+decisions with their rejected alternatives, and figures that were measured
+rather than assumed.
 
 ```
-Build Phase C Commit 1 for job_copilot: requirements/phase_c_plan.md.
+Plan Phase D for job_copilot and write requirements/phase_d_plan.md. Do
+not build anything this session — the deliverable is the plan.
 
-Read phase_c_plan.md §0 (the measurements), §3 (the question set) and
-Commit 1 first. Read phase_b_plan.md Commit 1 for the shape a seam
-commit takes here: a pure function, fixture-tested, no LLM, no route,
-no UI.
+WHERE THINGS STAND
+Phase C shipped and is tagged v0.5.0: a streamed per-opportunity brief,
+scoped corpus chat with a cached prefix, an eval harness, chunking,
+embeddings, and raw pgvector retrieval — all measured against a fixed
+20-question set written before any arm ran.
 
-Commit 1 is:
-  - services/brief.py: assemble(opportunity_id) -> AssembledContext,
-    plus render() producing the prompt with the cache breakpoint marked
-  - the inclusion/exclusion list in the plan is decided; do not re-open it
-  - backend/evals/questions.example.json with the fictional cast, plus
-    the loader that prefers a gitignored questions.local.json
-  - python -m app.brief_dump <id> printing the assembled context and its
-    REAL token count via count_tokens
-  - models.py <-> api.ts mirrored in the same commit
-  - fixture-driven tests, no network
+THE RESULT PHASE D EXISTS TO INTERROGATE, and it is not the expected one:
 
-Re-measure §0 before you start — the corpus moves, and those figures are
-the argument. Record what you measure the way §0 does, with the query.
+              context sent      cost   ground   1st token   total
+  stuff    1,069,908 chars     $8.61     0.74       26.1s   42.9s
+  rag        162,345 chars     $8.91     0.73       12.4s   26.5s
 
-No real company or human names in code, tests, fixtures, docs or the
-commit message. Use the fictional cast in CLAUDE.md.
+  arm      cache written   cache read   questions hitting cache
+  stuff          629,742    6,265,380                 14 of 20
+  rag          1,285,496            0                  0 of 20
 
-Commit locally after the step with an approved message drafted to
-_commit_msgs/; never push.
+Retrieval sent 85% less context and COST MORE. A per-question context is
+a per-question prefix, so every retrieval request is a cache write at
+1.25x where stuffing writes once and reads thirteen times at 0.1x.
+Retrieval defeats prompt caching BY CONSTRUCTION. What it wins is
+latency: half the time to first token.
+
+Recall was 92% @5, and @10 was identical — k=5 is settled. The single
+miss needs the PROFILE to formulate the query, which no chunking change
+fixes.
+
+READ FIRST
+- requirements/ROADMAP.md — status and the document map. Start here.
+- requirements/phase_c_plan.md — especially §1 (caching is retrieval's
+  real competitor), Commit 5 (the chunking the corpus overruled) and
+  Commit 6's measured sections. The useful part is not the retrieval
+  detail, it is how a phase plan is written here.
+- requirements/next_steps.md §6 — build the mechanism before the
+  abstraction. This phase is that rule's whole point.
+- backend/app/services/retrieval.py — the Retriever protocol is the seam
+  Phase D drops into. Read it before proposing anything wider.
+- backend/evals/ — run.py, score.py, questions.py. The harness takes a
+  Retriever and keys results by (run_id, question_id, arm) SPECIFICALLY
+  so D is a join over runs rather than a re-run.
+
+DECIDED, DO NOT RE-LITIGATE
+- LangChain, not LlamaIndex. Not because it is better at retrieval —
+  LlamaIndex probably is — but because Phase E is agents, and a framework
+  carried forward gives a second data point on the same abstraction
+  rather than a one-off. Record the trade; do not re-open it.
+- NARROW FIRST. Swap only retrieve() behind the existing Retriever
+  protocol. Our chunking, our prompt assembly, our question set, our
+  harness — all unchanged. Widen only if the narrow answer turns out to
+  be "it bought nothing", and make that a later commit with its own
+  measurement rather than a bigger first one.
+- Same question set and the same expected answers. A comparison across
+  two different exams is not a comparison.
+- Do not re-run Phase C's arms. Their rows are on disk; D adds a third
+  arm and joins.
+
+DECIDE THESE EXPLICITLY IN THE PLAN
+- THE CACHING QUESTION, which is the most interesting thing D can ask.
+  Does LangChain's retriever abstraction let a caller keep a stable
+  cached prefix, or does it assume per-question context the way ours
+  does? Phase C's headline finding is structural, so if the framework
+  cannot express a cached prefix either, that is a real limitation of
+  the abstraction and worth naming. If it CAN, that is the strongest
+  thing the framework buys and Phase C did not know to look for it.
+- What LangChain actually replaces, concretely. retrieval.py is ~12 lines
+  of SQL plus a scope pre-filter. Name what PGVector.as_retriever()
+  takes over and what it does not — the chunking strategy is still ours,
+  and the corpus already proved the obvious version of it wrong.
+- Whether the scope PRE-filter survives the abstraction. Ours narrows in
+  the WHERE clause before ordering; a framework that post-filters returns
+  fewer than k for a narrow scope. If it cannot pre-filter, say so — that
+  is a correctness difference, not a style one.
+- Dependency cost, measured not guessed. Count what `uv add langchain
+  langchain-postgres` actually pulls in, against the current backend
+  dependency list. "Frameworks are heavy" is an assertion; a number is
+  not.
+- What "the framework got in the way" would look like BEFORE running it,
+  so the write-up is not just a list of things that happened to annoy us.
+
+CONSTRAINTS
+- Do not build. If a decision needs a fact, MEASURE it and record the
+  command, the way phase_c_plan.md §0 does.
+- No real company or human names in the plan or in commit messages — the
+  repo is shared. The real question set lives in the gitignored
+  evals/questions.local.json and stays there.
+- Docs here are engineering decision records for maintainers. Anything
+  written for another audience goes in the sibling job_copilot_learning
+  folder — which now has a per-phase walkthrough
+  (WHAT_I_LEARNED_phase_c.md); Phase D should get one too.
+- Update requirements/ROADMAP.md in the same commit that changes a
+  status. It holds status only — no reasoning.
+- Commit locally after each step with an approved message; never push.
+
+STILL OPEN FROM PHASE C, and it affects D's write-up
+Blind correctness scoring has not been done. The sheet is generated at
+job_copilot_learning/phase_c_scoring_sheet.md — 40 answers, arms hidden.
+Until it is scored, Phase C has cost, latency and groundedness but no
+quality dimension, so "retrieval wins on latency" is not yet safe to
+state as a recommendation. D can proceed regardless; the comparison write
+-up cannot close without it.
+
+I am a senior backend engineer, new to Applied AI; explain frontend
+choices a bit more than backend ones.
 ```

@@ -893,6 +893,18 @@ class AssembledNote(BaseModel):
     `transcript_dropped` is NOT cosmetic. An answer built on a silently
     shortened context looks exactly like a correct answer, so the oversize
     guard reports every transcript it removed and the caller prints them.
+
+    `typed_notes` is what the human TYPED — pasted job descriptions, links,
+    notes to self. It is a distinct source from `summary`, which is the model's
+    rewrite of it, and from `transcript`, which is what was said aloud. Kept
+    separate rather than concatenated because a reader that cannot tell them
+    apart cannot weigh them: a pasted JD is the employer's own words about the
+    role, and a transcript line is somebody's recollection of them.
+
+    It is `notes.body` in the database. Renamed HERE — and only here — because
+    this model is the prompt's vocabulary rather than the schema's: `body` says
+    where the bytes live, `typed_notes` says what they are, and the renderer
+    already uses `body` for the list of sections it is building.
     """
 
     id: int
@@ -901,6 +913,7 @@ class AssembledNote(BaseModel):
     meeting_type: MeetingType | None
     summary: str
     transcript: str
+    typed_notes: str = ""
     transcript_dropped: bool = False
 
 

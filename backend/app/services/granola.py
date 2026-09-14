@@ -151,10 +151,11 @@ def leaf_folder(folder_membership: list[dict] | None) -> dict | None:
 def _map_document(doc: dict) -> NoteCreate:
     """Map one raw Granola document to a `NoteCreate`.
 
-    Field mappings (re-verified live 2026-08-15):
+    Field mappings (re-verified live 2026-09-14):
       id                                        -> external_id (source='granola')
       updated_at                                -> source_updated_at (the cursor field)
       summary_markdown (falls back to _text)    -> ai_summary
+      private_notes_markdown                    -> body
       attendees                                 -> attendees, straight into JSONB
       calendar_event.scheduled_start_time       -> occurred_at, else created_at
       transcript segments                       -> transcript, rendered to text
@@ -166,9 +167,22 @@ def _map_document(doc: dict) -> NoteCreate:
     headings and bullets Granola's summariser produces. Keeping the structure
     helps both the UI and the eventual RAG chunker.
 
-    `body` stays NULL: as of 2026-08-15 the public API exposes no field holding
-    what the human actually typed in Granola, only its AI output. Worth
-    re-checking if the payload ever grows a `raw_text`-style field.
+    `private_notes_markdown` IS WHAT THE HUMAN TYPED, and it did not exist when
+    this mapper was written. The 2026-08-15 spike recorded "no raw user-typed
+    text" as a finding about the API of that date and said to re-check; on
+    2026-09-14 the payload carries `private_notes_*`, so `body` is no longer
+    null. `_markdown` over `_text` for the same reason as the summary.
+
+    THE DISTINCTION THAT MAKES THIS WORTH INGESTING: `ai_summary` is Granola's
+    REWRITE of this field. A URL or a pasted job description survives the
+    rewrite only if the summariser chose to keep it — measured across 60 notes,
+    12 carried a URL that appears in the private notes and nowhere in the
+    summary. Those were unreachable by anything downstream.
+
+    Ingesting a field late leaves every existing row stale in a way
+    `source_updated_at` cannot express, because Granola's copy never changed.
+    The recovery path is `sync(force_refresh=True, lookback=EVERYTHING)` — the
+    same one transcripts and folders needed, for the same reason.
     """
     attendees_raw = doc.get("attendees") or []
     attendees = [Attendee(name=a.get("name"), email=a.get("email")) for a in attendees_raw] or None
@@ -185,6 +199,7 @@ def _map_document(doc: dict) -> NoteCreate:
     return NoteCreate(
         kind=Kind.MEETING,
         title=doc.get("title"),
+        body=doc.get("private_notes_markdown") or doc.get("private_notes_text"),
         ai_summary=doc.get("summary_markdown") or doc.get("summary_text"),
         occurred_at=occurred_at,
         attendees=attendees,

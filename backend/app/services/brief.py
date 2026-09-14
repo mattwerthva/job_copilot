@@ -88,10 +88,14 @@ class RenderedBrief(NamedTuple):
         return int(self.total_chars * TOKENS_PER_CHAR)
 
 
+#: Shared by `brief` and `chat.resolve`, so one change here reaches every
+#: assembled context. `body` joined this list on 2026-09-14, when Granola's
+#: payload began exposing what the human typed (`services.granola._map_document`).
 _NOTE_COLUMNS = """
     n.id, n.title, n.occurred_at, n.meeting_type,
     coalesce(n.ai_summary, '') AS summary,
-    coalesce(n.transcript, '') AS transcript
+    coalesce(n.transcript, '') AS transcript,
+    coalesce(n.body, '') AS body
 """
 
 
@@ -103,6 +107,7 @@ def _to_note(row: dict) -> AssembledNote:
         meeting_type=row["meeting_type"],
         summary=row["summary"],
         transcript=row["transcript"],
+        typed_notes=row["body"],
     )
 
 
@@ -184,7 +189,13 @@ def _enforce_budget(notes: list[AssembledNote], profile_chars: int) -> list[int]
     the budget. It exists because the failure it prevents is invisible.
     """
     dropped: list[int] = []
-    total = profile_chars + sum(len(n.summary) + len(n.transcript) for n in notes)
+    # `typed_notes` counts toward the budget but is never DROPPED to meet it.
+    # Same reason summaries are not: it is dense, and at ~133K chars corpus-wide
+    # it is a twentieth of the transcripts. Dropping it would buy almost nothing
+    # and lose the pasted job descriptions, which are the densest evidence here.
+    total = profile_chars + sum(
+        len(n.summary) + len(n.transcript) + len(n.typed_notes) for n in notes
+    )
     for note in notes:  # already oldest-first
         if total <= MAX_CONTEXT_CHARS:
             break
@@ -205,7 +216,9 @@ def assemble(opportunity_id: int) -> AssembledContext | None:
 
     profile = load_profile()
     notes = _load_notes(opportunity_id)
-    dropped = _enforce_budget(notes, sum(len(n.summary) + len(n.transcript) for n in profile))
+    dropped = _enforce_budget(
+        notes, sum(len(n.summary) + len(n.transcript) + len(n.typed_notes) for n in profile)
+    )
 
     return AssembledContext(
         opportunity=opportunity,
@@ -264,6 +277,13 @@ def _render_notes(notes: list[AssembledNote]) -> str:
         body = [head]
         if note.summary:
             body.append(f"Summary:\n{note.summary}")
+        # Between the summary and the transcript on purpose. Labelled rather
+        # than merged into either because it is a DIFFERENT KIND of evidence:
+        # the summary is a rewrite, the transcript is speech, and this is text
+        # the candidate typed or pasted — which is where job descriptions and
+        # links live, and they are quotable as the employer's own words.
+        if note.typed_notes:
+            body.append(f"Typed notes (written or pasted by the candidate):\n{note.typed_notes}")
         if note.transcript:
             body.append(f"Transcript:\n{note.transcript}")
         elif note.transcript_dropped:

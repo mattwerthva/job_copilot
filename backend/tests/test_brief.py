@@ -71,17 +71,19 @@ def _note(
     *,
     summary: str = "",
     transcript: str = "",
+    body: str = "",
     occurred_at: datetime | None = None,
     dismissed: bool = False,
 ) -> int:
     row = db.execute(
-        "INSERT INTO notes (opportunity_id, title, ai_summary, transcript, occurred_at, "
-        "dismissed_at) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+        "INSERT INTO notes (opportunity_id, title, ai_summary, transcript, body, occurred_at, "
+        "dismissed_at) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
         (
             opportunity_id,
             title,
             summary,
             transcript,
+            body,
             occurred_at,
             datetime(2026, 1, 1, tzinfo=UTC) if dismissed else None,
         ),
@@ -285,6 +287,55 @@ def test_render_says_the_jd_is_missing_rather_than_omitting_it() -> None:
     rendered = brief.render(brief.assemble(opp))
     assert "Job description" in rendered.opportunity
     assert "not in the tracker" in rendered.opportunity
+
+
+def test_render_carries_typed_notes_and_labels_them_apart() -> None:
+    """A pasted job description reaches the model, and is not mistaken for speech.
+
+    `notes.body` is what the human typed; `ai_summary` is Granola's rewrite of
+    it and `transcript` is what was said aloud. They are rendered as three
+    labelled sections because a reader that cannot tell them apart cannot weigh
+    them — a pasted JD is the employer's own words, a transcript line is
+    somebody's recollection of them.
+    """
+    opp = _opportunity(_company("Globex"))
+    _note(
+        opp,
+        "JD",
+        summary="A backend role.",
+        body="https://jobs.example.com/globex/staff\n\nRequires Kafka.",
+        transcript="Them: we'll send the description over.",
+        occurred_at=_at(1),
+    )
+
+    rendered = brief.render(brief.assemble(opp))
+    assert "Typed notes" in rendered.opportunity
+    assert "jobs.example.com/globex/staff" in rendered.opportunity
+    # the three sources stay distinguishable
+    assert "Summary:" in rendered.opportunity
+    assert "Transcript:" in rendered.opportunity
+
+
+def test_typed_notes_count_toward_the_budget_but_are_never_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dense, and a twentieth of the transcripts at ~133K chars corpus-wide.
+    Dropping it would buy almost nothing and lose the pasted JDs."""
+    monkeypatch.setattr(brief, "MAX_CONTEXT_CHARS", 1_000)
+    opp = _opportunity(_company("Globex"))
+    _note(
+        opp,
+        "old",
+        summary="s",
+        body="PASTED-JD-MARKER",
+        transcript="x" * 900,
+        occurred_at=_at(1),
+    )
+    _note(opp, "new", summary="s", transcript="y" * 900, occurred_at=_at(2))
+
+    rendered = brief.render(brief.assemble(opp))
+    assert "omitted — context budget" in rendered.opportunity
+    assert "PASTED-JD-MARKER" in rendered.opportunity
 
 
 def test_render_marks_a_dropped_transcript_in_the_prompt(

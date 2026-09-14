@@ -433,6 +433,93 @@ def test_sync_maps_summary_attendees_and_occurred_at(monkeypatch: pytest.MonkeyP
     assert meeting.occurred_at == datetime.fromisoformat(expected_start)
 
 
+def test_sync_maps_private_notes_to_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the human TYPED, which the 2026-08-15 spike recorded as absent.
+
+    The distinction that makes this worth ingesting: `ai_summary` is Granola's
+    REWRITE of this text, so a pasted URL or job description survives into the
+    summary only if the summariser chose to keep it. Here the URL is in the
+    private notes and nowhere in the summary — which is the real shape, not a
+    contrived one.
+    """
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    typed = "# JD for the Acme role\n\nhttps://jobs.example.com/acme/staff-backend\n\nRemote."
+    docs = [
+        _doc(
+            "not_typed",
+            "Acme - JD",
+            "2026-09-14T10:00:00.000Z",
+            private_notes_markdown=typed,
+            private_notes_text="JD for the Acme role ...",
+            summary_markdown="# Summary\n\nA backend role.",
+        )
+    ]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: docs)
+
+    granola.sync()
+
+    note = notes.list_inbox()[0]
+    assert note.body == typed
+    # `_markdown` preferred over `_text`, same reason as the summary: the
+    # markup is structure the chunker and the UI both use.
+    assert note.body != docs[0]["private_notes_text"]
+    assert "jobs.example.com" not in (note.ai_summary or "")
+
+
+def test_sync_falls_back_to_private_notes_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    docs = [
+        _doc(
+            "not_plain",
+            "Plain",
+            "2026-09-14T10:00:00.000Z",
+            private_notes_markdown=None,
+            private_notes_text="typed without markup",
+        )
+    ]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: docs)
+
+    granola.sync()
+    assert notes.list_inbox()[0].body == "typed without markup"
+
+
+def test_a_resync_refreshes_body_because_the_source_owns_it_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`body` moved into `_EXTERNAL_OWNED_COLUMNS` when the mapper started
+    populating it, which is the rule that list documents.
+
+    The consequence is deliberate and worth pinning: a Granola-sourced note's
+    body now belongs to Granola, so editing it upstream wins. Human-owned
+    columns are still untouchable — asserted here alongside, because that is
+    the pair that has to stay true together.
+    """
+    monkeypatch.setattr(granola_client, "is_configured", lambda: True)
+    first = [_doc("not_a", "v1", "2026-09-01T10:00:00.000Z", private_notes_markdown="first pass")]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: first)
+    granola.sync()
+
+    opp = db.execute(
+        "WITH c AS (INSERT INTO companies (name) VALUES ('Acme') RETURNING id) "
+        "INSERT INTO opportunities (company_id) SELECT id FROM c RETURNING id"
+    )
+    assert opp is not None
+    note_id = notes.list_inbox()[0].id
+    notes.attach_note(note_id, models.NoteAttachRequest(opportunity_id=opp["id"]))
+
+    second = [
+        _doc("not_a", "v2", "2026-09-05T10:00:00.000Z", private_notes_markdown="typed more later")
+    ]
+    monkeypatch.setattr(granola_client, "list_documents", lambda **kw: second)
+    granola.sync()
+
+    refreshed = notes.get_note(note_id)
+    assert refreshed is not None
+    assert refreshed.body == "typed more later"
+    # the human's column, untouched by the refresh
+    assert refreshed.opportunity_id is not None
+
+
 def test_sync_is_idempotent_no_duplicates_second_run_all_up_to_date(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

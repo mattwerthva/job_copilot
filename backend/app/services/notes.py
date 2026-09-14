@@ -58,15 +58,24 @@ _INSERT_SQL = f"""
 #: Columns an external writer OWNS: it produced them, so a newer upstream
 #: version replaces what we hold (requirements/granola_sync_fix.md §4).
 #:
-#: `body` and `meeting_type` are deliberately ABSENT. No ingest writer populates
-#: them today — `services.granola._map_document` leaves both null — so listing
-#: them here would write NULL over anything a human typed in the UI on every
-#: refresh. A writer that starts populating one adds it here at that point.
+#: `meeting_type` is deliberately ABSENT. No ingest writer populates it —
+#: `services.granola._map_document` leaves it null — so listing it here would
+#: write NULL over anything a human typed in the UI on every refresh. A writer
+#: that starts populating one adds it here at that point.
+#:
+#: `body` WAS absent for exactly that reason and is now here, because that
+#: condition changed: Granola's payload grew `private_notes_markdown` and the
+#: mapper reads it. This is the "adds it here at that point" case, arriving as
+#: predicted. The consequence is the one the rule exists to make deliberate —
+#: a Granola-sourced note's body now belongs to Granola, so a re-sync replaces
+#: it. Manual notes are unaffected: they have no `external_id`, so the partial
+#: unique index means this upsert never matches them.
 #:
 #: `opportunity_id`, `dismissed_at`, `contact_id` and `kind` are the human's and
 #: are never in this list.
 _EXTERNAL_OWNED_COLUMNS = (
     "title",
+    "body",
     "ai_summary",
     "occurred_at",
     "attendees",

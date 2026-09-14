@@ -28,14 +28,45 @@ from app.services import chunking, embeddings
 
 
 def needing_embedding(version: int | None = None) -> list[dict]:
-    """Notes whose chunks are missing or stale, in review order."""
+    """Notes whose chunks are missing or stale, in review order.
+
+    THREE WAYS A NOTE GOES STALE, and the version stamp only sees two of them:
+
+      1. never embedded            -> `embedding_version IS NULL`
+      2. OUR strategy moved        -> `embedding_version < current`
+      3. THE SOURCE'S text moved   -> `source_updated_at > embedded_at`
+
+    (3) was missing, and it is the one that happens on its own. Granola
+    regenerates a note's summary and transcript and the sync upsert refreshes
+    `_EXTERNAL_OWNED_COLUMNS` — but nothing clears `embedding_version`, so the
+    note kept a current stamp over chunks built from older text and no query in
+    the system could find it. Measured on the live database 2026-09-14: 12 of
+    112 transcript notes were in exactly this state, alongside 12 that had
+    never been embedded at all. Half the stale corpus was invisible.
+
+    Compared against `embedded_at` rather than tracked with a dirty flag
+    because the timestamps are already written and cannot disagree with each
+    other — the same argument the module docstring makes for a query over a
+    progress file.
+
+    STILL NOT COVERED, on purpose: a `force_refresh` re-ingest, which rewrites
+    our columns while Granola's `updated_at` stays put. Nothing derived from
+    the source's timestamps can see that, because from the source's point of
+    view nothing happened. That is what bumping `embedding_version` is for, and
+    it is the correct lever precisely because the change was ours.
+    """
     current = version if version is not None else get_settings().embedding_version
     return query(
         """
         SELECT id, opportunity_id, transcript
         FROM notes
         WHERE coalesce(transcript, '') <> ''
-          AND (embedding_version IS NULL OR embedding_version < %(version)s)
+          AND (
+            embedding_version IS NULL
+            OR embedding_version < %(version)s
+            OR embedded_at IS NULL
+            OR (source_updated_at IS NOT NULL AND source_updated_at > embedded_at)
+          )
         ORDER BY opportunity_id NULLS LAST, occurred_at ASC NULLS LAST, id ASC
         """,
         {"version": current},

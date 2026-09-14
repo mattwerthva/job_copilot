@@ -94,6 +94,84 @@ def test_rolling_a_version_back_does_not_re_embed_the_corpus() -> None:
     assert [n["id"] for n in chunks_service.needing_embedding(version=6)] == [note["id"]]
 
 
+def test_a_note_resynced_after_embedding_is_queued_again() -> None:
+    """The stale-chunk bug: the source moved and the stamp could not say so.
+
+    Granola regenerates a note; the sync upsert refreshes the Granola-owned
+    columns including `transcript`. Nothing clears `embedding_version`, so
+    before this check the note kept a CURRENT stamp over chunks built from
+    older text — and no query in the system could find it. Measured on the live
+    database 2026-09-14: 12 of 112 transcript notes were in that state.
+    """
+    note = _note(_long_transcript())
+    pieces = chunking.chunk_transcript(_long_transcript())
+    chunks_service.replace_chunks(note["id"], None, pieces, _vectors(len(pieces)))
+    assert chunks_service.needing_embedding() == []
+
+    # Both timestamps pinned. `replace_chunks` stamps `embedded_at` with the
+    # wall clock, so a test that only sets `source_updated_at` is comparing
+    # against "now" and passes or fails depending on the hour it runs.
+    db.execute(
+        "UPDATE notes SET transcript = %s, embedded_at = %s, source_updated_at = %s WHERE id = %s",
+        (
+            _long_transcript() + "\n\nThem: and one more substantive thing was said.",
+            datetime(2026, 9, 1, tzinfo=UTC),
+            datetime(2026, 9, 5, tzinfo=UTC),
+            note["id"],
+        ),
+    )
+
+    assert [n["id"] for n in chunks_service.needing_embedding()] == [note["id"]]
+
+
+def test_a_source_stamp_older_than_the_embedding_does_not_requeue() -> None:
+    """The check is `>`, not "has a stamp at all".
+
+    Every synced note carries `source_updated_at`, and most of them are older
+    than the embedding that followed. Treating the column's presence as staleness
+    would queue the entire corpus on every run and make the query useless.
+    """
+    note = _note(_long_transcript())
+    pieces = chunking.chunk_transcript(_long_transcript())
+    chunks_service.replace_chunks(note["id"], None, pieces, _vectors(len(pieces)))
+    db.execute(
+        "UPDATE notes SET embedded_at = %s, source_updated_at = %s WHERE id = %s",
+        (datetime(2026, 9, 1, tzinfo=UTC), datetime(2026, 8, 1, tzinfo=UTC), note["id"]),
+    )
+
+    assert chunks_service.needing_embedding() == []
+
+
+def test_a_force_refresh_is_invisible_here_and_wants_a_version_bump() -> None:
+    """The known limit, pinned so it is a decision rather than a surprise.
+
+    `sync(force_refresh=True)` rewrites OUR columns while Granola's
+    `updated_at` stays put — so nothing derived from the source's timestamps
+    can see it, because from the source's point of view nothing happened. That
+    is the case for ingesting a field late, and `embedding_version` is the
+    correct lever precisely because the change was ours.
+    """
+    note = _note(_long_transcript())
+    pieces = chunking.chunk_transcript(_long_transcript())
+    chunks_service.replace_chunks(note["id"], None, pieces, _vectors(len(pieces)), version=1)
+
+    # A force-refresh rewrote the text without moving the source's stamp, which
+    # stays older than the embedding exactly as it was before the re-ingest.
+    db.execute(
+        "UPDATE notes SET body = %s, embedded_at = %s, source_updated_at = %s WHERE id = %s",
+        (
+            "a pasted job description",
+            datetime(2026, 9, 1, tzinfo=UTC),
+            datetime(2026, 8, 1, tzinfo=UTC),
+            note["id"],
+        ),
+    )
+    assert chunks_service.needing_embedding(version=1) == []
+
+    # The lever that does see it.
+    assert [n["id"] for n in chunks_service.needing_embedding(version=2)] == [note["id"]]
+
+
 def test_notes_without_a_transcript_are_never_queued() -> None:
     _note("")
     assert chunks_service.needing_embedding() == []

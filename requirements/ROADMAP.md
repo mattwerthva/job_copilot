@@ -74,20 +74,25 @@ it defeats prompt caching by making every prefix unique. It **halves latency**
 
 ---
 
-## Phase D — the framework pass · `v0.6.0` ⬜
+## Phase D — the framework pass · `v0.6.0` 🔶
 
-**Re-implement Phase C's retrieval on LangChain / LlamaIndex.** Same feature,
-one level of abstraction up, scored on the same question set through the same
-harness — which is why C built the `Retriever` protocol and keyed results by
-`(run_id, question_id, arm)`.
+**Re-implement Phase C's retrieval on LangChain.** Same feature, one level of
+abstraction up, scored on the same question set through the same harness — which
+is why C built the `Retriever` protocol and keyed results by
+`(run_id, question_id, arm)`. Plan: [`phase_d_plan.md`](./phase_d_plan.md)
 
-- ⬜ plan it (`phase_d_plan.md`)
-- ⬜ LangChain retriever satisfying the existing protocol
-- ⬜ run as a third arm; join against C's runs rather than re-running them
-- ⬜ write up what the abstraction bought and where it got in the way
+- ✅ plan it (`phase_d_plan.md`)
+- ⬜ 1 — stable blind labels, before the Phase C sheet is scored
+- ⬜ 2 — LangChain retriever satisfying the existing protocol, gated on
+  identical chunk ids
+- ⬜ 3 — the scope pre-filter, asserted rather than trusted
+- ⬜ 4 — the caching question, answered by reading the framework's source
+- ⬜ 5 — run as a third arm; join against C's runs rather than re-running them
+- ⬜ 6 — write up what the abstraction bought and where it got in the way
 
-Ready to start: harness, question set, expected answers and the swappable seam
-all exist.
+Measured while planning: `langchain-core` is **already** a backend dependency
+(via `voyageai`); the narrow swap adds **4 packages**, the `langchain` umbrella
+6 more. Corpus unchanged since C's arms ran — 101 notes, 1,122 chunks.
 
 ---
 

@@ -43,6 +43,8 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] make the UI more stylish — less black and white
 - [ ] make opp.notes "the tracker" so it accepts and displays markdown.
 - [ ] Have opportunity.notes UI render markdown
+- [ ] Add a Sync button to opportunity page
+- [ ] Read the raw text from granola as well `private_notes_text`
 
 ## Data in
 

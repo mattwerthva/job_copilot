@@ -82,17 +82,28 @@ is why C built the `Retriever` protocol and keyed results by
 `(run_id, question_id, arm)`. Plan: [`phase_d_plan.md`](./phase_d_plan.md)
 
 - ✅ plan it (`phase_d_plan.md`)
+- ✅ 0 — corpus repair, forced by the precondition failing
+  ([`phase_d_baseline.md`](./phase_d_baseline.md))
 - ⬜ 1 — stable blind labels, before the Phase C sheet is scored
 - ⬜ 2 — LangChain retriever satisfying the existing protocol, gated on
   identical chunk ids
 - ⬜ 3 — the scope pre-filter, asserted rather than trusted
 - ⬜ 4 — the caching question, answered by reading the framework's source
-- ⬜ 5 — run as a third arm; join against C's runs rather than re-running them
+- ⬜ 5 — **re-run all three arms together.** C's results cannot be joined to:
+  the corpus moved, and both arms read the `notes` table
 - ⬜ 6 — write up what the abstraction bought and where it got in the way
 
 Measured while planning: `langchain-core` is **already** a backend dependency
 (via `voyageai`); the narrow swap adds **4 packages**, the `langchain` umbrella
-6 more. Corpus unchanged since C's arms ran — 101 notes, 1,122 chunks.
+6 more.
+
+**The plan's frozen-corpus precondition failed before Commit 1 started** — this
+is a live job search and the database moves daily. 101 notes and 1,122 chunks at
+planning; 115 notes at repair. Step 0 closed the gap the drift exposed: Granola's
+typed notes were never ingested, and a stale-chunk defect hid half the notes
+whose text had changed. Sync stays LIVE until Commit 4; the freeze is one
+sitting immediately before Commit 5, not the whole phase — reasoning in
+[`phase_d_baseline.md`](./phase_d_baseline.md) §7.
 
 ---
 

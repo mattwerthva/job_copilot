@@ -95,7 +95,16 @@ class Settings(BaseSettings):
     voyage_model: str = "voyage-3"
     #: Bumped when the CHUNKING or the model changes, so "what still needs
     #: re-embedding?" is a query. Same mechanism as extraction_prompt_version.
-    embedding_version: int = 1
+    #:
+    #: 1 -> 2 on 2026-09-14: neither the chunker nor the model moved, but a
+    #: `sync(force_refresh=True, lookback=EVERYTHING)` re-ingested every note to
+    #: backfill `body`, and a force-refresh is INVISIBLE to every other
+    #: staleness signal — it rewrites our columns while Granola's `updated_at`
+    #: stays put, so `source_updated_at > embedded_at` cannot fire either (see
+    #: `services.chunks.needing_embedding`). The version is the correct lever
+    #: precisely because the change was ours. It re-embeds the whole corpus,
+    #: which is also what the Phase D baseline needs.
+    embedding_version: int = 2
     # Voyage's FREE TIER is 3 requests/minute and 10K tokens/minute until a
     # payment method is on file — and the 200M free tokens for the voyage-3
     # series apply either way, so a card lifts throughput without changing the

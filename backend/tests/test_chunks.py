@@ -235,7 +235,11 @@ def test_the_stamp_and_the_chunks_land_together() -> None:
     )
     assert row is not None
     assert row["embedded_at"] is not None
-    assert row["embedding_version"] == 1
+    # Against the CONFIGURED version, not a literal. The point of this test is
+    # that the stamp and the chunks commit together; pinning the number instead
+    # made it fail on an unrelated `embedding_version` bump, which is a routine
+    # operational lever rather than a change to what this asserts.
+    assert row["embedding_version"] == chunks_service.get_settings().embedding_version
     assert len(db.query("SELECT id FROM chunks")) == len(pieces)
 
 

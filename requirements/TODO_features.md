@@ -44,7 +44,9 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] make opp.notes "the tracker" so it accepts and displays markdown.
 - [ ] Have opportunity.notes UI render markdown
 - [ ] Add a Sync button to opportunity page
-- [ ] Read the raw text from granola as well `private_notes_text`
+- [x] Read the raw text from granola as well `private_notes_text` — ingested
+      as `notes.body` and rendered into every assembled context. 22 notes
+      carried a URL the AI summary had dropped.
 
 ## Data in
 

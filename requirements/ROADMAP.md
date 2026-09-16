@@ -84,6 +84,9 @@ is why C built the `Retriever` protocol and keyed results by
 - ✅ plan it (`phase_d_plan.md`)
 - ✅ 0 — corpus repair, forced by the precondition failing
   ([`phase_d_baseline.md`](./phase_d_baseline.md))
+- ✅ 0b — the pipeline ledger: corpus chat could not see any opportunity's
+  status, so category D was unanswerable in every arm
+  ([`pipeline_ledger.md`](./pipeline_ledger.md)). Lands before 5, in all arms
 - ⬜ 1 — stable blind labels, before the Phase C sheet is scored
 - ⬜ 2 — LangChain retriever satisfying the existing protocol, gated on
   identical chunk ids

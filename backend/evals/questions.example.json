@@ -210,6 +210,15 @@
       "expected_note_ids": [],
       "expected_answer": "TODO",
       "notes": "SQL over status_changes. An embedding search answers this worse AND slower."
+    },
+    {
+      "id": "D-05",
+      "category": "D",
+      "question": "Which roles at applied or interviewing have had no contact for over a week and need a follow-up email? Most important first.",
+      "scope_opportunity_names": [],
+      "expected_note_ids": [],
+      "expected_answer": "TODO — compute from the ledger query in requirements/pipeline_ledger.md before any model runs.",
+      "notes": "Added 2026-09-16, after the first four D questions showed the context carried no status at all. Filter-then-rank: tests that the ledger is used as the filter and that missing excitement is named, not invented. Last contact is notes + emails; status changes are not contact."
     }
   ]
 }

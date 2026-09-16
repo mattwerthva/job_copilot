@@ -92,7 +92,7 @@ class RenderedBrief(NamedTuple):
 #: assembled context. `body` joined this list on 2026-09-14, when Granola's
 #: payload began exposing what the human typed (`services.granola._map_document`).
 _NOTE_COLUMNS = """
-    n.id, n.title, n.occurred_at, n.meeting_type,
+    n.id, n.opportunity_id, n.title, n.occurred_at, n.meeting_type,
     coalesce(n.ai_summary, '') AS summary,
     coalesce(n.transcript, '') AS transcript,
     coalesce(n.body, '') AS body
@@ -102,6 +102,7 @@ _NOTE_COLUMNS = """
 def _to_note(row: dict) -> AssembledNote:
     return AssembledNote(
         id=row["id"],
+        opportunity_id=row["opportunity_id"],
         title=row["title"] or "(untitled)",
         occurred_at=row["occurred_at"],
         meeting_type=row["meeting_type"],
@@ -274,6 +275,11 @@ def _render_notes(notes: list[AssembledNote]) -> str:
         head = f"### [note {note.id}] {note.title} — {when}"
         if note.meeting_type:
             head += f" ({note.meeting_type})"
+        # The join key to the pipeline ledger (`chat._render_ledger`). Appended,
+        # never prepended: `[note N]` must stay the first token, because the
+        # citation instruction and the groundedness check both key on it.
+        if note.opportunity_id is not None:
+            head += f" · opp {note.opportunity_id}"
         body = [head]
         if note.summary:
             body.append(f"Summary:\n{note.summary}")

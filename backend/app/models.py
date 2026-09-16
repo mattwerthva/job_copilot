@@ -908,6 +908,9 @@ class AssembledNote(BaseModel):
     """
 
     id: int
+    #: Rendered into the note header so corpus chat can join a note to its
+    #: pipeline-ledger row instead of guessing the employer from the title.
+    opportunity_id: int | None = None
     title: str
     occurred_at: datetime | None
     meeting_type: MeetingType | None

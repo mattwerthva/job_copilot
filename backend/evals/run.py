@@ -32,6 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from app import anthropic_client
+from app.config import get_settings
 from app.services import chat as chat_service
 from app.services import retrieval as retrieval_service
 from evals import groundedness
@@ -234,6 +235,9 @@ def run(arm: str, questions: list[Question], run_id: str) -> list[dict]:
             "question_id": question.id,
             "category": question.category,
             "question": question.question,
+            # Separates runs before and after a context change (v2 = the
+            # pipeline ledger), since a run id alone says only WHEN.
+            "prompt_version": get_settings().brief_prompt_version,
             "recorded_at": datetime.now(UTC).isoformat(),
         }
         try:

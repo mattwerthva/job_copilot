@@ -32,11 +32,13 @@ would rebuild the prefix every turn and never read the cache once.
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import date
 from typing import NamedTuple
 
 from app import anthropic_client
 from app.config import get_settings
 from app.db import query, query_one, transaction
+from app.enums import PIPELINE_STATUSES
 from app.services import brief as brief_service
 
 #: $ per 1M input tokens for the configured model, used only for the
@@ -132,6 +134,139 @@ def resolve(scope: ChatScope) -> ResolvedScope:
     return resolved
 
 
+# ── the pipeline ledger ──────────────────────────────────────────────────────
+#
+# The STRUCTURED half of the corpus. Before this existed, corpus chat sent no
+# column from `opportunities` at all, and "which applied roles have gone quiet"
+# was answered by guessing status from note text — Phase C's category D runs
+# say so in both arms. Design and measurements: `requirements/pipeline_ledger.md`.
+#
+# ~3K tokens for the whole pipeline, so it rides in the cached prefix beside
+# the notes rather than behind a tool call.
+
+
+def _load_ledger(scope: ChatScope) -> list[dict]:
+    """One row per pipeline opportunity in scope, with its contact dates.
+
+    LAST CONTACT IS NOTES AND EMAILS ONLY. A status change is the user's own
+    bookkeeping, not the employer speaking — measured 2026-09-16, an
+    interviewing role had a week-old status change and a conversation that day.
+    A follow-up is owed on the employer's silence, so status changes are left
+    out on purpose.
+
+    A scoped ledger covers the scoped opportunities plus the owners of any
+    scoped notes, so the ledger and the conversations never disagree about what
+    is in view.
+    """
+    if scope.is_global:
+        where = ""
+        params: dict = {}
+    else:
+        where = """
+          AND (o.id = ANY(%(opps)s)
+               OR o.id IN (SELECT opportunity_id FROM notes WHERE id = ANY(%(notes)s)))
+        """
+        params = {"opps": list(scope.opportunity_ids), "notes": list(scope.note_ids)}
+
+    return query(
+        f"""
+        WITH contact AS (
+            SELECT opportunity_id, occurred_at FROM notes
+            WHERE dismissed_at IS NULL AND opportunity_id IS NOT NULL
+            UNION ALL
+            SELECT opportunity_id, occurred_at FROM emails
+            WHERE opportunity_id IS NOT NULL
+        )
+        SELECT o.id, co.name AS company, o.job_title, o.status, o.excitement,
+               o.work_mode, o.salary, o.created_at,
+               min(c.occurred_at) AS first_contact,
+               max(c.occurred_at) AS last_contact,
+               (SELECT count(*) FROM notes n
+                WHERE n.opportunity_id = o.id AND n.dismissed_at IS NULL) AS note_count
+        FROM opportunities o
+        LEFT JOIN companies co ON co.id = o.company_id
+        LEFT JOIN contact c ON c.opportunity_id = o.id
+        WHERE o.kind = 'pipeline' {where}
+        GROUP BY o.id, co.name
+        ORDER BY o.id
+        """,
+        params,
+    )
+
+
+def _today() -> date:
+    """Today in the database session's timezone — the one its timestamps are
+    returned in — so `days since` agrees with the dates printed beside it."""
+    row = query_one("SELECT current_date AS today")
+    assert row is not None
+    return row["today"]
+
+
+def _cell(value: object) -> str:
+    """One markdown table cell. Salary and titles are free text, and a stray
+    pipe or newline in one would silently shift every column after it."""
+    if value is None or value == "":
+        return "(not recorded)"
+    return str(value).replace("|", "/").replace("\n", " ").strip()
+
+
+def _render_ledger(rows: list[dict], today: date) -> str:
+    """The ledger as a table, with `days since` computed HERE.
+
+    Rendering the day count rather than asking the model to subtract dates is
+    deliberate: date arithmetic is a correctness risk on the one class of
+    question that exists to be exact. The cost is that the prefix changes when
+    the date does — a daily invalidation against a cache that lives minutes.
+
+    Dates are taken as the database session returns them, the same convention
+    `brief._render_notes` uses for note headings. Converting here and not there
+    would give one conversation two different dates in one prompt.
+    """
+    open_statuses = ", ".join(PIPELINE_STATUSES)
+    lines = [
+        f"# Pipeline ledger — as of {today.isoformat()}",
+        "",
+        f"Open (funnel) statuses: {open_statuses}. Every other status is closed or parked.",
+        "Last contact = the newest conversation or email; a status change is not contact.",
+        "",
+        "| opp | company | role | status | excitement (1-5) | work mode | salary "
+        "| first contact | last contact | days since contact | notes |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    if not rows:
+        return "\n".join(lines[:5] + ["(no pipeline opportunities in scope)"])
+    for row in rows:
+        last = row["last_contact"]
+        if last is None:
+            first = "—"
+            last_cell = f"none recorded (created {row['created_at'].date()})"
+            days = "—"
+        else:
+            first = row["first_contact"].date().isoformat()
+            last_cell = last.date().isoformat()
+            days = str((today - last.date()).days)
+        lines.append(
+            "| "
+            + " | ".join(
+                [
+                    str(row["id"]),
+                    _cell(row["company"]),
+                    _cell(row["job_title"]),
+                    row["status"],
+                    _cell(row["excitement"]),
+                    _cell(row["work_mode"]),
+                    _cell(row["salary"]),
+                    first,
+                    last_cell,
+                    days,
+                    str(row["note_count"]),
+                ]
+            )
+            + " |"
+        )
+    return "\n".join(lines)
+
+
 _INSTRUCTIONS = """\
 You are answering questions about a software engineer's job search, using that
 person's own background documents and the record of every conversation in the
@@ -145,14 +280,28 @@ Ground every factual claim in the material you are given.
     the tracker mentions that" is a useful answer.
   * Do not infer a fact from the absence of one.
 
+The pipeline ledger is the authoritative record of each opportunity's status,
+excitement, salary and contact dates. Conversations are evidence about WHY, not
+about what state a role is in — never infer a status from a note when the
+ledger states it. Notes name their ledger row as "opp N" in their heading.
+
 Some questions are counting or filtering questions — how many, which is most
-recent, what is the median. Answer those from the material if you can, and say
-plainly when the material is not the right shape to answer them precisely.
+recent, which have gone quiet. Filter the ledger first, then read only the
+conversations for the rows that survive. When a ranking relies on a field the
+ledger marks "(not recorded)" for some rows, name those rows and do not invent
+a value for them.
 """
 
 
-def build_context(scope: ChatScope, *, transcripts: bool = True) -> tuple[str, ResolvedScope]:
-    """The stable half of a thread's prompt: profile + everything in scope.
+def build_context(
+    scope: ChatScope, *, transcripts: bool = True, today: date | None = None
+) -> tuple[str, ResolvedScope]:
+    """The stable half of a thread's prompt: profile + ledger + everything in scope.
+
+    The ledger sits between the profile and the conversations: it is small and
+    changes more often than the profile, less often than a growing corpus, and
+    the conversations cite it by opportunity id. `today` is injectable so the
+    day counts are testable.
 
     `transcripts=False` renders summaries only. That is not a size knob — it is
     the retrieval arm's half of the split: all 101 summaries fit in context at
@@ -171,6 +320,7 @@ def build_context(scope: ChatScope, *, transcripts: bool = True) -> tuple[str, R
         brief_service._render_notes(profile)
         if profile
         else "(no profile documents in the tracker)",
+        _render_ledger(_load_ledger(scope), today or _today()),
         "# Conversations, oldest first",
         brief_service._render_notes(notes) if notes else "(no conversations in scope)",
     ]

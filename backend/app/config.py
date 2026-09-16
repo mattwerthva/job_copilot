@@ -81,7 +81,9 @@ class Settings(BaseSettings):
     #: Bumped when the brief/chat PROMPT changes, so a stored chat message
     #: records which prompt produced it — same reason as
     #: `extraction_prompt_version`.
-    brief_prompt_version: int = 1
+    #: 2 — corpus chat gained the pipeline ledger and `· opp N` note headers
+    #: (`requirements/pipeline_ledger.md`).
+    brief_prompt_version: int = 2
 
     # --- Voyage (embeddings; Phase C Commit 5) ---
     # Anthropic does not serve an embeddings API, so this is the one second

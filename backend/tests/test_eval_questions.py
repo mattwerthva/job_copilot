@@ -12,12 +12,15 @@ def test_example_set_loads_and_has_the_agreed_shape() -> None:
 
     A question set that grows to fit whichever arm is winning is not a test, so
     the agreed distribution is asserted rather than left to drift.
+
+    D-05 was added on 2026-09-16 (`requirements/pipeline_ledger.md`). It is a
+    category D question, so the scored headline set is unchanged at 16.
     """
     qs = questions.load(questions.EXAMPLE_PATH)
-    assert len(qs) == 20
+    assert len(qs) == 21
 
     by_category = {c: sum(1 for q in qs if q.category == c) for c in "ABCD"}
-    assert by_category == {"A": 6, "B": 6, "C": 4, "D": 4}
+    assert by_category == {"A": 6, "B": 6, "C": 4, "D": 5}
 
 
 def test_ids_are_unique() -> None:
@@ -34,7 +37,7 @@ def test_structured_questions_are_excluded_from_the_headline() -> None:
 
     assert len(headline) == 16
     assert all(not q.is_structured for q in headline)
-    assert {q.id for q in qs} - {q.id for q in headline} == {"D-01", "D-02", "D-03", "D-04"}
+    assert {q.id for q in qs} - {q.id for q in headline} == {"D-01", "D-02", "D-03", "D-04", "D-05"}
 
 
 def test_the_committed_set_uses_the_fictional_cast_only() -> None:

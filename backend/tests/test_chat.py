@@ -174,6 +174,113 @@ def test_the_prefix_is_byte_identical_across_turns() -> None:
     assert first == second
 
 
+# ── the pipeline ledger ───────────────────────────────────────────────────────
+#
+# `requirements/pipeline_ledger.md`.
+
+
+def _at(month: int, day: int) -> datetime:
+    return datetime(2026, month, day, 12, tzinfo=UTC)
+
+
+def _set(opportunity_id: int, **columns: object) -> None:
+    assignments = ", ".join(f"{name} = %({name})s" for name in columns)
+    db.execute(
+        f"UPDATE opportunities SET {assignments} WHERE id = %(id)s",
+        {**columns, "id": opportunity_id},
+    )
+
+
+def _ledger_row(context: str, opportunity_id: int) -> list[str]:
+    for line in context.splitlines():
+        if line.startswith(f"| {opportunity_id} |"):
+            return [cell.strip() for cell in line.strip("|").split("|")]
+    raise AssertionError(f"no ledger row for opp {opportunity_id}")
+
+
+def test_the_ledger_carries_status_and_days_since_contact() -> None:
+    """THE defect this fixes: corpus chat used to send no status at all."""
+    opp = _opportunity("Acme")
+    _set(opp, status="interviewing", excitement=4, salary="$200k | base")
+    _note(opp, "screen", day=4)
+
+    context, _ = chat.build_context(chat.ChatScope(), today=_at(8, 16).date())
+    row = _ledger_row(context, opp)
+
+    assert row[1:5] == ["Acme", "(not recorded)", "interviewing", "4"]
+    assert row[6] == "$200k / base"  # a pipe in free text must not shift columns
+    assert row[8:11] == ["2026-08-04", "12", "1"]
+    assert "Pipeline ledger — as of 2026-08-16" in context
+
+
+def test_status_changes_are_not_contact_but_emails_are() -> None:
+    opp = _opportunity("Acme")
+    _note(opp, "screen", day=1)
+    db.execute(
+        "INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at) "
+        "VALUES (%s, 'applied', 'interviewing', %s)",
+        (opp, _at(8, 15)),
+    )
+    db.execute(
+        "INSERT INTO emails (opportunity_id, subject, occurred_at) VALUES (%s, 'hi', %s)",
+        (opp, _at(8, 10)),
+    )
+
+    context, _ = chat.build_context(chat.ChatScope(), today=_at(8, 16).date())
+    assert _ledger_row(context, opp)[8:10] == ["2026-08-10", "6"]
+
+
+def test_dismissed_notes_are_not_contact() -> None:
+    opp = _opportunity("Acme")
+    _note(opp, "real", day=1)
+    dismissed = _note(opp, "noise", day=14)
+    db.execute("UPDATE notes SET dismissed_at = now() WHERE id = %s", (dismissed,))
+
+    context, _ = chat.build_context(chat.ChatScope(), today=_at(8, 16).date())
+    assert _ledger_row(context, opp)[8:11] == ["2026-08-01", "15", "1"]
+
+
+def test_no_contact_is_its_own_state_not_infinitely_stale() -> None:
+    opp = _opportunity("Acme")
+    _set(opp, created_at=_at(8, 11))
+
+    context, _ = chat.build_context(chat.ChatScope(), today=_at(8, 16).date())
+    row = _ledger_row(context, opp)
+    assert row[7:10] == ["—", "none recorded (created 2026-08-11)", "—"]
+
+
+def test_the_ledger_excludes_reference_opportunities() -> None:
+    reference = _opportunity(None, kind="reference")
+    _note(reference, "resume")
+
+    context, _ = chat.build_context(chat.ChatScope())
+    assert f"| {reference} |" not in context
+    assert "(no pipeline opportunities in scope)" in context
+
+
+def test_a_scoped_ledger_matches_the_scoped_notes() -> None:
+    """Scoped by opportunity, plus the OWNER of a directly scoped note — so the
+    ledger and the conversations can never disagree about what is in view."""
+    named = _opportunity("Acme")
+    via_note = _opportunity("Globex")
+    outside = _opportunity("Initech")
+    note = _note(via_note, "globex call")
+
+    context, _ = chat.build_context(chat.ChatScope(opportunity_ids=(named,), note_ids=(note,)))
+    assert _ledger_row(context, named)
+    assert _ledger_row(context, via_note)
+    assert f"| {outside} |" not in context
+
+
+def test_note_headers_name_their_ledger_row() -> None:
+    """`[note N]` stays first — citations and the groundedness check key on it."""
+    opp = _opportunity("Acme")
+    note = _note(opp, "screen", day=4)
+
+    context, _ = chat.build_context(chat.ChatScope())
+    assert f"### [note {note}] screen — 2026-08-04 · opp {opp}" in context
+
+
 # ── threads, and what a turn records ─────────────────────────────────────────
 
 

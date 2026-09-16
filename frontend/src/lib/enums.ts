@@ -18,16 +18,16 @@ export const PIPELINE_STATUSES = [
   "applying",
   "applied",
   "interviewing",
-  "negotiating",
+  "no_response",
 ] as const;
 
 /** Terminal / parked. Hidden from the grid by default; collapsed into "other". */
 export const TERMINAL_STATUSES = [
+  "negotiating",
   "on_hold",
   "not_interested",
   "recruiter_looking",
   "not_selected",
-  "no_response",
   "archived",
 ] as const;
 

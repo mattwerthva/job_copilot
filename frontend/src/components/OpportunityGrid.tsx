@@ -69,7 +69,7 @@ function sortValue(row: OpportunityListItem, key: SortKey): string | number | nu
       return row.job_title?.trim() || null;
     case "status":
       // Funnel order, not alphabetical: STATUSES is ordered bookmark →
-      // negotiating → terminal and that order carries meaning. Sorting the
+      // no_response → terminal and that order carries meaning. Sorting the
       // labels would file "Applied" before "Applying".
       return STATUSES.indexOf(row.status);
     case "salary":

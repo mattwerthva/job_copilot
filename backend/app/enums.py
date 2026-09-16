@@ -19,14 +19,14 @@ class Status(StrEnum):
     APPLYING = "applying"
     APPLIED = "applied"
     INTERVIEWING = "interviewing"
-    NEGOTIATING = "negotiating"
+    NO_RESPONSE = "no_response"
 
     # --- terminal / parked (collapsed into the funnel's "other" bucket) ---
+    NEGOTIATING = "negotiating"
     ON_HOLD = "on_hold"
     NOT_INTERESTED = "not_interested"
     RECRUITER_LOOKING = "recruiter_looking"
     NOT_SELECTED = "not_selected"
-    NO_RESPONSE = "no_response"
     ARCHIVED = "archived"
 
 
@@ -36,17 +36,17 @@ PIPELINE_STATUSES: tuple[Status, ...] = (
     Status.APPLYING,
     Status.APPLIED,
     Status.INTERVIEWING,
-    Status.NEGOTIATING,
+    Status.NO_RESPONSE,
 )
 
 #: Terminal / parked. Hidden from the grid unless `include_terminal=true`,
 #: and collapsed into a single "other" bucket in the funnel bar.
 TERMINAL_STATUSES: tuple[Status, ...] = (
+    Status.NEGOTIATING,
     Status.ON_HOLD,
     Status.NOT_INTERESTED,
     Status.RECRUITER_LOOKING,
     Status.NOT_SELECTED,
-    Status.NO_RESPONSE,
     Status.ARCHIVED,
 )
 

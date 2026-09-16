@@ -405,14 +405,14 @@ def test_funnel_counts_zero_filled_and_ordered():
         Status.APPLYING,
         Status.APPLIED,
         Status.INTERVIEWING,
-        Status.NEGOTIATING,
+        Status.NO_RESPONSE,
     ]
     assert [b.status for b in funnel.other] == [
+        Status.NEGOTIATING,
         Status.ON_HOLD,
         Status.NOT_INTERESTED,
         Status.RECRUITER_LOOKING,
         Status.NOT_SELECTED,
-        Status.NO_RESPONSE,
         Status.ARCHIVED,
     ]
     assert funnel.total == 0

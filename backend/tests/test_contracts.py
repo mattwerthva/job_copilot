@@ -35,12 +35,12 @@ def test_enum_values_are_frozen() -> None:
         "applying",
         "applied",
         "interviewing",
+        "no_response",
         "negotiating",
         "on_hold",
         "not_interested",
         "recruiter_looking",
         "not_selected",
-        "no_response",
         "archived",
     ]
     assert [s.value for s in enums.PIPELINE_STATUSES] == [
@@ -48,7 +48,7 @@ def test_enum_values_are_frozen() -> None:
         "applying",
         "applied",
         "interviewing",
-        "negotiating",
+        "no_response",
     ]
     assert [s.value for s in enums.Kind] == ["note", "meeting"]
     assert [s.value for s in enums.MeetingType] == [

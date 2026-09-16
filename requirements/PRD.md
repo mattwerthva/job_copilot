@@ -207,10 +207,14 @@ App-layer enum (Python `StrEnum` + TS union), stored as TEXT. Proposed set (from
 the brain dump, lightly organized):
 
 **Pipeline (shown as funnel columns, in order):**
-`bookmark → applying → applied → interviewing → negotiating`
+`bookmark → applying → applied → interviewing → no_response`
 
 **Terminal / parked (collapsed by default in the grid):**
-`on_hold`, `not_interested`, `recruiter_looking`, `not_selected`, `no_response`, `archived`
+`negotiating`, `on_hold`, `not_interested`, `recruiter_looking`, `not_selected`, `archived`
+
+*`no_response` and `negotiating` swapped sides on 2026-09-16: stalled is not
+finished, and `negotiating` had never held a row — see
+[`no_response_column.md`](./no_response_column.md).*
 
 - Funnel bar across the top shows counts per pipeline status (+ a collapsed "other" bucket for terminal/parked).
 - Grid default: all opportunities **except** terminal/parked.

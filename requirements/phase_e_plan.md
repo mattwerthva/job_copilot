@@ -1,0 +1,258 @@
+# Phase E — tool use, then agents
+
+**The concept: tool use.** Structured output let the model fill fields in a shape
+we chose. Tool use inverts the control flow — the model decides *which* function
+to call, with what arguments, and reads the result before deciding again. Phase B
+and C gave the model text and took back values; E gives it a menu and a loop.
+
+Sequence, unchanged from `next_steps.md` §5: structured output → tool use →
+agents. Phase D is deferred, not cancelled — see `ROADMAP.md` for its triggers.
+
+Prerequisites and the queue they need are in
+[`processing_pipeline.md`](./processing_pipeline.md). Read that first; the holes
+it records are why this phase has a step 0.
+
+---
+
+## 0. What this phase must not touch
+
+Phase D remains resumable at its planned cost **only if its three arms stay
+comparable.** That constrains E:
+
+- **Do not modify `chat.build_context`.** Every arm calls it. A change there
+  invalidates any comparison against rows already on disk.
+- **Do not modify the `chunks` table or `embedding_version`.** The retrieval arm
+  reads both.
+- The agent gets **its own** context assembly and its own endpoint. It is a new
+  reader of existing services, not an edit to an existing reader.
+
+This is the same reasoning that kept tool use out of the ledger commit
+(`c0f15f8`): *"adding a tool loop mid-D would be a fourth variable in a
+three-arm comparison."* The constraint is what lets D be picked up later rather
+than re-planned.
+
+---
+
+## Commit 0a — extraction can see the typed text, and has JD fields
+
+### The decision
+Fix the two holes in `processing_pipeline.md` §2–§3 before anything else, because
+every later step reads the fields they populate.
+
+### Work
+- `extract.build_source_text`: add `body`, as its own labelled section between
+  summary and transcript. Same ordering rationale as `_render_notes` — a rewrite,
+  typed text and speech are three kinds of evidence and a reader that cannot tell
+  them apart cannot weigh them.
+- `ExtractableField`: add `JD_URL`, `JD_TEXT`. Both target `opportunities`.
+- `extract.verify`: JD text is long and quoted verbatim; confirm the evidence
+  check does not reject a field whose value *is* its own evidence. If it does,
+  that is a rule about short values and needs stating, not bypassing.
+- **The contract is frozen and mirrored by hand.** A new `ExtractableField`
+  member moves through `app/enums.py` → `app/models.py` → `frontend/src/lib/api.ts`
+  and `enums.ts` in the same commit. `test_contracts.py` pins only the Python
+  side; the TS mirror is kept by hand and nothing checks it (noted in `6fbc0e8`).
+- Tests: a note whose URL appears only in `body` produces a `jd_url` proposal.
+  That test is the whole point of the commit and should fail before the fix.
+
+### Verification
+`uv run pytest`, `uv run ruff check`, `cd frontend && npm run build`.
+
+---
+
+## Commit 0b — backfill, by hand, once
+
+### The decision
+Run the existing resumable commands rather than building anything.
+
+```bash
+cd backend
+uv run python -m app.embed_all --dry-run    # confirm the work set
+uv run python -m app.embed_all              # 47 notes
+uv run python -m app.extract_all            # 57 notes, ~$1.20
+```
+
+**Back up first.** `alembic/env.py` dumps before migrations, which this is not —
+both commands write thousands of rows with no DDL.
+
+Extraction must run **after 0a** or it pays to re-read text that still cannot see
+the JD. Embedding is independent and can run at any point.
+
+Add `make embed` and `make extract` so the manual path is a command.
+
+### Expected after
+`jd_url` / `jd_text` populated well above today's 9 and 8 of 72. Record the
+actual numbers — the delta is the measurement that says whether 0a worked.
+
+---
+
+## Commit 0c — per-unit functions, a task table, and a worker
+
+Design and rejected alternatives: `processing_pipeline.md` §7. Summary of work:
+
+- `chunks.embed_note(note_id)` lifted from `embed_all.main()`'s loop body,
+  **including** the stamp-anyway-when-below-the-floor rule. `embed_all` becomes a
+  driver over `needing_embedding()`.
+- Migration **`0010`** — `tasks`. Hand-written raw SQL via `op.execute`; no
+  autogenerate.
+- `TaskKind` and `TaskStatus` in `app/enums.py` — app-layer enums, not DB enums.
+- `services/tasks.py` — enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete,
+  fail-with-backoff, reconcile. All SQL lives here; nothing in a router.
+- `app/worker.py` — polling loop, dispatch table `kind → callable`, added to
+  `make dev` as a third process.
+- `services/granola.py` — enqueue `embed_note` and `extract_note` **inside the
+  note's transaction**. That transactionality is the reason there is no broker.
+- Extraction spend bounded by a configured daily ceiling; over it, tasks stay
+  `pending` rather than failing.
+
+### Verification
+Tests that matter: two concurrent claims do not take the same task; a failing
+task retries to `max_attempts` then lands `failed` with `last_error`; a note
+inserted through sync leaves exactly one task per kind; the reconciler enqueues a
+note the sync path missed and does **not** duplicate one it did not.
+
+---
+
+## Commit 1 — the tool loop
+
+### The decision
+One endpoint, three read-only tools, every call traced.
+
+### The tools
+Each is a thin typed wrapper over a service that already exists. **SQL stays in
+the service layer** — a tool is a schema plus a dispatch entry, never a query.
+
+| tool | wraps |
+|---|---|
+| `search_notes(query, opportunity_id?)` | `retrieval.retrieve` |
+| `get_opportunity(opportunity_id)` | `timeline.get_opportunity_detail` |
+| `pipeline_summary()` | the ledger, promoted out of `chat._load_ledger` |
+
+`search_notes` is the interesting one: it makes retrieval **something the model
+elects to call** rather than context stuffed in advance. That is a genuinely
+different architecture from either Phase C arm, and if D is ever resumed it is
+the obvious fourth arm — which is why `evals/score.py`'s positional blind labels
+are worth fixing (D Commit 1) before any sheet is generated again.
+
+### The loop
+```
+while response.stop_reason == "tool_use":
+    for each tool_use block: dispatch, append a tool_result
+    re-request
+```
+- **Hard iteration cap** (start at 8) with an **explicit cap-hit terminal
+  state**. A cap that silently truncates is worse than no cap — it reports
+  success on partial work.
+- **Per-run tool allowlist.** The caller declares which tools this run may use;
+  the dispatcher refuses anything else. Authority is bounded by the surface, not
+  by an instruction in the prompt.
+- **Every step persisted**: iteration index, tool name, input, duration, result
+  size, error. This is the audit trail, and it is the thing that makes a failure
+  diagnosable after the fact.
+- Migration `0011` — `agent_runs`, `agent_steps`.
+
+### Streamed
+SSE with typed frames, same conventions as the brief and corpus chat:
+`tool_call`, `tool_result`, `delta`, `done`, `error`. The UI showing the model
+choose a tool is what makes the mechanism legible rather than magic.
+
+### The first real task
+**"Top opportunities this week, and what to do about each."** Chosen because it
+cannot be answered by one tool: it needs the ledger for state, `get_opportunity`
+for the specifics, and `search_notes` for what was actually said. It exercises
+all three tools on one question and it is the thing worth having daily.
+
+---
+
+## Commit 2 — a write tool, behind the gate that already exists
+
+### The decision
+`propose_field_change(opportunity_id, field, value, evidence_quote)` writes a
+`field_proposals` row through `services/proposals.py`. It does **not** update
+`opportunities`.
+
+The agent therefore cannot change pipeline state. Not because it is told not to —
+because no tool it holds can. The human gate built in Phase B is the gate, reused
+unchanged, and the proposal carries its evidence quote like any other.
+
+Deliberately **not** exposed: `embed_note`, `extract_note`. No judgement in
+either, and extraction spends money per call (`processing_pipeline.md` §9).
+
+---
+
+## Commit 3 — the autonomous sweep
+
+### The decision
+An agent run that no human asked for: triggered on a schedule, it chooses which
+opportunities to examine and files proposals.
+
+- **Trigger:** local `cron` calling the endpoint. Not a cloud scheduler — see
+  "Not in this phase".
+- **Bounded:** at most N opportunities per run, the iteration cap per run, and
+  proposals only.
+- **Traced:** same `agent_runs` / `agent_steps` rows, so an unattended run is as
+  auditable as an interactive one.
+
+### The open definition this forces
+"Quiet" needs a rule. `6fbc0e8` left it open deliberately: *"needs a definition
+of activity, a threshold, and a rule for whether it overrides a status a person
+set by hand."* Decide it here, in the doc, before the code:
+
+- **activity** = the later of last note and last email `occurred_at`; status
+  changes are bookkeeping and do not count (same definition the ledger already
+  uses)
+- **threshold** = configurable, days
+- **hand-set statuses win.** A terminal status is a human decision and the sweep
+  does not reopen it.
+
+---
+
+## Not in this phase
+
+- **Deployment.** No feature here needs it: a local `cron` is a scheduled
+  trigger. A hosted instance would also need a cloud database, and this one holds
+  real pipeline data. If it happens it is a separate, separately-justified
+  exercise — not a step in the agent phase.
+- **A broker.** `processing_pipeline.md` §7 records why Postgres is the queue and
+  what would change that.
+- **Email ingest and draft writing** (`possible_app_flow.md` #10). A new ingest
+  source is its own phase, and *writing drafts a human sends* is the first
+  outward-facing side effect in this app — it needs its own gate discussion, not
+  a bullet in someone else's plan.
+- **LangChain / the framework pass.** Deferred as Phase D with triggers.
+- **Match scoring and weekly digests as separate features**
+  (`possible_app_flow.md` #7, #9). Both are prompts over the three tools Commit 1
+  builds, so they are cheap *after* it and premature before. Note that "is this
+  role worth my time" has no ground truth and so cannot be evaluated the way
+  retrieval was — that is a reason to build it, use it, and trust it less, not a
+  reason to skip it.
+
+---
+
+## Measurement
+
+Phase C measured retrieval because there was a control to measure it against.
+Most of E has no such control, and saying so is better than inventing one. What
+*is* measurable:
+
+- **Tool-loop cost and latency per task**, from `agent_runs` — iterations, tokens,
+  wall time. Enough to answer "does the loop pay for itself versus one stuffed
+  prompt?" on the Commit 1 task.
+- **Cap-hit rate.** How often 8 iterations is not enough is a fact about the task,
+  not about the model.
+- **Proposal accept rate** on Commit 2, against Phase B's baseline of 193
+  accepted / 4 rejected. A sharply worse rate means the agent is proposing from
+  weaker evidence than a single-note extraction does.
+
+---
+
+## Verification (every commit)
+
+```bash
+cd backend && uv run pytest && uv run ruff check
+cd frontend && npm run build
+```
+
+Granola ingest stays fixture-driven and never hits the network in tests. Anything
+that would call Anthropic in a test is a fake at the client seam, as in Phase B
+and C.

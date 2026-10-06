@@ -17,6 +17,33 @@ the installed source of `langchain-postgres` 0.0.17.
 
 ---
 
+## Deferred 2026-10-06 — read this first
+
+This plan is **paused after Commit 0b, not cancelled.** Status and the triggers
+that restart it are in [`ROADMAP.md`](./ROADMAP.md); the reasoning is one
+sentence from this plan's own §1 — the narrow swap cannot move Phase C's headline
+finding, so what remains buys a third-arm measurement and a write-up, and it ends
+in a paid run. Phase E buys a capability instead
+([`phase_e_plan.md`](./phase_e_plan.md)).
+
+**The freeze was never the obstacle**, and an earlier draft of the deferral said
+it was. §7 of [`phase_d_baseline.md`](./phase_d_baseline.md) is explicit: sync
+stays live through Commits 1–4 and the freeze is one sitting immediately before
+Commit 5. A live, daily-changing corpus is exactly what that schedule absorbs.
+
+**What keeps this resumable at its planned cost:** Phase E must not touch
+`chat.build_context`, the `chunks` table, or `embedding_version` — all three arms
+read them. That constraint is recorded as `phase_e_plan.md` §0, and it is the same
+reasoning that kept tool use out of `c0f15f8`: a tool loop mid-D would be a
+fourth variable in a three-arm comparison.
+
+Commit 1 (stable blind labels) is unaffected and still comes first whenever this
+resumes. It is also the one piece of D that Phase E may want independently — an
+agentic-retrieval arm is a fourth arm, which is precisely the case positional
+blind labels get wrong.
+
+---
+
 ## Amended 2026-09-17 — read this before §0
 
 Three of this plan's assumptions moved after it was written. The original text

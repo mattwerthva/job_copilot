@@ -10,6 +10,8 @@ long document that disagrees with the other three.
 | *why* the sequence is what it is | [`next_steps.md`](./next_steps.md) |
 | how to build the current phase | `phase_<n>_plan.md` |
 | what we might do, unsequenced | [`TODO_features.md`](./TODO_features.md) |
+| how a note becomes chunks and proposals | [`processing_pipeline.md`](./processing_pipeline.md) |
+| open app-flow questions, with answers | [`possible_app_flow.md`](./possible_app_flow.md) |
 | what shipped | [`../CHANGELOG.md`](../CHANGELOG.md) |
 
 A backlog item stops being a laundry-list line when it is **sequenced into a
@@ -78,7 +80,7 @@ it defeats prompt caching by making every prefix unique. It **halves latency**
 
 ---
 
-## Phase D — the framework pass · `v0.6.0` 🔶
+## Phase D — the framework pass ⏸ *(deferred 2026-10-06)*
 
 **Re-implement Phase C's retrieval on LangChain.** Same feature, one level of
 abstraction up, scored on the same question set through the same harness — which
@@ -91,15 +93,15 @@ is why C built the `Retriever` protocol and keyed results by
 - ✅ 0b — the pipeline ledger: corpus chat could not see any opportunity's
   status, so category D was unanswerable in every arm
   ([`pipeline_ledger.md`](./pipeline_ledger.md)). Lands before 5, in all arms
-- ⬜ 1 — stable blind labels, before D's own sheet is generated
-- ⬜ 2 — LangChain retriever satisfying the existing protocol, gated on
+- ⏸ 1 — stable blind labels, before D's own sheet is generated
+- ⏸ 2 — LangChain retriever satisfying the existing protocol, gated on
   identical chunk ids
-- ⬜ 3 — the scope pre-filter, asserted rather than trusted
-- ⬜ 4 — the caching question, answered by reading the framework's source
-- ⬜ 5 — **re-run all three arms together.** C's results cannot be joined to:
+- ⏸ 3 — the scope pre-filter, asserted rather than trusted
+- ⏸ 4 — the caching question, answered by reading the framework's source
+- ⏸ 5 — **re-run all three arms together.** C's results cannot be joined to:
   the corpus moved, both arms read the `notes` table, and the context now
   carries the ledger
-- ⬜ 6 — write up what the abstraction bought and where it got in the way
+- ⏸ 6 — write up what the abstraction bought and where it got in the way
 
 Measured while planning: `langchain-core` is **already** a backend dependency
 (via `voyageai`); the narrow swap adds **4 packages**, the `langchain` umbrella
@@ -113,16 +115,55 @@ whose text had changed. Sync stays LIVE until Commit 4; the freeze is one
 sitting immediately before Commit 5, not the whole phase — reasoning in
 [`phase_d_baseline.md`](./phase_d_baseline.md) §7.
 
+**Deferred 2026-10-06, after 0 and 0b shipped.** Not abandoned and not blocked —
+the freeze was never the obstacle. The plan's own §1 concedes the narrow swap
+**cannot move Phase C's headline finding**, so what remains buys a third-arm
+measurement and a write-up rather than a capability, and it ends in a paid run.
+Phase E buys a capability the app does not have. Reasoning and the constraint
+that keeps D resumable: [`phase_e_plan.md`](./phase_e_plan.md) §0.
+
+Fires again on any of:
+1. A framework question lands in work that actually needs answering, rather than
+   in a plan written in advance.
+2. **Retrieval needs changing for its own reasons** — multi-query, reranking, a
+   second store. That is the pain a framework is supposed to absorb, and Phase E's
+   agentic retrieval may well create it. Build raw, feel the limit, then adopt.
+3. The corpus is stable enough that one freeze sitting is convenient rather than
+   disruptive.
+
+**The constraint while deferred:** Phase E must not touch `chat.build_context`,
+the `chunks` table, or `embedding_version`. All three arms read them, so an edit
+there turns "resume D" back into "re-plan D".
+
 ---
 
-## Phase E — agents ⬜
+## Phase E — agents · tool use 🔶
 
-**Tool use over the pipeline**, then multi-step. Structured output → tool use →
-agents, in that order (`next_steps.md` §5).
+**The concept: tool use.** Structured output let the model fill a shape we chose;
+tool use lets it decide which function to call and read the result before deciding
+again. Structured output → tool use → agents, in that order (`next_steps.md` §5).
+Plan: [`phase_e_plan.md`](./phase_e_plan.md)
 
-- ⬜ tool use over the pipeline (portfolio analysis as one such tool)
-- ⬜ the stale-state sweep — sequenced *after* D on purpose
-- ⬜ reopen the queue/worker decision (`next_steps.md` §4, §9)
+Step 0 exists because measuring the corpus for Phase D turned up three holes in
+the processing pipeline — reasoning and the task-queue design in
+[`processing_pipeline.md`](./processing_pipeline.md).
+
+- ⬜ 0a — extraction can see `body`, and has `JD_URL` / `JD_TEXT` fields.
+  `build_source_text` omits the text the human typed, so pasted JDs are
+  unreachable: `jd_url` is populated on **9 of 72** opportunities
+- ⬜ 0b — backfill by hand, once: **47** notes needing embedding, **57** never
+  extracted (~$1.20). After 0a, or it pays to re-read text it still cannot see
+- ⬜ 0c — per-unit `embed_note` / `extract_note`, a `tasks` table, a polling
+  worker. **Closes the queue/worker decision** (`next_steps.md` §4): all three of
+  its criteria now measurably hold, where in 2026-08 none did
+- ⬜ 1 — the tool loop: three read-only tools, iteration cap, every step traced
+- ⬜ 2 — a write tool behind Phase B's existing human gate — proposals, not
+  updates, so the agent cannot change pipeline state by construction
+- ⬜ 3 — the autonomous sweep, on local `cron`. Forces a definition of "quiet"
+  that `6fbc0e8` left open on purpose
+
+**Not in this phase:** deployment (no feature needs it — `cron` is a scheduled
+trigger), a broker, email ingest and draft writing, LangChain.
 
 ---
 

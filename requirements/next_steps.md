@@ -151,6 +151,18 @@ already dense enough to pass verbatim.
 
 ## 4. Do we need an ingest queue and a RAG worker?
 
+> **Answered 2026-10-06: yes, and this section's premises are what changed.**
+> The text below is left as written — it records the state it was decided
+> against, and the measurement that overturned it is in
+> [`processing_pipeline.md`](./processing_pipeline.md) §6. In short: this section
+> measured ~80 on-demand documents at ~25 seconds and found none of its three
+> criteria met. All three now hold — 152 notes with `force_refresh` bursts over
+> all of them, and a path whose retries are documented in `f70fd7a` and
+> `9a6ebc6` rather than hypothesised. Its own prescription is followed, not
+> overridden: the queue is taken in the cheapest form that is still a queue, and
+> it is Postgres rather than a broker because that keeps the enqueue in the same
+> transaction as the note. Phase E Commit 0c.
+
 **Not yet — and the reason is worth stating precisely**, because "add a queue" is
 the kind of decision that gets made by default rather than on evidence.
 

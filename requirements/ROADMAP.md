@@ -64,7 +64,11 @@ against.** Plan: [`phase_c_plan.md`](./phase_c_plan.md)
 - ✅ 6 — vector retrieval behind the `Retriever` seam
 - ✅ recall measured — **92% @5**, and `@10` bought nothing, so `k=5`
 - ✅ both arms run — cost, latency, groundedness
-- 🔶 **blind correctness scoring** — sheet generated, 40 answers, *needs a human*
+- ⏸ **blind correctness scoring** — sheet generated, 40 answers, never scored.
+  Superseded 2026-09-17: the corpus moved and the context gained the ledger, so
+  those answers describe a configuration that no longer exists and cannot be
+  joined to D's. Correctness is measured on D's three-arm sheet instead
+  (`phase_d_plan.md`, amendment §4)
 - ✅ RAG reachable from the chat UI (per-question toggle)
 - ✅ CHANGELOG release entry + tag `v0.5.0`
 
@@ -87,13 +91,14 @@ is why C built the `Retriever` protocol and keyed results by
 - ✅ 0b — the pipeline ledger: corpus chat could not see any opportunity's
   status, so category D was unanswerable in every arm
   ([`pipeline_ledger.md`](./pipeline_ledger.md)). Lands before 5, in all arms
-- ⬜ 1 — stable blind labels, before the Phase C sheet is scored
+- ⬜ 1 — stable blind labels, before D's own sheet is generated
 - ⬜ 2 — LangChain retriever satisfying the existing protocol, gated on
   identical chunk ids
 - ⬜ 3 — the scope pre-filter, asserted rather than trusted
 - ⬜ 4 — the caching question, answered by reading the framework's source
 - ⬜ 5 — **re-run all three arms together.** C's results cannot be joined to:
-  the corpus moved, and both arms read the `notes` table
+  the corpus moved, both arms read the `notes` table, and the context now
+  carries the ledger
 - ⬜ 6 — write up what the abstraction bought and where it got in the way
 
 Measured while planning: `langchain-core` is **already** a backend dependency

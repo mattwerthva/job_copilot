@@ -17,6 +17,42 @@ the installed source of `langchain-postgres` 0.0.17.
 
 ---
 
+## Amended 2026-09-17 — read this before §0
+
+Three of this plan's assumptions moved after it was written. The original text
+is left as written throughout (§0's rule), so the amendments live here.
+
+**1. Prompt assembly is no longer what §5 froze.** Corpus chat now carries the
+**pipeline ledger** — it previously sent no column from `opportunities` at all,
+which made category D unanswerable in every arm
+([`pipeline_ledger.md`](./pipeline_ledger.md)). `build_context` is shared by
+every arm, so all three see it and the comparison stays like-for-like;
+`brief_prompt_version` is **2** and `evals/run.py` stamps it on every result
+row. This is exactly why the rows on disk from 2026-09-03 cannot be D's
+left-hand side.
+
+**2. The question set is 21, not 20.** D-05 was added with the ledger — the
+question that exposed the defect. It is category D, so the scored headline set
+is unchanged at 16, and recall still rests on the 13 questions carrying
+`expected_note_ids`.
+
+**3. Phase C's arms ARE re-run.** The lines at Commit 5 and in "Already decided"
+saying they are not were written before the corpus collision; they are
+superseded by [`phase_d_baseline.md`](./phase_d_baseline.md) §7 and by
+`ROADMAP.md`. D is no longer a join against C's files — it is one three-arm run
+in a single sitting, behind the freeze §7 describes.
+
+**4. Phase C's 40-answer blind sheet will not be scored** (decided 2026-09-17).
+It measures a configuration that no longer exists — a corpus of 101 notes and a
+context with no ledger — and its numbers cannot be joined to D's. The question
+it was meant to answer is answered by D's three-arm sheet instead. **Commit 1's
+label fix is unaffected and still comes first**: its deadline is now D's own
+sheet rather than C's, and regenerating C's sheet is dropped from its work list.
+Phase C therefore closes with cost, latency and groundedness measured and
+correctness never scored, which its write-up must say plainly.
+
+---
+
 ## 0. State this plan assumes
 
 **Measured 2026-09-04.** Left as written when it goes stale: these figures are
@@ -456,8 +492,10 @@ migrating labels afterwards means re-scoring forty answers by hand.
 - `evals/score.py`: stable label derivation; `_label_map` follows.
 - Tests: labels are stable when a third arm's rows are added; a score file
   written against two arms still joins correctly against three.
-- Regenerate `job_copilot_learning/phase_c_scoring_sheet.md` from C's two result
-  files, under the new labels.
+- ~~Regenerate `job_copilot_learning/phase_c_scoring_sheet.md`~~ — dropped
+  2026-09-17 with the decision not to score C's sheet (see the amendment). The
+  fix still lands first: D's own sheet is generated with three arms present,
+  which is the case positional labels get wrong.
 
 ---
 
@@ -559,6 +597,8 @@ changed, the retriever. `python -m evals.run --arm rag_langchain`. Then the
 report over all three result files.
 
 **Phase C's arms are not re-run.** Their rows are on disk; D is a join.
+*(Superseded 2026-09-17 — see the amendment above. All three arms run together;
+`phase_d_baseline.md` §7 has the ordering and the freeze.)*
 
 ### What gets reported, including the losses
 Per arm, per category: recall@5, groundedness, correctness, cost, TTFT, total —
@@ -635,7 +675,8 @@ the scoring itself is a human evening and it is the gate on this commit.
 - **The same question set and the same expected answers.** A comparison across
   two different exams is not a comparison.
 - **Phase C's arms are not re-run**; D is a join over `(run_id, question_id,
-  arm)`.
+  arm)`. *(Superseded 2026-09-17 — all three arms run together; the result key
+  is unchanged.)*
 - **`k = 5`**, on the recall measured before either arm ran.
 - **`PGVectorStore` (v2) over the existing `chunks` table** (§2), with legacy
   `PGVector` and the `BaseRetriever` shim as named, rejected alternatives.

@@ -66,6 +66,10 @@ function liveValue(opportunity: OpportunityDetail, field: ExtractableField): str
       return opportunity.salary;
     case "source":
       return opportunity.source;
+    case "jd_url":
+      return opportunity.jd_url;
+    case "jd_text":
+      return opportunity.jd_text;
     // The one field that is not an `opportunities` column — it belongs to the
     // employer, which is shared by every role at it.
     case "company_blurb":

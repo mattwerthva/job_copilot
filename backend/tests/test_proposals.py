@@ -18,6 +18,7 @@ The four claims `phase_b_plan.md` Commit 2 asks for are each a test below:
 
 import json
 import os
+import random
 
 from tests.conftest import TEST_DATABASE_URL  # single source of truth
 
@@ -518,7 +519,64 @@ def _note_from_fixture(opportunity_id: int) -> int:
         title=FIXTURE["note"]["title"],
         ai_summary=FIXTURE["note"]["ai_summary"],
         transcript=FIXTURE["note"]["transcript"],
+        body=FIXTURE["note"]["body"],
     )
+
+
+def test_a_url_only_in_the_typed_notes_becomes_a_jd_url_proposal():
+    """THE POINT OF PHASE E COMMIT 0a. The link lives in what the candidate
+    pasted, not in Granola's summary or in speech — so before `body` reached
+    extraction this was a NO_EVIDENCE drop, and before `jd_url` was an
+    extractable field it could not be proposed at all."""
+    url = "https://boards.example/acme/jobs/4417"
+    opp = _opportunity()
+    note = _note(opp, body=f"Posting: {url}")
+
+    run = svc.extract_note(
+        note,
+        http_client=httpx2.Client(
+            transport=_mock_transport(
+                {"fields": [{"field": "jd_url", "value": url, "evidence": url}]}
+            )
+        ),
+    )
+
+    assert run.dropped == []
+    (proposal,) = run.created
+    assert (proposal.field, proposal.target, proposal.target_id) == (
+        ExtractableField.JD_URL,
+        ProposalTarget.OPPORTUNITY,
+        opp,
+    )
+    assert proposal.current_value is None
+
+    svc.accept(proposal.id)
+    assert opp_svc.get_opportunity(opp).jd_url == url
+
+
+def test_a_long_jd_text_can_be_rejected():
+    """A rejected row's `value_key` lands in `field_proposals_memory_idx`, a
+    btree, and a btree entry has a size ceiling (~2.7 KB after compression).
+    `jd_text` is the first extractable field whose value is kilobytes, so the
+    rejection — not the insert — is where that ceiling would bite. Seeded
+    random words rather than a repeated string, because a repeated string
+    compresses to nothing and would hide the failure."""
+    rng = random.Random(4417)
+    vocab = [f"{a}{b}" for a in "bcdfghjklmnpqrstvwz" for b in ("ane", "ost", "ural", "ex", "iv")]
+    jd = "\n".join(" ".join(rng.choice(vocab) for _ in range(14)) for _ in range(160))
+    assert len(jd) > 10_000
+
+    opp = _opportunity()
+    note = _note(opp, body=jd)
+    batch = svc.create_from_extraction(_result(note, (ExtractableField.JD_TEXT, jd, jd)))
+    (proposal,) = batch.created
+
+    assert svc.reject(proposal.id).status == ProposalStatus.REJECTED
+
+    # and the rejection is still the memory — the hash index changed how the
+    # lookup is served, not what it answers
+    again = svc.create_from_extraction(_result(note, (ExtractableField.JD_TEXT, jd, jd)))
+    assert [s.reason for s in again.skipped] == [ProposalSkipReason.ALREADY_REJECTED]
 
 
 def test_extract_note_runs_the_whole_loop_and_stamps_the_processing_state():

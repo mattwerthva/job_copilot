@@ -228,6 +228,13 @@ class ExtractableField(StrEnum):
     `COMPANY_BLURB` is the one member that does not name an `opportunities`
     column: it targets `companies.blurb` (0 of 37 populated). The proposal row
     records which table it means via its own `target` column, not this enum.
+
+    `JD_URL` and `JD_TEXT` (Phase E, Commit 0a) are the two members whose value
+    is QUOTED rather than read: a pasted link or posting is its own evidence.
+    They arrive almost entirely through `notes.body`, which is why they were
+    added in the same change that put `body` into `extract.build_source_text`
+    — either one alone changes nothing (`processing_pipeline.md` §2-§3).
+    Appended, never inserted: `enums.ts` mirrors this as a positional array.
     """
 
     JOB_TITLE = "job_title"
@@ -236,6 +243,8 @@ class ExtractableField(StrEnum):
     SALARY = "salary"
     SOURCE = "source"
     COMPANY_BLURB = "company_blurb"
+    JD_URL = "jd_url"
+    JD_TEXT = "jd_text"
 
 
 #: Extractable fields whose value is itself a closed set, and the enum that
@@ -271,7 +280,7 @@ class DropReason(StrEnum):
 class ProposalTarget(StrEnum):
     """`field_proposals.target` — which TABLE an accepted proposal writes to.
 
-    Five of the six extractable fields are `opportunities` columns. `blurb`
+    Every extractable field but one is an `opportunities` column. `blurb`
     is not, and this is the column that says so on every row rather than
     leaving it to be re-derived at accept time.
     """
@@ -287,7 +296,7 @@ class ProposalTarget(StrEnum):
 #: Three consumers, all in `services/proposals.py`: resolving `target` /
 #: `target_id` when a proposal is created, reading `current_value` at the same
 #: moment, and choosing `OpportunityUpdate` vs `CompanyUpdate` on accept.
-#: Adding a seventh extractable field is one row here plus a prompt bump.
+#: Adding an extractable field is one row here plus a prompt bump.
 FIELD_TARGETS: dict[ExtractableField, tuple[ProposalTarget, str]] = {
     ExtractableField.JOB_TITLE: (ProposalTarget.OPPORTUNITY, "job_title"),
     ExtractableField.LOCATION: (ProposalTarget.OPPORTUNITY, "location"),
@@ -295,6 +304,8 @@ FIELD_TARGETS: dict[ExtractableField, tuple[ProposalTarget, str]] = {
     ExtractableField.SALARY: (ProposalTarget.OPPORTUNITY, "salary"),
     ExtractableField.SOURCE: (ProposalTarget.OPPORTUNITY, "source"),
     ExtractableField.COMPANY_BLURB: (ProposalTarget.COMPANY, "blurb"),
+    ExtractableField.JD_URL: (ProposalTarget.OPPORTUNITY, "jd_url"),
+    ExtractableField.JD_TEXT: (ProposalTarget.OPPORTUNITY, "jd_text"),
 }
 
 

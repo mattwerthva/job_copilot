@@ -50,6 +50,11 @@ _SYSTEM = """\
 You read one conversation from a job search and report field values that the \
 conversation states as fact.
 
+The conversation comes in up to three labelled sections: a Summary (an AI \
+rewrite of the meeting), Typed notes (text the candidate wrote or pasted — \
+links and job descriptions usually live here), and a Transcript (speech). All \
+three are evidence. Typed notes state fact just as much as speech does.
+
 The person searching is the one being recruited. Statements come from either \
 side of the conversation; a recruiter describing the role is stating fact about \
 it just as much as the candidate is.
@@ -63,6 +68,9 @@ For every field you report, copy a short verbatim span from the conversation \
 that states it. Copy the words exactly as they appear, including any \
 disfluency — do not tidy, correct, translate or summarise them. A span you \
 cannot copy exactly is a field you should omit.
+
+jd_url and jd_text are QUOTED, not read: the value is copied verbatim from the \
+conversation, and the evidence is the same text as the value.
 
 Prefer omitting a field to guessing at one. An empty result is a correct \
 answer for a conversation that states nothing.
@@ -90,6 +98,11 @@ The fields:
                exactly: recruiter, inbound, referral, job_board.
 - company_blurb  One or two sentences on what the company does, drawn from how
                it was described in this conversation.
+- jd_url       A link to this role's job posting, exactly as written. Not a
+               link to the company's homepage, a meeting, or a document.
+- jd_text      The job description itself, when it was pasted in: the posting's
+               own words, copied whole and verbatim. Not the candidate's notes
+               about the role, and not a summary of it.
 """
 
 #: Belt and braces on the length cap: a transcript far past this is not a
@@ -99,19 +112,31 @@ _MAX_SOURCE_CHARS = 400_000
 
 
 def build_source_text(note: dict) -> str:
-    """The text a proposal must be evidenced against: summary, then transcript.
+    """The text a proposal must be evidenced against: summary, typed notes, transcript.
 
-    Both, not just the transcript: Granola REWRITES what you type into its
+    All three, not just the transcript: Granola REWRITES what you type into its
     summary, so a fact can be stated cleanly in the summary and only obliquely
     in the raw transcript (`next_steps.md` §4c — extraction, not template
-    parsing). A quote from either one is real evidence.
+    parsing). A quote from any one is real evidence.
+
+    `body` (what the candidate typed or pasted) sits between the other two,
+    labelled, in the same order and with the same labels as
+    `brief._render_notes` — a rewrite, typed text and speech are three kinds of
+    evidence, and a reader that cannot tell them apart cannot weigh them. It is
+    where pasted links and job descriptions live: without it a correct quote of
+    a URL fails the evidence check (`processing_pipeline.md` §2).
+
+    The labels are part of the haystack, so a quote may straddle one. Harmless:
+    a label is our text, not a fact, and no field value can be built from it.
     """
-    parts = [
-        (note.get("title") or "").strip(),
-        (note.get("ai_summary") or "").strip(),
-        (note.get("transcript") or "").strip(),
+    sections = [
+        ("", note.get("title")),
+        ("Summary:\n", note.get("ai_summary")),
+        ("Typed notes (written or pasted by the candidate):\n", note.get("body")),
+        ("Transcript:\n", note.get("transcript")),
     ]
-    return "\n\n".join(p for p in parts if p)[:_MAX_SOURCE_CHARS]
+    parts = [label + text.strip() for label, text in sections if text and text.strip()]
+    return "\n\n".join(parts)[:_MAX_SOURCE_CHARS]
 
 
 def build_user_prompt(note: dict) -> str:
@@ -233,7 +258,7 @@ class ExtractionRequest(NamedTuple):
     note_id: int
     system: str
     user: str
-    #: Empty when the note has no title, summary or transcript at all.
+    #: Empty when the note has no title, summary, typed notes or transcript.
     source_text: str
 
 
@@ -251,8 +276,8 @@ def build_request(note: dict) -> ExtractionRequest:
 def empty_result(note_id: int) -> ExtractionResult:
     """The answer for a note with nothing to read, without asking.
 
-    A note with no title, summary or transcript can only come back empty, so
-    both callers skip the round trip. Deliberately shaped like a successful
+    A note with no title, summary, typed notes or transcript can only come back
+    empty, so both callers skip the round trip. Deliberately shaped like a successful
     extraction that found nothing, because that is what it is — not a failure.
     """
     settings = get_settings()

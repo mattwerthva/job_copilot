@@ -165,6 +165,9 @@ export type TimelineEventType = (typeof TIMELINE_EVENT_TYPES)[number];
  * `company_blurb` is the odd one — it targets `companies.blurb`, not an
  * `opportunities` column. The backend records which table it means on the
  * proposal row (`target`), so nothing on this side has to know the mapping.
+ *
+ * Positional mirror of `ExtractableField` in `backend/app/enums.py`; nothing
+ * checks the two agree, so new members are appended in both, never inserted.
  */
 export const EXTRACTABLE_FIELDS = [
   "job_title",
@@ -173,6 +176,8 @@ export const EXTRACTABLE_FIELDS = [
   "salary",
   "source",
   "company_blurb",
+  "jd_url",
+  "jd_text",
 ] as const;
 export type ExtractableField = (typeof EXTRACTABLE_FIELDS)[number];
 
@@ -183,6 +188,8 @@ export const EXTRACTABLE_FIELD_LABELS: Record<ExtractableField, string> = {
   salary: "Salary",
   source: "Lead source",
   company_blurb: "Company blurb",
+  jd_url: "JD link",
+  jd_text: "Job description",
 };
 
 /** Which table an accepted proposal writes to. */

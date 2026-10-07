@@ -231,7 +231,9 @@ lives in `config.py` so it is visible and changeable without a migration.
 **Backfill.** 47 notes needing embedding and 57 never extracted are a one-time
 debt, and `embed_all` / `extract_all` already handle it idempotently and
 resumably. They are run by hand, once, after §2 and §3 are fixed. Extraction's
-backfill costs roughly **$1.20** at the measured rate.
+backfill costs roughly **$1.20** at the measured rate for the 57 — but fixing §2
+bumps the prompt version, which makes every note outstanding (~152, ~$3.20).
+That is correct: the extracted notes were read without `body`.
 
 The alternative — re-extracting 57 notes through the UI button one at a time —
 was considered and is slower and more error-prone than the command that exists,
@@ -267,7 +269,7 @@ rather than a remembered incantation.
    with their proposal targets.
 2. Backfill by hand: `embed_all`, then `extract_all`.
 3. `chunks.embed_note`; `embed_all` becomes its driver.
-4. Migration `0010` — `tasks`; enums; `services/tasks.py`; `app/worker.py`;
+4. Migration `0011` — `tasks`; enums; `services/tasks.py`; `app/worker.py`;
    sync enqueues in the note's transaction; reconciler pass.
 
 Steps 1 and 2 are correctness and must precede 4, or the worker's first act is to

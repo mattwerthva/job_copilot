@@ -3,7 +3,8 @@
     "id": 1,
     "title": "Acme Corp - Sam Ortiz - Recruiter screen",
     "ai_summary": "Sam Ortiz reached out about a Staff Backend Engineer role at Acme Corp. Acme builds warehouse automation software for mid-size distributors. The role is fully remote within the US. Budget is 190-220k base.",
-    "transcript": "Me: Thanks for making the time.\nThem: Of course. So I saw your profile and\nwanted to reach out about the Staff Backend Engineer\nopening we have.\nMe: Happy to hear about it. What does Acme actually do?\nThem: We build warehouse automation software for mid-size\ndistributors. Think inventory routing, pick paths, that\nkind of thing.\nMe: Got it. Is there an office expectation?\nThem: Nope, um, so this one's fully remote, US only.\nMe: And range?\nThem: The band is 190 to 220 base, depending on level."
+    "transcript": "Me: Thanks for making the time.\nThem: Of course. So I saw your profile and\nwanted to reach out about the Staff Backend Engineer\nopening we have.\nMe: Happy to hear about it. What does Acme actually do?\nThem: We build warehouse automation software for mid-size\ndistributors. Think inventory routing, pick paths, that\nkind of thing.\nMe: Got it. Is there an office expectation?\nThem: Nope, um, so this one's fully remote, US only.\nMe: And range?\nThem: The band is 190 to 220 base, depending on level.",
+    "body": "Posting: https://boards.example/acme/jobs/4417\n\n**About the role**\nYou will own the routing service that plans pick paths across\nour customers' warehouses, and mentor two backend engineers."
   },
   "response_ok": {
     "fields": [
@@ -12,7 +13,9 @@
       {"field": "location", "value": "US", "evidence": "so this one's fully remote, US only"},
       {"field": "salary", "value": "190-220k base", "evidence": "The band is 190 to 220 base, depending on level"},
       {"field": "source", "value": "recruiter", "evidence": "I saw your profile and\nwanted to reach out"},
-      {"field": "company_blurb", "value": "Warehouse automation software for mid-size distributors.", "evidence": "We build warehouse automation software for mid-size\ndistributors"}
+      {"field": "company_blurb", "value": "Warehouse automation software for mid-size distributors.", "evidence": "We build warehouse automation software for mid-size\ndistributors"},
+      {"field": "jd_url", "value": "https://boards.example/acme/jobs/4417", "evidence": "https://boards.example/acme/jobs/4417"},
+      {"field": "jd_text", "value": "**About the role**\nYou will own the routing service that plans pick paths across\nour customers' warehouses, and mentor two backend engineers.", "evidence": "**About the role**\nYou will own the routing service that plans pick paths across\nour customers' warehouses, and mentor two backend engineers."}
     ]
   },
   "response_hallucinated": {

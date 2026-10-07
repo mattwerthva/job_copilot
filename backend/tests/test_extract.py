@@ -10,6 +10,7 @@ instead would test our mock, not our contract.
 """
 
 import json
+import random
 from pathlib import Path
 
 import httpx2
@@ -115,6 +116,67 @@ def test_free_text_values_are_not_normalised() -> None:
     assert salary.value == "190-220k base"
 
 
+# ── the typed notes (`body`) ─────────────────────────────────────────────────
+
+
+def test_typed_notes_sit_between_summary_and_transcript_each_labelled() -> None:
+    """Three kinds of evidence — a rewrite, typed text, speech — and a reader
+    that cannot tell them apart cannot weigh them. Same order and labels as
+    `brief._render_notes`."""
+    summary = SOURCE.index("Summary:\n")
+    typed = SOURCE.index("Typed notes (written or pasted by the candidate):\n")
+    transcript = SOURCE.index("Transcript:\n")
+    assert summary < typed < transcript
+    assert NOTE["body"] in SOURCE
+
+
+def test_a_url_only_in_the_typed_notes_produces_a_jd_url() -> None:
+    """THE HOLE THIS SECTION CLOSES (`processing_pipeline.md` §2). Pasted links
+    live in `body`; a source text without it rejects a correct quote as
+    NO_EVIDENCE, and the URL never reaches `opportunities`."""
+    url = "https://boards.example/acme/jobs/4417"
+    assert url not in NOTE["ai_summary"] and url not in NOTE["transcript"]
+
+    kept, dropped = extract.verify(
+        NoteExtraction(
+            fields=[ExtractedField(field=ExtractableField.JD_URL, value=url, evidence=url)]
+        ),
+        SOURCE,
+    )
+    assert dropped == []
+    assert [(f.field, f.value) for f in kept] == [(ExtractableField.JD_URL, url)]
+
+
+def test_a_value_that_is_its_own_evidence_is_not_rejected_for_length() -> None:
+    """`jd_text` is quoted whole, so its value and its evidence are one string,
+    and a real JD is kilobytes. The check is containment after whitespace
+    folding — nothing in it is about length — so a long quote passes on the
+    same rule as a short one. Pinned so that a future length cap has to be a
+    decision rather than an accident."""
+    rng = random.Random(4417)
+    words = "own the routing service plans pick paths warehouses mentor engineers".split()
+    lines = [" ".join(rng.choice(words) for _ in range(12)) for _ in range(120)]
+    jd = "\n".join(lines)
+    assert len(jd) > 8_000
+
+    note = NOTE | {"body": f"Pasted JD:\n\n{jd}\n\nmy notes: ask about on-call"}
+    kept, dropped = extract.verify(
+        NoteExtraction(
+            fields=[
+                ExtractedField(
+                    field=ExtractableField.JD_TEXT,
+                    value=jd,
+                    # copied with the wraps collapsed, as a model naturally would
+                    evidence=" ".join(jd.split()),
+                )
+            ]
+        ),
+        extract.build_source_text(note),
+    )
+    assert dropped == []
+    assert kept[0].value == jd
+
+
 # ── the schema handed to the model ───────────────────────────────────────────
 
 
@@ -182,7 +244,7 @@ def test_extract_from_note_returns_verified_proposals_and_stamps_provenance() ->
     assert {f.field for f in result.fields} == set(ExtractableField)
     assert result.dropped == []
     assert result.model == "claude-opus-5"
-    assert result.prompt_version == 1
+    assert result.prompt_version == Settings().extraction_prompt_version
     assert (result.input_tokens, result.output_tokens) == (4321, 210)
 
     # the request really carried a JSON-Schema constraint, not just a prompt
@@ -251,7 +313,7 @@ def test_a_note_with_no_text_never_makes_a_call() -> None:
     )
     assert result.fields == []
     assert result.input_tokens is None
-    assert result.prompt_version == 1
+    assert result.prompt_version == Settings().extraction_prompt_version
 
 
 def _responder(payload: dict) -> httpx2.Client:

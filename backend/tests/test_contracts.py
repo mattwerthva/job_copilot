@@ -75,6 +75,9 @@ def test_enum_values_are_frozen() -> None:
         "salary",
         "source",
         "company_blurb",
+        # Appended for the same reason as `already_proposed` below.
+        "jd_url",
+        "jd_text",
     ]
     assert [s.value for s in enums.ProposalTarget] == ["opportunity", "company"]
     assert [s.value for s in enums.ProposalStatus] == ["pending", "accepted", "rejected"]

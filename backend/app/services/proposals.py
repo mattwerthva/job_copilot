@@ -362,12 +362,18 @@ def _is_rejected(conn, note_id: int, field: ExtractableField, value_key: str) ->
     scope — remembering the refusal for the whole opportunity — would also stop
     a second note that states the same value from re-asking, and is worth
     revisiting if that turns out to be common in Commit 3's bulk review.
+
+    `md5(value_key)` is what `field_proposals_memory_idx` indexes (migration
+    0010 — a long `jd_text` overflows a btree entry). The hash predicate lets
+    the index serve the lookup; the raw comparison beside it makes a collision
+    harmless. Drop either and the query is wrong or slow.
     """
     row = conn.execute(
         """
         SELECT 1 FROM field_proposals
         WHERE note_id = %(note_id)s AND field = %(field)s
-          AND value_key = %(value_key)s AND status = 'rejected'
+          AND md5(value_key) = md5(%(value_key)s) AND value_key = %(value_key)s
+          AND status = 'rejected'
         LIMIT 1
         """,
         {"note_id": note_id, "field": field.value, "value_key": value_key},

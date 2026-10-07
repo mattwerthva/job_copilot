@@ -718,7 +718,8 @@ class ExtractedField(BaseModel):
         description=(
             "The value exactly as it should be stored. For work_mode use one of "
             "remote/hybrid/onsite. For source use one of "
-            "recruiter/inbound/referral/job_board."
+            "recruiter/inbound/referral/job_board. For jd_url and jd_text, the "
+            "text copied verbatim from the note."
         ),
     )
     evidence: str = Field(
@@ -726,7 +727,8 @@ class ExtractedField(BaseModel):
             "A short span copied VERBATIM from the note that states this value. "
             "Copy the words exactly as they appear — do not paraphrase, correct, "
             "or summarise. If no span in the note states the value, omit the "
-            "field entirely rather than inventing evidence for it."
+            "field entirely rather than inventing evidence for it. For jd_url "
+            "and jd_text the evidence is the value itself, however long."
         ),
     )
 

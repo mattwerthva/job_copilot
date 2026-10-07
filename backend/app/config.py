@@ -66,7 +66,12 @@ class Settings(BaseSettings):
     # and on `notes.extraction_version`, so "what still needs re-processing?"
     # is a query rather than a guess — and a bad batch is one DELETE. The gate
     # cannot see our own pipeline changing, so we version the pipeline.
-    extraction_prompt_version: int = 1
+    #
+    # 1 -> 2 (Phase E, Commit 0a): the source text gained `body` as a labelled
+    # section, and the prompt gained `jd_url` / `jd_text`. EVERY note becomes
+    # outstanding, not only the never-extracted ones — the already-extracted
+    # notes were read without their typed text, which is the defect.
+    extraction_prompt_version: int = 2
     # Effort for the STREAMED calls (brief, chat). A setting for the same reason
     # `extraction_effort` is one: re-measuring cost against quality is then a
     # config change rather than a code change.

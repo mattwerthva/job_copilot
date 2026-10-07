@@ -55,6 +55,26 @@ every later step reads the fields they populate.
 - Tests: a note whose URL appears only in `body` produces a `jd_url` proposal.
   That test is the whole point of the commit and should fail before the fix.
 
+### What the evidence check turned out to do
+`verify` does **not** reject a value that is its own evidence. The check is
+containment after whitespace folding, and nothing in it is about length; a
+test pins an 8 KB quote passing on the same rule as a short one, so a future
+length cap has to be a decision.
+
+The size problem was one layer down. Rejecting a long `jd_text` failed —
+`field_proposals_memory_idx` is a btree over `value_key`, and a btree entry
+caps at ~2.7 KB — so the field could be proposed and accepted but not refused.
+Migration **`0010`** re-indexes the memory on `md5(value_key)`; the lookup
+compares hash and raw value, so its answer is unchanged. Rationale is in the
+migration's docstring. This took `0010`, so the queue and agent migrations
+below are `0011` and `0012`.
+
+Not enforced: that a `jd_url` / `jd_text` *value* appears in the note. The
+prompt says the evidence is the value, and a compliant answer is therefore
+checked, but `verify` checks only the evidence. A model that quotes a real span
+and proposes a reconstructed URL passes. The human gate catches it; a
+value-must-be-verbatim rule for quoted fields would catch it earlier.
+
 ### Verification
 `uv run pytest`, `uv run ruff check`, `cd frontend && npm run build`.
 
@@ -69,7 +89,7 @@ Run the existing resumable commands rather than building anything.
 cd backend
 uv run python -m app.embed_all --dry-run    # confirm the work set
 uv run python -m app.embed_all              # 47 notes
-uv run python -m app.extract_all            # 57 notes, ~$1.20
+uv run python -m app.extract_all            # every note, ~$3.20 — see below
 ```
 
 **Back up first.** `alembic/env.py` dumps before migrations, which this is not —
@@ -77,6 +97,12 @@ both commands write thousands of rows with no DDL.
 
 Extraction must run **after 0a** or it pays to re-read text that still cannot see
 the JD. Embedding is independent and can run at any point.
+
+**The work set is every note, not the 57 never extracted.** 0a bumps
+`extraction_prompt_version` to 2, so all ~152 are outstanding — correctly, since
+the 95 already extracted were read without `body`, which is the defect. At
+Phase B's ~$0.021 a note that is ~$3.20, not $1.20; `--dry-run` confirms the
+count before spending.
 
 Add `make embed` and `make extract` so the manual path is a command.
 
@@ -93,7 +119,7 @@ Design and rejected alternatives: `processing_pipeline.md` §7. Summary of work:
 - `chunks.embed_note(note_id)` lifted from `embed_all.main()`'s loop body,
   **including** the stamp-anyway-when-below-the-floor rule. `embed_all` becomes a
   driver over `needing_embedding()`.
-- Migration **`0010`** — `tasks`. Hand-written raw SQL via `op.execute`; no
+- Migration **`0011`** — `tasks`. Hand-written raw SQL via `op.execute`; no
   autogenerate.
 - `TaskKind` and `TaskStatus` in `app/enums.py` — app-layer enums, not DB enums.
 - `services/tasks.py` — enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete,
@@ -149,7 +175,7 @@ while response.stop_reason == "tool_use":
 - **Every step persisted**: iteration index, tool name, input, duration, result
   size, error. This is the audit trail, and it is the thing that makes a failure
   diagnosable after the fact.
-- Migration `0011` — `agent_runs`, `agent_steps`.
+- Migration `0012` — `agent_runs`, `agent_steps`.
 
 ### Streamed
 SSE with typed frames, same conventions as the brief and corpus chat:

@@ -148,11 +148,13 @@ Step 0 exists because measuring the corpus for Phase D turned up three holes in
 the processing pipeline — reasoning and the task-queue design in
 [`processing_pipeline.md`](./processing_pipeline.md).
 
-- ⬜ 0a — extraction can see `body`, and has `JD_URL` / `JD_TEXT` fields.
-  `build_source_text` omits the text the human typed, so pasted JDs are
-  unreachable: `jd_url` is populated on **9 of 72** opportunities
-- ⬜ 0b — backfill by hand, once: **47** notes needing embedding, **57** never
-  extracted (~$1.20). After 0a, or it pays to re-read text it still cannot see
+- ✅ 0a — extraction can see `body`, and has `JD_URL` / `JD_TEXT` fields.
+  `build_source_text` omitted the text the human typed, so pasted JDs were
+  unreachable: `jd_url` is populated on **9 of 72** opportunities. Also forced
+  migration `0010` — a long `jd_text` could not be rejected (btree size cap)
+- ⬜ 0b — backfill by hand, once: **47** notes needing embedding; extraction is
+  now **every note** (~$3.20), since 0a bumped the prompt version. After 0a, or
+  it pays to re-read text it still cannot see
 - ⬜ 0c — per-unit `embed_note` / `extract_note`, a `tasks` table, a polling
   worker. **Closes the queue/worker decision** (`next_steps.md` §4): all three of
   its criteria now measurably hold, where in 2026-08 none did

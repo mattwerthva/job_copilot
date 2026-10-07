@@ -34,7 +34,7 @@ COMPOSE := docker compose -p job_copilot
 BACKEND_PORT := 8002
 FRONTEND_PORT := 5175
 
-.PHONY: help dev db migrate stop
+.PHONY: help dev db migrate stop embed extract
 
 # Default target: `make` with no arguments explains itself rather than doing
 # something. Starting servers is a thing you should have to ask for by name.
@@ -45,6 +45,8 @@ help:
 	@echo "  make db       Postgres only (detached), waits until it accepts connections"
 	@echo "  make migrate  alembic upgrade head"
 	@echo "  make stop     stop the Postgres containers"
+	@echo "  make embed    embed notes needing it (ARGS=\"--dry-run\" to preview)"
+	@echo "  make extract  extract outstanding notes, asks first (ARGS=\"--dry-run\" ...)"
 	@echo ""
 	@echo "  backend   http://localhost:$(BACKEND_PORT)/docs"
 	@echo "  frontend  http://localhost:$(FRONTEND_PORT)"
@@ -82,6 +84,19 @@ dev: migrate
 	( cd backend && uv run uvicorn app.main:app --reload --port $(BACKEND_PORT) ) & \
 	( cd frontend && npm run dev ) & \
 	wait
+
+## The two LLM passes, run by hand until a worker runs them
+## (requirements/processing_pipeline.md §8). Both select their own work from
+## the database, so re-running either is a no-op once it has caught up.
+#
+# `extract` spends money (~$0.02 a note) and writes proposals into the real
+# pipeline, so it keeps extract_all's own confirmation — no `--yes` here. Pass
+# flags through ARGS, e.g. ARGS="--dry-run --opportunity 43,58".
+embed: db
+	@cd backend && uv run python -m app.embed_all $(ARGS)
+
+extract: db
+	@cd backend && uv run python -m app.extract_all $(ARGS)
 
 ## Stop the containers, keep the volume. Postgres holds the real pipeline data,
 ## so there is deliberately no `make clean` that would take the volume with it —

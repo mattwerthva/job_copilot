@@ -152,9 +152,10 @@ the processing pipeline — reasoning and the task-queue design in
   `build_source_text` omitted the text the human typed, so pasted JDs were
   unreachable: `jd_url` is populated on **9 of 72** opportunities. Also forced
   migration `0010` — a long `jd_text` could not be rejected (btree size cap)
-- ⬜ 0b — backfill by hand, once: **47** notes needing embedding; extraction is
-  now **every note** (~$3.20), since 0a bumped the prompt version. After 0a, or
-  it pays to re-read text it still cannot see
+- ✅ 0b — backfill by hand, once. Embedding: 56 notes, 0 outstanding.
+  Extraction scoped to the 17 open opportunities (31 notes, ~$1.08): 73 pending
+  proposals, `jd_url` coverage on open roles 2 → up to 8 of 17. The skipped
+  notes stay at v1 by decision, which 0c's reconciler has to respect
 - ⬜ 0c — per-unit `embed_note` / `extract_note`, a `tasks` table, a polling
   worker. **Closes the queue/worker decision** (`next_steps.md` §4): all three of
   its criteria now measurably hold, where in 2026-08 none did

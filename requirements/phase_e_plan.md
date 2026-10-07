@@ -110,6 +110,41 @@ Add `make embed` and `make extract` so the manual path is a command.
 `jd_url` / `jd_text` populated well above today's 9 and 8 of 72. Record the
 actual numbers — the delta is the measurement that says whether 0a worked.
 
+### What happened (2026-10-06)
+
+**Extraction was scoped to open opportunities**, not run over every note:
+statuses `bookmark`, `applying`, `applied`, `interviewing` — 17 of 78
+opportunities, 31 notes, via `extract_all --opportunity`. A proposal on a closed
+opportunity is review work with no use. The other ~120 notes stay at prompt
+version 1 **by decision**, not by omission.
+
+**The batch did not start.** 0 of 31 after 69 minutes. Cancelling raced the
+first requests: 16 had succeeded (collected with `--batch-id`, ~$0.30 batched),
+15 were cancelled and run synchronously through `proposals.extract_note`
+(81,767 in / 14,869 out, ~$0.78 at list). About $1.08 total. Cancel, wait for
+`ended`, collect, *then* run the remainder — in that order, or the race bills
+twice.
+
+| | before | after |
+|---|---|---|
+| pending proposals at v2 | — | 73 (`salary` 20, `company_blurb` 14, `job_title` 13, `source` 7, `jd_url` 6, `location` 6, `jd_text` 5, `work_mode` 2) |
+| open opportunities with `jd_url` | 2 of 17 | 8 of 17 if every `jd_url` proposal is accepted |
+| open opportunities with `jd_text` | 1 of 17 | 6 of 17 if accepted |
+| longest `jd_text` proposed | — | 7,583 chars — over the btree cap migration `0010` removed |
+
+Every `jd_*` proposal is a fill; none replaces a value. The "after" column is a
+ceiling until the human gate has run.
+
+**Embedding:** 56 notes (not 47 — notes synced after the morning count), 26
+chunked and 30 stamped below the floor. Chunks 1,357 → 1,712; 0 outstanding.
+
+**What this forces on 0c.** The reconciler as designed treats every note below
+the current prompt version as owed work, so its first pass would extract the
+~120 notes deliberately skipped here. 0c must decide extraction's scope —
+e.g. enqueue `extract_note` only for notes on open opportunities — before the
+reconciler ships. Embedding has no such question: it is free and has no human
+review step.
+
 ---
 
 ## Commit 0c — per-unit functions, a task table, and a worker

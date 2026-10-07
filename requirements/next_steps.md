@@ -160,8 +160,10 @@ already dense enough to pass verbatim.
 > all of them, and a path whose retries are documented in `f70fd7a` and
 > `9a6ebc6` rather than hypothesised. Its own prescription is followed, not
 > overridden: the queue is taken in the cheapest form that is still a queue, and
-> it is Postgres rather than a broker because that keeps the enqueue in the same
-> transaction as the note. Phase E Commit 0c.
+> it is Postgres rather than a broker because a broker's enqueue cannot share the
+> note's transaction. (Revised 2026-10-06: the worker derives its tasks from
+> `notes`, so there is no enqueue at all — `processing_pipeline.md` §7.) Phase E
+> Commit 0c.
 
 **Not yet — and the reason is worth stating precisely**, because "add a queue" is
 the kind of decision that gets made by default rather than on evidence.

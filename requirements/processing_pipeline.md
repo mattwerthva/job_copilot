@@ -132,7 +132,7 @@ loop is load-bearing; its comment records that skipping the stamp left 29 notes
 queued forever. It must move *into* `embed_note`, not stay in the driver, or a
 worker calling the function directly reintroduces the bug.
 
-### A task table, not derived work
+### A task table, with work derived into it
 
 A worker could poll `needing_embedding()` with no new schema. Rejected: a derived
 query **cannot distinguish "not done yet" from "attempted nine times and still
@@ -140,50 +140,132 @@ failing."** That is the same failure as the 29 notes above — work that
 over-reports as pending with no way to see why. The retry limit and the failure
 record are the point, and they need a row.
 
+But the task row does not have to be written by the code that wrote the note.
+**The worker derives it.** Each pass, every handler runs its "what is owed?"
+query and inserts a task for each owed note that no task covers. Derivation
+decides *what* exists; the row records *how it went*. (Revised 2026-10-06 —
+the first draft enqueued from `services/granola.py` and kept a separate
+reconciler. See "What this replaced" below.)
+
 ```
 tasks
   id           bigserial
-  kind         text       -- TaskKind: embed_note | extract_note
-  note_id      int        -- FK notes(id) ON DELETE CASCADE, nullable
-  payload      jsonb      -- for kinds that need more than a note id
-  status       text       -- TaskStatus: pending | running | done | failed
-  attempts     int        default 0
-  max_attempts int        default 3
+  kind         text        -- TaskKind: embed_note | extract_note
+  note_id      int         -- FK notes(id) ON DELETE CASCADE, nullable
+  payload      jsonb       -- for kinds that need more than a note id
+  status       text        -- TaskStatus: pending | running | done | failed
+  attempts     int         default 0
+  max_attempts int         default 3
   last_error   text
-  run_after    timestamptz default now()   -- backoff
+  run_after    timestamptz default now()   -- due time, AND the lease (below)
   created_at   timestamptz
   updated_at   timestamptz
+
+UNIQUE (kind, note_id) WHERE status IN ('pending', 'running')
 ```
 
 `kind` and `status` are **app-layer enums** in `app/enums.py`, not DB enums —
-same invariant as every other closed set here.
+same invariant as every other closed set here. The partial unique index is what
+makes derivation idempotent: two workers deriving the same gap at once collide,
+and the second insert is a no-op. A note may still have one `running` task and
+one `pending` one — an edit landing mid-run deserves its own pass.
 
-### Claiming, and why polling is enough
+### Which tasks cover a note
+
+A note is owed work when its kind's predicate holds **and** no task covers it.
+A task covers a note when it is
+
+- `pending` or `running` — the work is already in hand, or
+- `failed` **and created after the note's text last changed** — that version of
+  the text has had its attempts. An edit in Granola moves `source_updated_at`,
+  so the new text is uncovered and gets a fresh task.
+
+A `done` task covers nothing. Its effect is the stamp it left
+(`embedded_at`, `extracted_at`), which already makes the predicate false; if
+the predicate is true again — the text moved, the embedding version moved —
+the work is genuinely owed again.
+
+| case | result |
+|---|---|
+| new note | uncovered → one task |
+| note done | its stamp clears the predicate → nothing |
+| failed for good | the failed task covers that text → not retried forever |
+| that note is then edited | new text, uncovered → fresh task |
+| worker down a day | nothing lost — the next pass derives everything owed |
+
+### Each kind's predicate
+
+- **`embed_note`** — `needing_embedding()`'s three staleness conditions, shared
+  as one SQL fragment so the CLI and the worker cannot disagree. No cutover:
+  embedding is free and has no human review step.
+- **`extract_note`** — attached to an opportunity, has text, and its text
+  changed after **`extraction_cutover`** (config) and after its last
+  extraction. Three things this deliberately is **not**:
+  - **not status-filtered.** Anything new is extracted whatever its stage.
+  - **not prompt-version-driven.** A prompt bump would otherwise queue the whole
+    corpus — spend, plus a review flood. Re-extracting after a prompt change
+    stays a deliberate `make extract ARGS="--opportunity …"`.
+  - **not for unattached notes.** An inbox note can only produce `NO_TARGET`
+    skips, and stamping it extracted would stop it being read once it is
+    filed. Filing it makes it owed.
+
+  The cutover is what keeps the ~120 notes skipped on purpose in 0b
+  (`phase_e_plan.md`) out of the queue.
+
+### Claiming: the lease is set at claim time
 
 ```sql
-UPDATE tasks SET status = 'running', attempts = attempts + 1
+UPDATE tasks
+SET status = 'running', attempts = attempts + 1, updated_at = now(),
+    run_after = now() + :lease * 2 ^ attempts       -- the deadline, set in advance
 WHERE id IN (
   SELECT id FROM tasks
-  WHERE status = 'pending' AND run_after <= now()
-  ORDER BY id
+  WHERE kind = :kind
+    AND status IN ('pending', 'running')            -- running + past due = abandoned
+    AND run_after <= now()
+  ORDER BY run_after, id
   FOR UPDATE SKIP LOCKED
-  LIMIT 1
+  LIMIT :n
 )
 RETURNING *
 ```
 
-`SKIP LOCKED` makes concurrent workers safe without an external broker. At this
-volume one worker is enough; the lock discipline is there so a second is a
-configuration change rather than a rewrite.
+This is the **visibility-timeout** model (SQS works this way). Claiming a task
+does not just mark it running — it schedules the retry. So a crash and a caught
+failure recover through one mechanism: a worker that dies can write nothing, and
+does not need to, because the row already says "try me again at T". There is no
+`claimed_at` and no stuck-task sweeper.
+
+- **A caught failure** writes once: `last_error`, and `status = 'pending'`
+  (or `failed` on the last attempt). The retry time is the one already armed.
+  Flipping status costs nothing — the error is being written anyway — and it
+  keeps "running" distinguishable from "failed, waiting to retry".
+- **A crash on the final attempt** leaves `running` with attempts spent. The
+  claim takes it once past due; the worker sees `attempts > max_attempts` and
+  writes `failed` without running it.
+- **The lease must exceed the slowest run**, or a live task is re-claimed and
+  runs twice. It is per kind, starts in minutes, doubles per attempt (which is
+  the backoff), and lives in `config.py`.
+- **Two clocks meet in the covered rule.** `source_updated_at` is Granola's
+  clock and `created_at` is ours. If Granola's runs ahead, a note that just
+  failed for good can get one more task before a later one covers it — a
+  bounded extra attempt, not a loop.
+- **Delivery is at-least-once.** A crash after the stamp commits but before
+  `done` is written re-runs the task. For embedding that is a wasted call; for
+  extraction it replaces its own pending proposals with equivalent ones and
+  spends ~$0.02. Accepted.
+
+`SKIP LOCKED` makes concurrent workers safe without an external broker, and is
+what makes this scale horizontally: N worker processes split a backlog with no
+coordination.
 
 ### Why not an external broker
 
 SQS, Pub/Sub and a local RabbitMQ were all considered. The decisive argument is
-not cost or operational weight — it is **dual-write**. With an external broker the
-enqueue is not in the same transaction as the note insert, so there are two new
-failure modes: note committed with the message lost, and message published with
-the transaction rolled back. A task row is written **in the same transaction as
-the note**, so there is one commit and no gap.
+**dual-write**: with a broker, the enqueue is not in the note's transaction, so
+a note can commit with its message lost, or a message publish for a transaction
+that rolled back. Deriving the task from the note removes the second write
+entirely — there is no enqueue to get out of step with.
 
 Secondary: `make dev` is fully local today. SQS or Pub/Sub puts cloud credentials
 or an emulator in the development loop. A local RabbitMQ would preserve locality
@@ -191,38 +273,91 @@ but still carries the dual-write, and adds a container, to buy routing and fanou
 that nothing here needs.
 
 If throughput ever demands a broker, `embed_note` / `extract_note` are unchanged
-and only the enqueue and the claim move. That is the property worth protecting,
-and it is why the per-unit refactor comes first regardless.
+and only `services/tasks.py` moves. That is the property worth protecting, and
+it is why the per-unit refactor comes first regardless.
 
-### The reconciler stays, with a new job
+### Handlers: policy per kind, mechanics shared
 
-`needing_embedding()` is not replaced. It becomes the **enqueuer of last resort**:
-a periodic pass that finds domain-level gaps the sync path missed and creates
-tasks for them. Queue for latency, reconciler for correctness — the queue can
-drop work, the reconciler cannot miss it.
+```python
+Handler(
+    run,            # embed_note / extract_note, by note id
+    owed_sql,       # this kind's predicate — the SQL lives in its owning service
+    lease, max_attempts,
+    concurrency,    # how many in flight at once
+    claim_limit,    # e.g. extraction's daily ceiling
+    enabled,        # API key configured? A worker without one claims nothing
+)
+```
 
-This is also what licenses a simple worker. A polling loop with no durability
-guarantees of its own is acceptable *because* a reconciler exists behind it.
+What differs per kind is **policy**. What is shared — the claim statement,
+complete, fail, the final-attempt rule — lives once in `services/tasks.py`,
+because that is the part that passes tests and then double-runs under real
+concurrency. A new kind is an enum member and a `HANDLERS` entry, and inherits
+correct locking. A kind not derived from notes (Phase E Commit 3's sweep) leaves
+`owed_sql` empty and calls `tasks.enqueue()`.
 
-### The worker is a process
+### The worker: one process, a claiming loop, a thread pool
 
-`python -m app.worker`, added to `make dev` alongside the backend and frontend —
-that recipe already traps and kills a process group, so a third line fits the
-existing pattern. A separate process rather than a FastAPI startup task, because
-a worker that dies should not take the API with it, and because the API is
-reloaded on every edit.
+`python -m app.worker`, a third process in `make dev`. A separate process rather
+than a FastAPI startup task, because a worker that dies should not take the API
+with it, and because the API is reloaded on every edit.
+
+The loop that claims tasks is separate from the threads that run them:
+
+```
+loop:
+    derive (at most once per poll interval)
+    for each enabled handler: claim up to (free slots, claim_limit)
+    submit each claimed task to the pool
+    nothing claimed and nothing finished? wait up to poll interval
+```
+
+It claims the next task as soon as a slot frees, and sleeps only when there is
+nothing to claim — so under a backlog it never idles, and when idle it costs one
+cheap query per interval.
+
+- **Threads, not `asyncio`.** The stack is synchronous (`psycopg`, the Anthropic
+  and Voyage clients); `asyncio.gather` would need it all rewritten. The work is
+  I/O-bound, the GIL is released while waiting, and `db.get_conn()` opens a
+  connection per call, so threads share nothing.
+- **Claim only what can start now.** The lease clock starts at claim; a task
+  queued behind a full pool burns its lease waiting. Claim size = free slots.
+- **Embedding concurrency is 1, and must stay 1 on the free tier.**
+  `embeddings._pace` holds Voyage to 3 RPM with a module-level timestamp and no
+  lock; two threads would both read it as clear. A lock would serialise them
+  anyway. Raise it after `voyage_min_request_interval` goes to 0.
+- **One process for both kinds, for now.** Splitting by kind is a later change
+  to the worker's entry point, not to the handlers or the table.
 
 ### Cost asymmetry: extraction spends, embedding does not
 
 Phase B measured 93 notes extracted for **$1.98** — about $0.021 a note.
-Embedding is effectively free at this volume. A timer that creates extraction
-tasks therefore spends money unattended, which embedding does not.
+Embedding is effectively free at this volume. A worker that extracts therefore
+spends money unattended, which embedding does not.
 
-Decided: extraction tasks carry the same shape as any other, and spend is bounded
-by **a configured daily ceiling on completed `extract_note` tasks**. Over the
-ceiling the worker leaves tasks `pending` rather than failing them — a cap is not
-an error, and work deferred to tomorrow is the correct behaviour. The ceiling
-lives in `config.py` so it is visible and changeable without a migration.
+Decided: extraction spend is bounded by **a daily ceiling on `extract_note`
+tasks** — done today plus in flight. Over the ceiling the handler claims
+nothing and tasks stay `pending` — a cap is not an error, and work deferred to
+tomorrow is the correct behaviour. The ceiling lives in `config.py` so it is
+visible and changeable without a migration.
+
+### What this replaced
+
+The first draft of this section (2026-10-06, same day) had sync enqueue tasks
+inside the note's transaction and a separate periodic reconciler finding what
+sync missed. Both are gone:
+
+- **Sync enqueue** existed to beat dual-write. Deriving the task removes the
+  write it was protecting, and leaves `services/granola.py` untouched.
+- **The reconciler** existed because a queue can drop work. Derivation inside
+  the worker *is* the reconciler, run every pass, so nothing can be missed and
+  there is no second schedule to operate.
+- **`claimed_at` + a stuck-task sweep**, proposed in review, are replaced by the
+  lease set at claim time.
+
+The cost is latency — up to one poll interval — and an anti-join over ~150
+notes per pass, both trivial here. If the derive query ever dominates, it can
+move to its own process without changing the table or the handlers.
 
 ---
 
@@ -269,8 +404,8 @@ rather than a remembered incantation.
    with their proposal targets.
 2. Backfill by hand: `embed_all`, then `extract_all`.
 3. `chunks.embed_note`; `embed_all` becomes its driver.
-4. Migration `0011` — `tasks`; enums; `services/tasks.py`; `app/worker.py`;
-   sync enqueues in the note's transaction; reconciler pass.
+4. Migration `0011` — `tasks`; enums; `services/tasks.py`; handlers;
+   `app/worker.py`, which derives its own work. Nothing in sync changes.
 
 Steps 1 and 2 are correctness and must precede 4, or the worker's first act is to
 extract notes through a reader that still cannot see the text.

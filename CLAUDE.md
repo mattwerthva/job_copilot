@@ -23,15 +23,20 @@ progression of smarter writers into the same tables through one service layer. S
 
 ## How to run
 ```bash
-make dev        # Postgres + migrations + backend + frontend. Ctrl-C stops all.
+make dev        # Postgres + migrations + backend + frontend + worker. Ctrl-C stops all.
 make help       # every target
 ```
 
 `make dev` is the whole loop: it brings up Postgres with the right `-p` project
 flag, **waits until it actually accepts connections**, runs `alembic upgrade
-head`, installs frontend deps on first run, then starts both dev servers with
-their output interleaved. Backend <http://localhost:8002/docs>, frontend
-<http://localhost:5175>.
+head`, installs frontend deps on first run, then starts both dev servers and
+the task worker (`app/worker.py`) with their output interleaved. Backend
+<http://localhost:8002/docs>, frontend <http://localhost:5175>.
+
+**The worker spends money.** It extracts new notes with the Anthropic key in
+`backend/.env` — bounded by `extract_daily_limit` in `config.py`, and only for
+text changed after `extraction_cutover`. Without a key it embeds and skips
+extraction.
 
 The pieces, when you want one of them on its own:
 

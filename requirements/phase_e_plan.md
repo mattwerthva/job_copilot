@@ -138,39 +138,46 @@ ceiling until the human gate has run.
 **Embedding:** 56 notes (not 47 — notes synced after the morning count), 26
 chunked and 30 stamped below the floor. Chunks 1,357 → 1,712; 0 outstanding.
 
-**What this forces on 0c.** The reconciler as designed treats every note below
-the current prompt version as owed work, so its first pass would extract the
-~120 notes deliberately skipped here. 0c must decide extraction's scope —
-e.g. enqueue `extract_note` only for notes on open opportunities — before the
-reconciler ships. Embedding has no such question: it is free and has no human
-review step.
+**What this forced on 0c.** The reconciler as first designed treated every note
+below the current prompt version as owed work, so its first pass would have
+extracted the ~120 notes deliberately skipped here. Resolved in 0c: extraction is
+owed only for text that changed after `extraction_cutover`, and never because
+the prompt version moved.
 
 ---
 
 ## Commit 0c — per-unit functions, a task table, and a worker
 
-Design and rejected alternatives: `processing_pipeline.md` §7. Summary of work:
+Design and rejected alternatives: `processing_pipeline.md` §7, revised
+2026-10-06 in review — the worker derives its own tasks, the lease is set at
+claim time, and handlers carry per-kind policy over shared mechanics. Summary of
+work:
 
 - `chunks.embed_note(note_id)` lifted from `embed_all.main()`'s loop body,
   **including** the stamp-anyway-when-below-the-floor rule. `embed_all` becomes a
   driver over `needing_embedding()`.
-- Migration **`0011`** — `tasks`. Hand-written raw SQL via `op.execute`; no
-  autogenerate.
+- Migration **`0011`** — `tasks`, with a partial unique index on
+  `(kind, note_id)` over `pending`/`running`. Hand-written raw SQL via
+  `op.execute`; no autogenerate.
 - `TaskKind` and `TaskStatus` in `app/enums.py` — app-layer enums, not DB enums.
-- `services/tasks.py` — enqueue, claim (`FOR UPDATE SKIP LOCKED`), complete,
-  fail-with-backoff, reconcile. All SQL lives here; nothing in a router.
-- `app/worker.py` — polling loop, dispatch table `kind → callable`, added to
-  `make dev` as a third process.
-- `services/granola.py` — enqueue `embed_note` and `extract_note` **inside the
-  note's transaction**. That transactionality is the reason there is no broker.
-- Extraction spend bounded by a configured daily ceiling; over it, tasks stay
-  `pending` rather than failing.
+- `services/tasks.py` — derive, enqueue, claim (`FOR UPDATE SKIP LOCKED`, lease
+  armed at claim), complete, fail. All SQL lives here or in the service that
+  owns a kind's predicate; nothing in a router.
+- `app/worker.py` — `Handler` per kind, a claiming loop feeding a thread pool,
+  added to `make dev` as a third process. `--once` drains and exits.
+- `services/granola.py` — **unchanged.** Nothing enqueues at write time.
+- Extraction: owed only for attached notes whose text changed after
+  `extraction_cutover`; spend bounded by a daily ceiling, over which tasks stay
+  `pending`.
 
 ### Verification
-Tests that matter: two concurrent claims do not take the same task; a failing
-task retries to `max_attempts` then lands `failed` with `last_error`; a note
-inserted through sync leaves exactly one task per kind; the reconciler enqueues a
-note the sync path missed and does **not** duplicate one it did not.
+Tests that matter: concurrent claims never take the same task; a task whose
+lease expired is claimed again; a caught failure records `last_error` and
+retries to `max_attempts`, then lands `failed`; a crash on the final attempt
+lands `failed`; a new note gets exactly one task per kind, however many passes
+run; a note failed for good is not retried, but an edit to it is; a note from
+before the cutover is never extracted, and an unattached one is not until it is
+filed; over the daily ceiling nothing is claimed.
 
 ---
 

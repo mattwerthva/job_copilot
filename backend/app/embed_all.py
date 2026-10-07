@@ -9,11 +9,13 @@ an interruption to pick up precisely what is left. Same shape as
 `app.extract_all`, and for the same reason — "what still needs processing?"
 should be a query, not a progress file that can disagree with the database.
 
-NOT A QUEUE. `next_steps.md` §4 asks when one is warranted: work slow enough to
-break a request cycle, failure-prone enough to need retries, or bursty enough to
-need smoothing. This is a one-shot pass over ~100 documents from a command a
-human runs. The useful properties — idempotence and a processing-state column —
-are here without one, and they are what makes a queue easy to add later.
+A DRIVER, NOT THE WORK. The per-note logic is `chunks.embed_note`, which the
+worker (`app.worker`) calls too — this is the same unit of work run serially
+from a shell, for backfills and for when the worker is not running. It was
+written as "not a queue" for a one-shot pass over ~100 documents; the queue
+arrived in Phase E Commit 0c (`processing_pipeline.md` §7), and the useful
+properties this already had — idempotence, a processing-state column — are
+what made that cheap.
 
 BACK UP FIRST. This writes thousands of rows with no DDL, so `alembic/env.py`'s
 automatic dump does not cover it.
@@ -24,10 +26,6 @@ import sys
 
 from app.services import chunking, embeddings
 from app.services import chunks as chunks_service
-
-# Batching is by TOKENS, not by chunk count — see `embeddings.batch_by_tokens`.
-# A count-based batch size is a proxy for what is actually rate-limited, and it
-# is the proxy that broke the first run.
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -57,42 +55,30 @@ def main(argv: list[str] | None = None) -> int:
     total_chunks = 0
     skipped = 0
     for index, note in enumerate(notes, start=1):
-        pieces = chunking.chunk_transcript(note["transcript"] or "")
-        if not pieces:
-            # Below the floor: a test recording or an abandoned call. Its
-            # SUMMARY still reaches every prompt, so nothing is lost except
-            # noise in the index.
-            #
-            # STAMPED ANYWAY, with zero chunks. Skipping the stamp left these 29
-            # notes queued forever: `needing_embedding` reported work that would
-            # never be done, "nothing to do" could never print, and a reader
-            # could not tell "29 notes need embedding" from "29 notes never
-            # will". A resumability query that permanently over-reports is not
-            # answering the question it exists to answer.
-            #
-            # Safe because the stamp carries the version: bump the chunking
-            # version and these are re-evaluated with everything else.
+        if args.dry_run:
+            # Chunking is local; only `embed_note` calls the API, so a dry run
+            # chunks here and stops.
+            pieces = chunking.chunk_transcript(note["transcript"] or "")
+            count = len(pieces)
+        else:
+            count = chunks_service.embed_note(note["id"]) or 0
+
+        if count == 0:
+            # Below the floor. `embed_note` stamped it with zero chunks — see
+            # its docstring for why the stamp is load-bearing.
             skipped += 1
-            if not args.dry_run:
-                chunks_service.replace_chunks(note["id"], note["opportunity_id"], [], [])
             print(f"[{index}/{len(notes)}] note {note['id']}: skipped (transcript too short)")
             continue
 
-        total_chunks += len(pieces)
+        total_chunks += count
         if args.dry_run:
             lengths = [len(p.content) for p in pieces]
             print(
-                f"[{index}/{len(notes)}] note {note['id']}: {len(pieces)} chunks, "
+                f"[{index}/{len(notes)}] note {note['id']}: {count} chunks, "
                 f"{min(lengths)}–{max(lengths)} chars"
             )
-            continue
-
-        vectors: list[list[float]] = []
-        for batch in embeddings.batch_by_tokens([p.content for p in pieces]):
-            vectors.extend(embeddings.embed_documents(batch))
-
-        chunks_service.replace_chunks(note["id"], note["opportunity_id"], pieces, vectors)
-        print(f"[{index}/{len(notes)}] note {note['id']}: {len(pieces)} chunks embedded")
+        else:
+            print(f"[{index}/{len(notes)}] note {note['id']}: {count} chunks embedded")
 
     print(
         f"\n{len(notes)} notes · {total_chunks} chunks · {skipped} skipped"

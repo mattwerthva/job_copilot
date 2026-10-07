@@ -373,3 +373,33 @@ class ProposalSkipReason(StrEnum):
     MATCHES_CURRENT = "matches_current"
     NO_TARGET = "no_target"
     ALREADY_PROPOSED = "already_proposed"
+
+
+class TaskKind(StrEnum):
+    """`tasks.kind` — which unit of work a task row is (Phase E, Commit 0c).
+
+    One member per handler in `app.worker.HANDLERS`, and that is the whole cost
+    of a new kind: a member here, a handler there. Claiming, leases and retries
+    are shared (`services/tasks.py`) and a new kind inherits them.
+    """
+
+    EMBED_NOTE = "embed_note"
+    EXTRACT_NOTE = "extract_note"
+
+
+class TaskStatus(StrEnum):
+    """`tasks.status` — where a task is (`processing_pipeline.md` §7).
+
+    * PENDING — due at `run_after`: new, or a caught failure awaiting retry
+                (`last_error` says which).
+    * RUNNING — claimed, with `run_after` as its lease. Past due means its
+                worker died; the next claim takes it back.
+    * DONE    — finished. Covers nothing: its stamp on the note is the record.
+    * FAILED  — out of attempts. Covers the note's CURRENT text, so it is not
+                retried until that text changes.
+    """
+
+    PENDING = "pending"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"

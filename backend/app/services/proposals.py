@@ -64,6 +64,7 @@ from app.models import (
 from app.services import extract
 from app.services import notes as notes_service
 from app.services import opportunities as opportunities_service
+from app.services.tasks import TEXT_CHANGED_AT
 
 
 class ProposalNotPending(RuntimeError):
@@ -499,6 +500,31 @@ def record_extraction(result: ExtractionResult) -> NoteExtractRun:
         input_tokens=result.input_tokens,
         output_tokens=result.output_tokens,
     )
+
+
+#: "This note is owed an extraction", over `notes` aliased `n`, with an
+#: `%(cutover)s` parameter. What `app.worker`'s extract handler derives tasks
+#: from (`processing_pipeline.md` §7). Each clause is a decision:
+#:
+#:   * ATTACHED. An inbox note can only produce NO_TARGET skips, and stamping it
+#:     extracted would stop it being read once it is filed. Filing it is what
+#:     makes it owed.
+#:   * HAS SOMETHING TO READ beyond a title — a Granola note can exist before its
+#:     summary or transcript does, and its text arriving moves `source_updated_at`.
+#:   * CHANGED AFTER THE CUTOVER. Keeps notes deliberately left unextracted
+#:     (Phase E 0b) out of the queue. Not status-filtered: anything new is
+#:     extracted whatever stage its opportunity is in.
+#:   * CHANGED AFTER ITS LAST EXTRACTION. And deliberately NOT "below the current
+#:     prompt version": a prompt bump would queue the whole corpus — spend, plus
+#:     a review flood. Re-extracting after a prompt change stays a manual
+#:     `make extract ARGS="--opportunity …"`.
+EXTRACTION_OWED = f"""
+    n.opportunity_id IS NOT NULL
+    AND (coalesce(n.ai_summary, '') <> '' OR coalesce(n.body, '') <> ''
+         OR coalesce(n.transcript, '') <> '')
+    AND {TEXT_CHANGED_AT} > %(cutover)s
+    AND (n.extracted_at IS NULL OR {TEXT_CHANGED_AT} > n.extracted_at)
+"""
 
 
 def extract_note(note_id: int, *, http_client=None) -> NoteExtractRun | None:

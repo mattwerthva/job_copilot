@@ -155,10 +155,11 @@ the processing pipeline — reasoning and the task-queue design in
 - ✅ 0b — backfill by hand, once. Embedding: 56 notes, 0 outstanding.
   Extraction scoped to the 17 open opportunities (31 notes, ~$1.08): 73 pending
   proposals, `jd_url` coverage on open roles 2 → up to 8 of 17. The skipped
-  notes stay at v1 by decision, which 0c's reconciler has to respect
-- ⬜ 0c — per-unit `embed_note` / `extract_note`, a `tasks` table, a polling
-  worker. **Closes the queue/worker decision** (`next_steps.md` §4): all three of
-  its criteria now measurably hold, where in 2026-08 none did
+  notes stay at v1 by decision; 0c's extraction cutover keeps them there
+- ✅ 0c — per-unit `embed_note` / `extract_note`, a `tasks` table, a polling
+  worker in `make dev`. **Closes the queue/worker decision** (`next_steps.md`
+  §4). The worker derives its own tasks from `notes` (no enqueue, no separate
+  reconciler) and arms each retry at claim time — `processing_pipeline.md` §7
 - ⬜ 1 — the tool loop: three read-only tools, iteration cap, every step traced
 - ⬜ 2 — a write tool behind Phase B's existing human gate — proposals, not
   updates, so the agent cannot change pipeline state by construction

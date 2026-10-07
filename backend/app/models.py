@@ -34,6 +34,8 @@ from app.enums import (
     Source,
     Status,
     SyncStatus,
+    TaskKind,
+    TaskStatus,
     TimelineEventType,
     WorkMode,
 )
@@ -1033,3 +1035,29 @@ class ChatEstimateOut(BaseModel):
     estimated_first_turn_usd: float
     missing_opportunity_ids: list[int] = Field(default_factory=list)
     missing_note_ids: list[int] = Field(default_factory=list)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Tasks — Phase E, Commit 0c
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# NOT SERVED. No endpoint returns these yet, so there is no `api.ts` mirror —
+# the contract rule covers what crosses the wire, and this does not. When a
+# task view arrives, it gets an `*Out` model and its mirror in the same commit.
+
+
+class Task(BaseModel):
+    """One row of `tasks`, as `services.tasks.claim` hands it to the worker."""
+
+    id: int
+    kind: TaskKind
+    note_id: int | None
+    payload: dict = Field(default_factory=dict)
+    status: TaskStatus
+    attempts: int
+    max_attempts: int
+    last_error: str | None = None
+    #: Due time while pending; the LEASE while running.
+    run_after: datetime
+    created_at: datetime
+    updated_at: datetime

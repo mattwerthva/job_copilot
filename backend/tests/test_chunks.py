@@ -193,6 +193,37 @@ def test_a_below_floor_note_is_stamped_so_the_queue_empties() -> None:
     assert db.query("SELECT id FROM chunks WHERE note_id = %s", (note["id"],)) == []
 
 
+def test_embed_note_stamps_a_below_floor_note_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    """THE TRAP IN THE LIFT (`processing_pipeline.md` §7). The stamp-anyway
+    rule used to live in `embed_all`'s loop. A worker calls `embed_note`
+    directly, so if the rule had stayed in the driver, the worker would leave
+    every below-floor note owed forever — the 29-note bug, reintroduced."""
+    monkeypatch.setattr(embeddings, "embed_documents", _no_call)
+    note = _note("too short to chunk")
+
+    assert chunks_service.embed_note(note["id"]) == 0
+    assert chunks_service.needing_embedding() == []
+
+
+def test_embed_note_chunks_embeds_and_stamps(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(embeddings, "embed_documents", lambda texts: _vectors(len(texts)))
+    note = _note(_long_transcript())
+
+    count = chunks_service.embed_note(note["id"])
+
+    assert count == len(chunking.chunk_transcript(_long_transcript())) > 0
+    assert len(db.query("SELECT id FROM chunks WHERE note_id = %s", (note["id"],))) == count
+    assert chunks_service.needing_embedding() == []
+
+
+def test_embed_note_on_a_deleted_note_is_a_no_op() -> None:
+    assert chunks_service.embed_note(999_999) is None
+
+
+def _no_call(texts):  # noqa: ANN001, ANN202
+    raise AssertionError(f"embedded {len(texts)} texts for a note below the floor")
+
+
 # ── re-chunking is wholesale ─────────────────────────────────────────────────
 
 

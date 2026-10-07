@@ -5,6 +5,7 @@ purpose: the whole app must boot and run without it (PRD §8 — live Granola ca
 gate on the key being present; everything else is fixture-driven).
 """
 
+from datetime import UTC, datetime
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -124,6 +125,32 @@ class Settings(BaseSettings):
     # times the per-minute allowance in a single request.
     voyage_max_tokens_per_request: int = 8_000
     voyage_min_request_interval: float = 21.0
+
+    # ── the worker (Phase E, Commit 0c — processing_pipeline.md §7) ─────────
+    # How long an idle worker sleeps between looking for work. Under a backlog
+    # it never sleeps: a free slot is filled as soon as it frees.
+    worker_poll_seconds: float = 5.0
+    # LEASES — a claimed task becomes claimable again this long after its
+    # claim, doubling per attempt (which is also the retry backoff). MUST
+    # EXCEED THE SLOWEST RUN, or a live task is re-claimed and runs twice.
+    # Embedding is paced at ~21s a request on Voyage's free tier and a long
+    # transcript is several requests; extraction is one synchronous call.
+    embed_lease_seconds: int = 900
+    extract_lease_seconds: int = 600
+    task_max_attempts: int = 3
+    # Extraction calls in flight at once. Embedding has no setting: it is 1
+    # while `embeddings._pace` holds the free tier's 3 RPM — see the handler.
+    extract_concurrency: int = 4
+    # SPEND CEILING: extract_note tasks per day (done today + in flight). At
+    # ~$0.02 a note this is ~$2/day. Over it, tasks stay pending until tomorrow
+    # — a cap is not an error. Day boundary is the database's.
+    extract_daily_limit: int = 100
+    # Extraction is owed only for text that changed AFTER this. It is what keeps
+    # the ~120 notes deliberately left unextracted in Phase E 0b out of the
+    # queue; the prompt version deliberately plays no part (re-extracting after
+    # a prompt change stays a manual `make extract`). Chosen so the worker's
+    # first pass found nothing owed against the dev database on 2026-10-07.
+    extraction_cutover: datetime = datetime(2026, 10, 7, tzinfo=UTC)
 
     @property
     def cors_origin_list(self) -> list[str]:

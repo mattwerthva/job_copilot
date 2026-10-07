@@ -41,7 +41,7 @@ FRONTEND_PORT := 5175
 help:
 	@echo "job_copilot — local development"
 	@echo ""
-	@echo "  make dev      Postgres + migrations + backend + frontend, one Ctrl-C stops all"
+	@echo "  make dev      Postgres + migrations + backend + frontend + worker, one Ctrl-C stops all"
 	@echo "  make db       Postgres only (detached), waits until it accepts connections"
 	@echo "  make migrate  alembic upgrade head"
 	@echo "  make stop     stop the Postgres containers"
@@ -78,15 +78,17 @@ dev: migrate
 	@[ -d frontend/node_modules ] || { echo "==> installing frontend dependencies (first run)"; ( cd frontend && npm install ); }
 	@echo "==> backend  http://localhost:$(BACKEND_PORT)/docs"
 	@echo "==> frontend http://localhost:$(FRONTEND_PORT)"
-	@echo "==> Ctrl-C stops both"
+	@echo "==> worker   embeds and extracts new notes (status: cd backend && uv run python -m app.worker --status)"
+	@echo "==> Ctrl-C stops all three"
 	@echo ""
 	@trap 'trap - INT TERM EXIT; kill 0' INT TERM EXIT; \
 	( cd backend && uv run uvicorn app.main:app --reload --port $(BACKEND_PORT) ) & \
 	( cd frontend && npm run dev ) & \
+	( cd backend && uv run python -m app.worker ) & \
 	wait
 
-## The two LLM passes, run by hand until a worker runs them
-## (requirements/processing_pipeline.md §8). Both select their own work from
+## The two LLM passes, by hand — for backfills, and when the worker is not
+## running. The worker (`make dev`) does the same per-note work on new notes. Both select their own work from
 ## the database, so re-running either is a no-op once it has caught up.
 #
 # `extract` spends money (~$0.02 a note) and writes proposals into the real

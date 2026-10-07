@@ -23,8 +23,23 @@ comparable rows.
 from datetime import UTC, datetime
 
 from app.config import get_settings
-from app.db import query, transaction
+from app.db import query, query_one, transaction
 from app.services import chunking, embeddings
+
+#: "This note's chunks are missing or stale", over `notes` aliased `n`, with a
+#: `%(embedding_version)s` parameter. ONE DEFINITION, two readers:
+#: `needing_embedding` below (the CLI's work set) and `app.worker`'s embed
+#: handler (what it derives tasks from). If they could disagree, `make embed`
+#: and the worker would each think the other had finished.
+STALE_PREDICATE = """
+    coalesce(n.transcript, '') <> ''
+    AND (
+      n.embedding_version IS NULL
+      OR n.embedding_version < %(embedding_version)s
+      OR n.embedded_at IS NULL
+      OR (n.source_updated_at IS NOT NULL AND n.source_updated_at > n.embedded_at)
+    )
+"""
 
 
 def needing_embedding(version: int | None = None) -> list[dict]:
@@ -57,20 +72,51 @@ def needing_embedding(version: int | None = None) -> list[dict]:
     """
     current = version if version is not None else get_settings().embedding_version
     return query(
-        """
-        SELECT id, opportunity_id, transcript
-        FROM notes
-        WHERE coalesce(transcript, '') <> ''
-          AND (
-            embedding_version IS NULL
-            OR embedding_version < %(version)s
-            OR embedded_at IS NULL
-            OR (source_updated_at IS NOT NULL AND source_updated_at > embedded_at)
-          )
-        ORDER BY opportunity_id NULLS LAST, occurred_at ASC NULLS LAST, id ASC
+        f"""
+        SELECT n.id, n.opportunity_id, n.transcript
+        FROM notes n
+        WHERE {STALE_PREDICATE}
+        ORDER BY n.opportunity_id NULLS LAST, n.occurred_at ASC NULLS LAST, n.id ASC
         """,
-        {"version": current},
+        {"embedding_version": current},
     )
+
+
+def embed_note(note_id: int) -> int | None:
+    """Chunk, embed and store ONE note. Returns its chunk count; None if it is gone.
+
+    THE UNIT OF WORK (`processing_pipeline.md` §7). This was the body of
+    `embed_all.main()`'s loop, which meant nothing but that CLI could embed
+    anything. Lifted out so the worker and the CLI make literally the same call.
+
+    Reads the note fresh rather than taking the caller's copy: a worker may run
+    this minutes after the task was derived, and the text it must embed is the
+    text as it is now.
+
+    BELOW THE FLOOR → STAMPED ANYWAY, with zero chunks. A test recording or an
+    abandoned call; its SUMMARY still reaches every prompt, so nothing is lost
+    but noise in the index. Skipping the stamp left 29 notes queued forever:
+    `needing_embedding` reported work that would never be done, and a reader
+    could not tell "29 notes need embedding" from "29 notes never will". The
+    rule lives HERE, not in a driver, because a worker calling this directly
+    would otherwise reintroduce exactly that bug. Safe because the stamp carries
+    the version: bump the chunking version and these are re-evaluated.
+    """
+    note = query_one(
+        "SELECT id, opportunity_id, transcript FROM notes WHERE id = %(id)s", {"id": note_id}
+    )
+    if note is None:
+        return None
+
+    pieces = chunking.chunk_transcript(note["transcript"] or "")
+    vectors: list[list[float]] = []
+    # Batching is by TOKENS, not by chunk count — see `embeddings.batch_by_tokens`.
+    # A count-based batch size is a proxy for what is actually rate-limited, and
+    # it is the proxy that broke the first run.
+    for batch in embeddings.batch_by_tokens([p.content for p in pieces]):
+        vectors.extend(embeddings.embed_documents(batch))
+
+    return replace_chunks(note["id"], note["opportunity_id"], pieces, vectors)
 
 
 def replace_chunks(

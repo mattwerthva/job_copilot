@@ -90,6 +90,9 @@ def test_enum_values_are_frozen() -> None:
         # in a way only a human reading both would notice.
         "already_proposed",
     ]
+    # Not mirrored in enums.ts: no endpoint serves tasks yet (models.Task).
+    assert [s.value for s in enums.TaskKind] == ["embed_note", "extract_note"]
+    assert [s.value for s in enums.TaskStatus] == ["pending", "running", "done", "failed"]
     # Every extractable field must know which table and column it writes, or
     # accepting it raises a KeyError at the moment a human clicks the button.
     assert set(enums.FIELD_TARGETS) == set(enums.ExtractableField)

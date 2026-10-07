@@ -163,8 +163,11 @@ the processing pipeline — reasoning and the task-queue design in
 - ⬜ 1 — the tool loop: three read-only tools, iteration cap, every step traced
 - ⬜ 2 — a write tool behind Phase B's existing human gate — proposals, not
   updates, so the agent cannot change pipeline state by construction
-- ⬜ 3 — the autonomous sweep, on local `cron`. Forces a definition of "quiet"
-  that `6fbc0e8` left open on purpose
+- ⬜ 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by
+  local `cron`. Forces a definition of "quiet" that `6fbc0e8` left open on
+  purpose
+- ⬜ 3b — the same sweep as orchestrator + one sub-agent per opportunity,
+  measured against 3 rather than assumed better
 
 **Not in this phase:** deployment (no feature needs it — `cron` is a scheduled
 trigger), a broker, email ingest and draft writing, LangChain.

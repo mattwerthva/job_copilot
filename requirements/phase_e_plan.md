@@ -31,6 +31,24 @@ This is the same reasoning that kept tool use out of the ledger commit
 three-arm comparison."* The constraint is what lets D be picked up later rather
 than re-planned.
 
+### Where agency goes, and where it does not
+
+The test for each piece of work: **does the next step depend on reading the
+last result?** If not, it is a workflow — code decides the path, even when a
+step calls an LLM. Extraction is one: build prompt, one structured call,
+evidence check, proposal, human gate. If so, it is an agent.
+
+Considered and rejected (2026-10-07): making the 0c worker itself an agent, with
+claim / run / complete as tools. Every step is forced, so the model would make
+no decision; and the queue's invariants — one claimer, exactly-once completion,
+lease recovery — would become things the model may or may not do, to be
+re-guarded in code. The control plane stays deterministic.
+
+The direction that holds instead: **an agent run is a task kind on the 0c
+worker.** It inherits the lease and retry, the fencing token, a spend ceiling,
+and the task row as the anchor for `agent_runs` / `agent_steps`. Commit 3 runs
+that way.
+
 ---
 
 ## Commit 0a — extraction can see the typed text, and has JD fields
@@ -254,8 +272,12 @@ either, and extraction spends money per call (`processing_pipeline.md` §9).
 An agent run that no human asked for: triggered on a schedule, it chooses which
 opportunities to examine and files proposals.
 
-- **Trigger:** local `cron` calling the endpoint. Not a cloud scheduler — see
-  "Not in this phase".
+- **Runs as a task kind on the 0c worker** (`TaskKind.AGENT_SWEEP`), not as a
+  synchronous request. An unattended multi-step run is the case the worker's
+  lease, fencing and spend ceiling exist for, and it has no note to derive from,
+  so its handler has no `owed` predicate.
+- **Trigger:** local `cron` calling `tasks.enqueue()` (a one-line CLI). Not a
+  cloud scheduler — see "Not in this phase".
 - **Bounded:** at most N opportunities per run, the iteration cap per run, and
   proposals only.
 - **Traced:** same `agent_runs` / `agent_steps` rows, so an unattended run is as
@@ -275,6 +297,27 @@ set by hand."* Decide it here, in the doc, before the code:
 
 ---
 
+## Commit 3b — the sweep as orchestrator and sub-agents
+
+### The decision
+Re-implement Commit 3's sweep as **orchestrator–workers**: a lead agent picks the
+opportunities worth examining and starts one sub-agent per opportunity. Each
+sub-agent holds only that opportunity's material and the Commit 1–2 tools, and
+returns its proposals and a short finding to the orchestrator.
+
+What it buys is **context isolation**: one sub-agent's notes never crowd another
+opportunity's reasoning, and each context stays the size of one opportunity
+rather than the whole pipeline. What it costs is coordination — more calls, a
+hand-off format, and a second loop to cap and trace.
+
+### Measured against Commit 3, not assumed better
+Same opportunities, both shapes: proposals filed, accept rate, cost, wall time,
+cap hits. At this corpus size a single agent may well win; the comparison is
+the deliverable. Sub-agent runs are child task rows of the sweep's, so the
+worker's guarantees apply to each.
+
+---
+
 ## Not in this phase
 
 - **Deployment.** No feature here needs it: a local `cron` is a scheduled
@@ -288,6 +331,15 @@ set by hand."* Decide it here, in the doc, before the code:
   outward-facing side effect in this app — it needs its own gate discussion, not
   a bullet in someone else's plan.
 - **LangChain / the framework pass.** Deferred as Phase D with triggers.
+- **A job-board scouting agent** — browse postings in several steps, judge fit,
+  propose new opportunities. A real agent use, parked: it is a new ingest
+  source (its own phase, like email), job boards block bot fetches
+  (`services/jd.py` records LinkedIn doing so), and "is this a fit?" has no
+  ground truth. Revisit after 3b, which builds the orchestration it would use.
+- **Event-triggered agents** — e.g. after a note is extracted, "does this need a
+  follow-up?". Mechanically cheap after 0c (`tasks.enqueue()` from a handler);
+  held until Commit 3 has shown what an unattended run needs. Drafting only —
+  sending is the outward-facing gate above.
 - **Match scoring and weekly digests as separate features**
   (`possible_app_flow.md` #7, #9). Both are prompts over the three tools Commit 1
   builds, so they are cheap *after* it and premature before. Note that "is this

@@ -38,26 +38,87 @@ No AI/LLM dependencies in MVP. The pgvector image is used now so the AI-merge ph
 
 ## Run it
 
-```bash
-# 0. one-time
-nvm use                                  # Node 22 (.nvmrc)
-cp backend/.env.example backend/.env     # then paste your grn_ Granola key (optional)
+Docker Desktop must be running in every mode below — Postgres is a container,
+and the backend, frontend and worker run natively.
 
-# 1. database  — ALWAYS pass -p job_copilot
+### One-time setup
+
+```bash
+nvm use                                  # Node 22 (.nvmrc)
+cp backend/.env.example backend/.env     # then fill in the keys you have — see Secrets
+cd backend && uv sync
+```
+
+### `make dev` — the normal way
+
+```bash
+make dev        # Postgres + migrations + backend + frontend + worker
+make help       # every target
+```
+
+One command, one terminal, output interleaved, and **one Ctrl-C stops all
+three processes**. It brings Postgres up with the right `-p job_copilot` flag,
+waits until it actually accepts connections, runs `alembic upgrade head`,
+installs frontend dependencies on the first run, then starts:
+
+| process | where |
+|---|---|
+| backend | <http://localhost:8002/docs> |
+| frontend | <http://localhost:5175> |
+| worker | no port — embeds and extracts new notes. `cd backend && uv run python -m app.worker --status` shows its queue |
+
+**The worker spends money.** It extracts new notes with the Anthropic key in
+`backend/.env`, bounded by `extract_daily_limit` and only for text changed after
+`extraction_cutover` (`app/config.py`). Without a key it embeds and skips
+extraction.
+
+`make stop` stops the Postgres containers and keeps the data volume.
+
+### `make dev` in tmux — keep it running without a terminal open
+
+The same command, inside a tmux session you can detach from and come back to:
+
+```bash
+tmux new -s job_copilot          # from the repo root
+make dev
+# detach: Ctrl-b d      — everything keeps running
+tmux attach -t job_copilot       # come back to the interleaved output
+# stop:   attach, then Ctrl-C    — the same one-Ctrl-C shutdown as above
+```
+
+Start it interactively, as above, rather than `tmux new -d … 'make dev'`: if a
+step fails the session closes with the window, and the error goes with it.
+
+A tmux session does **not** survive a reboot. Afterwards, start Docker Desktop
+and run the two commands again; `make dev` re-runs migrations, which no-op when
+the schema is already current. A detached session also keeps the worker running
+— and spending — until you stop it.
+
+### By hand, one piece at a time
+
+What `make dev` does, for when you want one process on its own:
+
+```bash
+# 1. database  — ALWAYS pass -p job_copilot              (= make db)
 docker compose -p job_copilot up -d
 
-# 2. schema — Alembic migrations (idempotent; safe to re-run after every pull)
-cd backend && uv sync && uv run alembic upgrade head
-#   or, with dev fixture data:
-#   uv run python -m app.seed          # migrate to head + insert sample rows
-#   uv run python -m app.seed --reset  # drop every table first, then rebuild
+# 2. schema — idempotent; safe to re-run after every pull  (= make migrate)
+cd backend && uv run alembic upgrade head
 
 # 3. backend  → http://localhost:8002   (docs at /docs)
-uv run fastapi dev app/main.py --port 8002
+cd backend && uv run uvicorn app.main:app --reload --port 8002
 
 # 4. frontend → http://localhost:5175   (new terminal)
 cd frontend && npm install && npm run dev
+
+# 5. worker   (new terminal; --once drains what's due and exits)
+cd backend && uv run python -m app.worker
 ```
+
+`python -m app.seed` is deliberately **not** in any of the above. It refuses any
+database whose name does not end in `_test` (`app/dbsafety.py`), because the
+local `job_copilot` database holds the real pipeline. Run it by hand, against a
+disposable database.
 
 Verify: `curl http://localhost:8002/api/health` →
 `{"status":"ok", ..., "db_connected":true, "granola_configured":false}`

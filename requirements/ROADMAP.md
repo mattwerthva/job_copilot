@@ -217,6 +217,15 @@ this is only the index.
 
 ## Known loose ends
 
+- ⬜ **README sweep.** "Run it" was rewritten 2026-10-15 (`make dev`, tmux, by
+  hand); the rest still describes the MVP. Stale: the status line ("MVP
+  complete", 124 tests, "no AI/LLM dependencies"), the link to a
+  `WHAT_I_LEARNED.md` that is no longer in the repo, Secrets (Granola only — no
+  Anthropic or Voyage key), Layout (no worker, `anthropic_client`,
+  `services/tasks`), "raw typed notes not exposed … `body` stays NULL" (0a
+  ingests `body`), and Non-goals ("LLM features"). Point "What it demos" at the
+  phases that shipped rather than restating them
+
 - `backup/pre-scrub` branch still holds pre-rewrite history with a scrubbed
   company name. `git branch -D backup/pre-scrub` finishes the job.
 - B-01's `expected_note_ids` were grepped from transcripts only and missed a

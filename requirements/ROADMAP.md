@@ -160,17 +160,38 @@ the processing pipeline — reasoning and the task-queue design in
   worker in `make dev`. **Closes the queue/worker decision** (`next_steps.md`
   §4). The worker derives its own tasks from `notes` (no enqueue, no separate
   reconciler) and arms each retry at claim time — `processing_pipeline.md` §7
-- ⬜ 1 — the tool loop: three read-only tools, iteration cap, every step traced
-- ⬜ 2 — a write tool behind Phase B's existing human gate — proposals, not
-  updates, so the agent cannot change pipeline state by construction
+- ⬜ 1 — the tool loop: tiered read-only tools (list → index → detail, plus
+  search), iteration cap, per-run allowlist, every step traced. 1a backend +
+  SSE, 1b UI. Tasks: "what should I do this week?" and interview prep
+- ⬜ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →
+  `screening`. After 1, before 3
+- ⬜ 2 — write tools behind a human gate: `propose_field_change` and
+  `suggest_action` (`agent_suggestions`) — the agent cannot change pipeline
+  state by construction
+- ⬜ 2.5 — `opportunity_summaries`, a `summarize_opportunity` task kind, and a
+  `get_summary` tool
 - ⬜ 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by
-  local `cron`. Forces a definition of "quiet" that `6fbc0e8` left open on
-  purpose
-- ⬜ 3b — the same sweep as orchestrator + one sub-agent per opportunity,
-  measured against 3 rather than assumed better
+  local `cron`, output as suggestions. Forces a definition of "quiet" that
+  `6fbc0e8` left open on purpose
+- ⬜ 3b — orchestrator + sub-agents, measured against 3 rather than assumed
+  better. Demo task open: per-opportunity sweep or skills gap
+
+Tool set and the 0d / 2 / 2.5 additions:
+[`agent_goals_and_tools.md`](./agent_goals_and_tools.md) (folded in 2026-10-14).
 
 **Not in this phase:** deployment (no feature needs it — `cron` is a scheduled
-trigger), a broker, email ingest and draft writing, LangChain.
+trigger), a broker, email ingest and draft writing, a framework (Phase D for
+retrieval, Phase F for agents).
+
+---
+
+## Phase F — the agent framework pass ⬜
+
+**Re-implement the E3 / E3b sweep on LangGraph**, over the same tools, and
+compare against the hand-built version. Starts after E3b; not gated on Phase D.
+Plan: [`phase_e_plan.md`](./phase_e_plan.md) "After this phase"
+
+- ⬜ plan it — open: LangGraph only, or a LangChain `create_agent` pass too
 
 ---
 

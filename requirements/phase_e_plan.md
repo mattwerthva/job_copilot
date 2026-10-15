@@ -202,60 +202,175 @@ filed; over the daily ceiling nothing is claimed.
 ## Commit 1 — the tool loop
 
 ### The decision
-One endpoint, three read-only tools, every call traced.
+One endpoint, a tiered set of read-only tools, every call traced. Split in two
+so each diff stays reviewable: **1a** the loop, tools, traces and SSE endpoint
+(exercised with `curl -N`); **1b** the UI that shows the tool calls.
 
-### The tools
-Each is a thin typed wrapper over a service that already exists. **SQL stays in
-the service layer** — a tool is a schema plus a dispatch entry, never a query.
+Revised 2026-10-14 from three coarse tools to the tiered set below — reasoning
+in [`agent_goals_and_tools.md`](./agent_goals_and_tools.md) §2. The coarse
+`get_opportunity` wrapped `timeline.get_opportunity_detail`, which returns every
+note body; a tool result is context the model re-reads on every later
+iteration, so a transcript returned at step 2 is paid for again at steps 3–8.
 
-| tool | wraps |
-|---|---|
-| `search_notes(query, opportunity_id?)` | `retrieval.retrieve` |
-| `get_opportunity(opportunity_id)` | `timeline.get_opportunity_detail` |
-| `pipeline_summary()` | the ledger, promoted out of `chat._load_ledger` |
+### The tools — list → index → detail
+Each rung returns the ids the next rung down needs, and the model goes deeper
+only where the last result tells it to. Each tool is a thin typed wrapper over a
+service that already exists. **SQL stays in the service layer** — a tool is a
+schema plus a dispatch entry, never a query.
 
-`search_notes` is the interesting one: it makes retrieval **something the model
-elects to call** rather than context stuffed in advance. That is a genuinely
-different architecture from either Phase C arm, and if D is ever resumed it is
-the obvious fourth arm — which is why `evals/score.py`'s positional blind labels
-are worth fixing (D Commit 1) before any sheet is generated again.
+| rung | tool | returns | wraps |
+|---|---|---|---|
+| list | `list_opportunities(status?, quiet_days?, has_contact?)` | one row per pipeline opportunity: id, company, title, status, last activity, days quiet, contact y/n | the ledger, moved out of `chat._load_ledger` (below) |
+| index | `get_opportunity(opportunity_id)` | fields, contacts, status history, and a **note index** (id, kind, title, date) — **no bodies** | `opportunities.get_opportunity`, `list_contacts`, `list_status_changes`, `notes.list_notes` |
+| detail | `get_note(note_id, part, offset?)` | one part (`summary` · `body` · `transcript`) of one note, capped, with `truncated` and total `chars` | `notes.get_note` |
+| detail | `get_jd(opportunity_id)` | `jd_text`, or `jd_url` when there is no text; same cap and flag | `opportunities.get_opportunity` |
+| index | `get_profile()` | an index of the reference notes (id, title, length); reading one is `get_note` | `brief.load_profile` |
+| search | `search_notes(query, opportunity_id?)` | top-k chunks with their note ids | `retrieval.retrieve` |
+
+`search_notes` makes retrieval **something the model elects to call** rather
+than context stuffed in advance. That is a genuinely different architecture from
+either Phase C arm, and if D is ever resumed it is the obvious fourth arm — which
+is why `evals/score.py`'s positional blind labels are worth fixing (D Commit 1)
+before any sheet is generated again.
+
+`get_profile` takes no `doc=resume|skills` argument, unlike the proposal:
+profile documents are notes under a `kind='reference'` opportunity and nothing
+marks which is the resume, so selecting one would mean matching titles. The index
+plus `get_note` reaches the same text without the guess.
+
+Rules every tool follows:
+- **Bounded results, said out loud.** A capped result carries
+  `"truncated": true` and the total `chars`; `offset` reads the next window. A
+  silent cut is the same failure as a silent iteration cap.
+- **Ids in every result**, so the next call can address what this one found.
+- **Filters are parameters the database evaluates**, not rows the model scans.
+- **Stages are described through the enum.** The `status` parameter's schema
+  `enum` is generated from `Status`, and its description is rendered from a
+  `STATUS_MEANINGS` map in `app/enums.py`. No tool description or prompt
+  hard-codes a status word with a stage meaning, so E0d's rename edits one place.
+
+### The ledger moves; `build_context` does not change
+`list_opportunities` needs the ledger's activity rule (notes and emails, status
+changes excluded), and that rule exists only in `chat._load_ledger`. Writing a
+second query would fork the definition of "quiet" that Commit 3 depends on. So
+`_load_ledger` moves to `services/ledger.py` and `chat` imports it; the body of
+`build_context` is untouched. A test pins `build_context` output byte-identical
+across the move — that is what keeps §0's constraint checkable rather than
+asserted.
+
+An opportunity with no contact at all counts its quiet days from `created_at`.
 
 ### The loop
+Written by hand against the Messages API, not the SDK's tool runner: the
+terminal states, per-step traces and allowlist refusals below are the point of
+the commit, and owning the loop keeps them visible. A tool-runner rewrite is a
+short comparison for later.
+
 ```
-while response.stop_reason == "tool_use":
-    for each tool_use block: dispatch, append a tool_result
-    re-request
+for i in range(MAX_ITERATIONS):
+    response = stream one turn (tools = the allowlisted definitions only)
+    if response.stop_reason != "tool_use": terminal state from stop_reason
+    append response.content WHOLE; dispatch every tool_use; append all
+    tool_results in ONE user message
+cap_hit
 ```
-- **Hard iteration cap** (start at 8) with an **explicit cap-hit terminal
+- **Hard iteration cap** (start at 8) with an **explicit `cap_hit` terminal
   state**. A cap that silently truncates is worse than no cap — it reports
-  success on partial work.
-- **Per-run tool allowlist.** The caller declares which tools this run may use;
-  the dispatcher refuses anything else. Authority is bounded by the surface, not
-  by an instruction in the prompt.
-- **Every step persisted**: iteration index, tool name, input, duration, result
-  size, error. This is the audit trail, and it is the thing that makes a failure
-  diagnosable after the fact.
-- Migration `0012` — `agent_runs`, `agent_steps`.
+  success on partial work. On cap hit the run stops; the last turn's pending
+  tool calls are not run, and there is no summarising call. Revisit if cap hits
+  turn out to be common.
+- **Every stop reason has a terminal state:** `end_turn` → `completed`;
+  `max_tokens` → `max_tokens` and `refusal` → `refused`, and in both the turn's
+  tool calls are **never** dispatched (a cut-off `tool_use` can parse as a valid
+  partial input); anything else → `error`.
+- **Per-run tool allowlist, in two layers.** Only allowlisted definitions are
+  sent, so the model cannot see the rest; and the dispatcher refuses any name
+  not on the run's list, returning an `is_error` result and recording the
+  refusal. Authority is bounded by the surface, not by an instruction in the
+  prompt.
+- **A failing tool is a result, not a crash.** Invalid input or an exception
+  becomes an `is_error` tool_result the model reads and works around.
+- **Every step persisted**: one row per model call (iteration, tokens,
+  duration, stop reason) and one per tool call (tool name, input, duration,
+  **full result text**, size, error). Storing the result rather than only its
+  size answers the first diagnostic question — what did the model actually see —
+  and the data is already in this database.
+- Migration `0012` — `agent_runs` (with a nullable `task_id`, so Commit 3's
+  worker-run sweeps hang off their task row), `agent_steps`.
 
 ### Streamed
 SSE with typed frames, same conventions as the brief and corpus chat:
-`tool_call`, `tool_result`, `delta`, `done`, `error`. The UI showing the model
-choose a tool is what makes the mechanism legible rather than magic.
+`tool_call`, `tool_result`, `token`, `done`, `error`. (`token`, not `delta`, to
+match `routers/chat.py`.) The UI showing the model choose a tool is what makes
+the mechanism legible rather than magic.
 
-### The first real task
-**"Top opportunities this week, and what to do about each."** Chosen because it
-cannot be answered by one tool: it needs the ledger for state, `get_opportunity`
-for the specifics, and `search_notes` for what was actually said. It exercises
-all three tools on one question and it is the thing worth having daily.
+### The first real tasks
+Two, because between them they exercise every rung:
+
+- **"What should I do this week?"** — `list_opportunities(quiet_days=…)` →
+  `get_opportunity` on the few that look actionable → `get_note(…, summary)` on
+  the latest note. Mostly list and index; transcripts are almost never read.
+- **"Prep me for my next interview with X."** — `get_opportunity` → the note
+  index → `get_note` on earlier rounds → `get_jd` → `get_profile` + `get_note` →
+  `search_notes`. The one task where a lot of material is read, and the model
+  chooses which parts.
 
 ---
 
-## Commit 2 — a write tool, behind the gate that already exists
+## Commit 0d — rename the two pre-interview stages
 
 ### The decision
+Decided 2026-10-14 ([`agent_goals_and_tools.md`](./agent_goals_and_tools.md)
+§1). Lands **after Commit 1, before Commit 3**: the sweep's quiet rule is defined
+per stage. In an agent app status words are prompt text, and `applying` reads as
+"still drafting".
+
+| meaning | today | after |
+|---|---|---|
+| submitted, no human contact | `applying` | `applied` |
+| human contact, awaiting interview | `applied` | `screening` |
+
+- **One migration, swapped in order:** `applied → screening` first, *then*
+  `applying → applied`; the reverse order merges the two groups irreversibly.
+  Applies to `opportunities.status` and `status_changes.from_status` /
+  `to_status`. Back up first.
+- **The contract mirror:** `Status`, `PIPELINE_STATUSES` and `STATUS_MEANINGS`
+  in `enums.py` ↔ `enums.ts`, plus every literal in tests, seed, fixtures and
+  ledger rendering.
+- **History is not rewritten.** Older docs, commit messages and the Phase C/D
+  eval sheets keep the old meaning of `applied`; the CHANGELOG entry states the
+  rename so a reader can translate.
+
+---
+
+## Commit 2 — write tools, behind a human gate
+
+### The decision
+Two write tools, neither of which changes pipeline state.
+
 `propose_field_change(opportunity_id, field, value, evidence_quote)` writes a
 `field_proposals` row through `services/proposals.py`. It does **not** update
 `opportunities`.
+
+`suggest_action(opportunity_id, kind, title, rationale, evidence, payload?)`
+writes an `agent_suggestions` row — the agent-side twin of `field_proposals`.
+Added 2026-10-14 ([`agent_goals_and_tools.md`](./agent_goals_and_tools.md) §3):
+`ExtractableField` excludes `status` on purpose, so without it "follow up with
+the contact", "quiet 21 days, mark `no_response`?" and "prep for Thursday" have
+nowhere to go, and Commit 3 would be an extraction pass with extra steps.
+
+```
+agent_suggestions
+  id, opportunity_id, agent_run_id
+  kind        -- app-layer enum: follow_up | status_change | prep | research | ...
+  title, rationale, evidence (note ids / quotes)
+  payload     -- jsonb, kind-specific (e.g. {to_status: ...})
+  status      -- pending | done | dismissed   (dismissed suppresses repeats)
+  created_at, resolved_at
+```
+
+A minimal UI list with accept / dismiss. A `status_change` suggestion is
+accepted by a human and written through the existing `update_opportunity` path.
 
 The agent therefore cannot change pipeline state. Not because it is told not to —
 because no tool it holds can. The human gate built in Phase B is the gate, reused
@@ -266,11 +381,36 @@ either, and extraction spends money per call (`processing_pipeline.md` §9).
 
 ---
 
+## Commit 2.5 — opportunity summaries, kept current by the worker
+
+### The decision
+An append-only `opportunity_summaries` table, a `summarize_opportunity` task kind
+the 0c worker derives, and a `get_summary(opportunity_id)` tool. Reasoning in
+[`agent_goals_and_tools.md`](./agent_goals_and_tools.md) §3b.
+
+- **A workflow, not an agent:** load → one structured call → insert.
+- **Staleness is derived, the 0c pattern:** each row stores an input fingerprint
+  (latest note `updated_at` + last status change); a summary is owed when the
+  fingerprint moves. Bounded by a daily ceiling, like extraction.
+- **Separate from `agent_suggestions`:** a summary is a derived snapshot
+  (append-only, latest wins, no gate — precedent `status_changes`); a suggestion
+  is a work item (pending → done / dismissed — precedent `field_proposals`). A
+  suggestion records the `summary_id` it was derived from.
+- **A tool rung between list and index:** a few hundred tokens that replace
+  reading the notes, which is what makes the sweep cheap.
+
+Shape: `id, opportunity_id, created_at, input_fingerprint, model,
+prompt_version, summary jsonb {stage, history, next_steps, prep_focus}`.
+
+---
+
 ## Commit 3 — the autonomous sweep
 
 ### The decision
 An agent run that no human asked for: triggered on a schedule, it chooses which
-opportunities to examine and files proposals.
+opportunities to examine and files suggestions — follow-ups on quiet
+opportunities, and status changes — through Commit 2's tools. It reads Commit
+2.5's summaries first and goes deeper only where one says to.
 
 - **Runs as a task kind on the 0c worker** (`TaskKind.AGENT_SWEEP`), not as a
   synchronous request. An unattended multi-step run is the case the worker's
@@ -279,7 +419,7 @@ opportunities to examine and files proposals.
 - **Trigger:** local `cron` calling `tasks.enqueue()` (a one-line CLI). Not a
   cloud scheduler — see "Not in this phase".
 - **Bounded:** at most N opportunities per run, the iteration cap per run, and
-  proposals only.
+  proposals and suggestions only.
 - **Traced:** same `agent_runs` / `agent_steps` rows, so an unattended run is as
   auditable as an interactive one.
 
@@ -292,8 +432,14 @@ set by hand."* Decide it here, in the doc, before the code:
   changes are bookkeeping and do not count (same definition the ledger already
   uses)
 - **threshold** = configurable, days
+- **per stage** (after Commit 0d): a quiet `applied` suggests marking
+  `no_response`; a quiet `screening` suggests following up with the contact
 - **hand-set statuses win.** A terminal status is a human decision and the sweep
   does not reopen it.
+
+Commit 1's `list_opportunities(quiet_days)` already uses the activity half of
+this rule, through the shared ledger; this section adds the threshold and the
+per-stage meaning.
 
 ---
 
@@ -310,11 +456,38 @@ opportunity's reasoning, and each context stays the size of one opportunity
 rather than the whole pipeline. What it costs is coordination — more calls, a
 hand-off format, and a second loop to cap and trace.
 
+**Open: the demo task.** The per-opportunity sweep above, or the **skills gap**
+("what should I focus on, given the open roles?") — one sub-agent per open JD,
+the orchestrator reducing their findings against the profile. Skills gap shows
+context isolation more clearly, since each sub-agent holds one long JD. Decide
+before 3b starts; either is measured the same way.
+
 ### Measured against Commit 3, not assumed better
 Same opportunities, both shapes: proposals filed, accept rate, cost, wall time,
 cap hits. At this corpus size a single agent may well win; the comparison is
 the deliverable. Sub-agent runs are child task rows of the sweep's, so the
 worker's guarantees apply to each.
+
+---
+
+## After this phase — Phase F, the agent framework pass
+
+Re-implement the Commit 3 / 3b sweep as a **LangGraph** graph over the same
+tools, and compare. Not gated on Phase D: D is a *retrieval* framework pass and
+its deferral reasoning still holds, but that reasoning does not cover agents,
+which is where an orchestration framework makes its claims. Raw first, then the
+framework — so it starts once 3b exists. Reasoning in
+[`agent_goals_and_tools.md`](./agent_goals_and_tools.md) §4.
+
+| LangGraph | built by hand in this phase |
+|---|---|
+| `StateGraph` nodes / edges | the tool loop + orchestrator dispatch |
+| checkpointer | `agent_runs` / `agent_steps` + task rows |
+| `interrupt()` | `field_proposals` / `agent_suggestions` + the gate |
+| `Send` (fan-out) | 3b's child task rows |
+| recursion limit | the iteration cap + `cap_hit` |
+
+**Open:** LangGraph only, or a LangChain `create_agent` pass as well.
 
 ---
 
@@ -330,7 +503,8 @@ worker's guarantees apply to each.
   source is its own phase, and *writing drafts a human sends* is the first
   outward-facing side effect in this app — it needs its own gate discussion, not
   a bullet in someone else's plan.
-- **LangChain / the framework pass.** Deferred as Phase D with triggers.
+- **A framework.** The retrieval framework pass is Phase D, deferred with
+  triggers; the agent framework pass is Phase F, after 3b.
 - **A job-board scouting agent** — browse postings in several steps, judge fit,
   propose new opportunities. A real agent use, parked: it is a new ingest
   source (its own phase, like email), job boards block bot fetches
@@ -357,7 +531,11 @@ Most of E has no such control, and saying so is better than inventing one. What
 
 - **Tool-loop cost and latency per task**, from `agent_runs` — iterations, tokens,
   wall time. Enough to answer "does the loop pay for itself versus one stuffed
-  prompt?" on the Commit 1 task.
+  prompt?" — and for interview prep the stuffed prompt already exists: Phase C's
+  streamed brief assembles the whole opportunity into one call. Same
+  opportunity, both paths, is a real comparison rather than a hypothetical one.
+- **Cost per iteration**, from the per-call `agent_steps` rows. Each iteration
+  resends the whole history, so this shows how much of a run is re-reading.
 - **Cap-hit rate.** How often 8 iterations is not enough is a fact about the task,
   not about the model.
 - **Proposal accept rate** on Commit 2, against Phase B's baseline of 193

@@ -409,3 +409,49 @@ def test_a_failure_before_the_run_exists_is_still_an_error_frame(
     assert frames == [
         ("error", {"run_id": None, "message": 'RuntimeError: relation "agent_runs" does not exist'})
     ]
+
+
+# ── run history (1c): what was written can be read back ──────────────────────
+
+
+def test_a_finished_run_reads_back_with_every_step_in_order() -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    events, _ = _run(
+        [
+            _turn([_text("Checking."), _call("get_profile", {}, "toolu_1")], "tool_use"),
+            _turn([_text("Here is the plan.")], "end_turn"),
+        ]
+    )
+    run_id = events[-1].run_id
+    client = TestClient(app)
+
+    listed = client.get("/api/agent/runs").json()
+    assert [r["id"] for r in listed] == [run_id]
+    assert listed[0]["status"] == "completed" and "steps" not in listed[0]
+
+    detail = client.get(f"/api/agent/runs/{run_id}").json()
+    assert detail["final_text"] == "Here is the plan."
+    assert [(s["seq"], s["kind"]) for s in detail["steps"]] == [
+        (1, "model"),
+        (2, "tool"),
+        (3, "model"),
+    ]
+    model, tool, _ = detail["steps"]
+    assert model["text"] == "Checking." and model["stop_reason"] == "tool_use"
+    assert tool["tool_use_id"] == "toolu_1" and tool["tool_input"] == {}
+    assert json.loads(tool["result"]) == {"documents": []}  # what the model saw, in full
+
+
+def test_runs_list_newest_first_and_an_unknown_run_404s() -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    first = _run([_turn([_text("a")], "end_turn")])[0][-1].run_id
+    second = _run([_turn([_text("b")], "end_turn")])[0][-1].run_id
+    client = TestClient(app)
+    assert [r["id"] for r in client.get("/api/agent/runs").json()] == [second, first]
+    assert client.get("/api/agent/runs/999").status_code == 404

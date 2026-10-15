@@ -237,3 +237,8 @@ export const AGENT_RUN_STATUSES = [
   "error",
 ] as const;
 export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
+
+/** `agent_steps.kind` — mirrors `AgentStepKind`. Served by the run-history
+ *  detail endpoint (Phase E, 1c). */
+export const AGENT_STEP_KINDS = ["model", "tool"] as const;
+export type AgentStepKind = (typeof AGENT_STEP_KINDS)[number];

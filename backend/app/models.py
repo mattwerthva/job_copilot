@@ -22,6 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.enums import (
     DEFAULT_OPPORTUNITY_KIND,
+    AgentRunStatus,
+    AgentStepKind,
     DropReason,
     ExtractableField,
     Kind,
@@ -1076,3 +1078,59 @@ class AgentRunRequest(BaseModel):
 
     prompt: str = Field(min_length=1)
     allowlist: list[str] | None = None
+
+
+class AgentRunOut(BaseModel):
+    """One `agent_runs` row — a list entry in the run history (Phase E, 1c).
+
+    Token counts are summed over every model call in the run. `input_tokens`
+    is the UNCACHED remainder; the prompt actually read is that plus both
+    cache columns.
+    """
+
+    id: int
+    task_id: int | None = None
+    prompt: str
+    allowlist: list[str]
+    model: str
+    max_iterations: int
+    status: AgentRunStatus
+    iterations: int
+    input_tokens: int
+    output_tokens: int
+    cache_read_input_tokens: int
+    cache_creation_input_tokens: int
+    final_text: str | None = None
+    error: str | None = None
+    started_at: datetime
+    finished_at: datetime | None = None
+
+
+class AgentStepOut(BaseModel):
+    """One `agent_steps` row. Model steps fill the model columns, tool steps
+    the tool columns; the other half is null."""
+
+    seq: int
+    iteration: int
+    kind: AgentStepKind
+    duration_ms: int
+    stop_reason: str | None = None
+    text: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cache_read_input_tokens: int | None = None
+    cache_creation_input_tokens: int | None = None
+    tool_name: str | None = None
+    tool_use_id: str | None = None
+    tool_input: dict | None = None
+    #: In full — what the model saw. The reason the trace stores it.
+    result: str | None = None
+    result_chars: int | None = None
+    is_error: bool | None = None
+    error: str | None = None
+
+
+class AgentRunDetail(AgentRunOut):
+    """`GET /api/agent/runs/{id}` — a run and every step, in order."""
+
+    steps: list[AgentStepOut]

@@ -17,6 +17,9 @@ because those are outcomes to show, not crashes. `error` is reserved for a run
 that raised. The tool result's text is not streamed: the trace in
 `agent_steps` holds it, and the UI needs to show that a tool ran, not re-render
 what it returned.
+
+Run history (1c) is two plain JSON reads of that trace: `GET /runs` (newest
+first, no steps) and `GET /runs/{id}` (the run and every step, results in full).
 """
 
 from collections.abc import Iterator
@@ -27,7 +30,7 @@ from fastapi import status as http_status
 from fastapi.responses import StreamingResponse
 
 from app.config import get_settings
-from app.models import AgentRunRequest
+from app.models import AgentRunDetail, AgentRunOut, AgentRunRequest
 from app.routers.brief import _frame
 from app.services import agent, agent_tools
 
@@ -100,3 +103,19 @@ def start_run(payload: AgentRunRequest) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
     )
+
+
+# ── run history (1c) ─────────────────────────────────────────────────────────
+
+
+@router.get("/runs")
+def list_runs() -> list[AgentRunOut]:
+    return agent.list_runs()
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: int) -> AgentRunDetail:
+    run = agent.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="run")
+    return run

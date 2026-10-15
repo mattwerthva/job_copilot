@@ -9,6 +9,7 @@
 
 import type {
   AgentRunStatus,
+  AgentStepKind,
   ExtractableField,
   Kind,
   MeetingType,
@@ -873,6 +874,62 @@ export interface AgentDoneFrame {
   error: string | null;
 }
 
+// Run history (1c). Mirrors `AgentRunOut` / `AgentStepOut` / `AgentRunDetail`.
+
+export interface AgentRun {
+  id: number;
+  task_id: number | null;
+  prompt: string;
+  allowlist: string[];
+  model: string;
+  max_iterations: number;
+  status: AgentRunStatus;
+  iterations: number;
+  /** The UNCACHED remainder, summed over the run. */
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens: number;
+  cache_creation_input_tokens: number;
+  final_text: string | null;
+  error: string | null;
+  started_at: IsoDateTime;
+  finished_at: IsoDateTime | null;
+}
+
+/** A model call or a tool call; the other kind's columns are null. */
+export interface AgentStep {
+  seq: number;
+  iteration: number;
+  kind: AgentStepKind;
+  duration_ms: number;
+  stop_reason: string | null;
+  text: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_input_tokens: number | null;
+  cache_creation_input_tokens: number | null;
+  tool_name: string | null;
+  tool_use_id: string | null;
+  tool_input: Record<string, unknown> | null;
+  /** In full — what the model saw. */
+  result: string | null;
+  result_chars: number | null;
+  is_error: boolean | null;
+  error: string | null;
+}
+
+export interface AgentRunDetail extends AgentRun {
+  steps: AgentStep[];
+}
+
+export function listAgentRuns(): Promise<AgentRun[]> {
+  return request<AgentRun[]>("/agent/runs");
+}
+
+export function getAgentRun(id: number): Promise<AgentRunDetail> {
+  return request<AgentRunDetail>(`/agent/runs/${id}`);
+}
+
 export interface AgentErrorFrame {
   /** null when the run failed before it could be recorded. */
   run_id: number | null;
@@ -895,5 +952,7 @@ export const queryKeys = {
   funnel: ["funnel"] as const,
   inbox: (params?: { include_dismissed?: boolean }) => ["granola-inbox", params ?? {}] as const,
   chatThreads: ["chat-threads"] as const,
+  agentRuns: ["agent-runs"] as const,
+  agentRun: (id: number) => ["agent-run", id] as const,
   chatMessages: (id: number) => ["chat-messages", id] as const,
 };

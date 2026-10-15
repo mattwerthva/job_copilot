@@ -172,8 +172,8 @@ the processing pipeline — reasoning and the task-queue design in
     read 5 of 49 opportunities, summaries only, no transcripts
   - ⬜ interview prep run, measured against the Phase C brief on the same
     opportunity
-  - ⬜ 1c — run history: list past runs, open one to replay its steps and
-    answer from `agent_runs` / `agent_steps`
+  - ✅ 1c — run history: list past runs, open one to replay its steps — with
+    each tool result's text and each model call's tokens, which live hides
 - ⬜ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →
   `screening`. After 1, before 3
 - ⬜ 2 — write tools behind a human gate: `propose_field_change` and

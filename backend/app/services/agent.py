@@ -42,8 +42,9 @@ from psycopg.types.json import Jsonb
 
 from app import anthropic_client
 from app.config import get_settings
-from app.db import execute
+from app.db import execute, query, query_one
 from app.enums import AgentRunStatus, AgentStepKind
+from app.models import AgentRunDetail, AgentRunOut, AgentStepOut
 from app.services import agent_tools
 
 SYSTEM_PROMPT = """\
@@ -252,6 +253,33 @@ def _finish_run(
             "error": error,
         },
     )
+
+
+# ── reading the trace back (1c) ───────────────────────────────────────────────
+#
+# Beside the writes that produce the rows, so the shape written and the shape
+# read live in one file.
+
+#: Enough history to scan; older runs stay in the table.
+RUN_LIST_LIMIT = 100
+
+
+def list_runs(limit: int = RUN_LIST_LIMIT) -> list[AgentRunOut]:
+    """Recent runs, newest first. No steps — the list is for choosing one."""
+    rows = query(
+        "SELECT * FROM agent_runs ORDER BY started_at DESC, id DESC LIMIT %(limit)s",
+        {"limit": limit},
+    )
+    return [AgentRunOut(**row) for row in rows]
+
+
+def get_run(run_id: int) -> AgentRunDetail | None:
+    """One run with every step in the order it happened, tool results in full."""
+    run = query_one("SELECT * FROM agent_runs WHERE id = %(id)s", {"id": run_id})
+    if run is None:
+        return None
+    steps = query("SELECT * FROM agent_steps WHERE run_id = %(id)s ORDER BY seq", {"id": run_id})
+    return AgentRunDetail(**run, steps=[AgentStepOut(**step) for step in steps])
 
 
 #: stop_reason → the terminal state it ends a run in. `tool_use` is absent on

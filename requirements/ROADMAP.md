@@ -165,7 +165,9 @@ the processing pipeline — reasoning and the task-queue design in
   should I do this week?" and interview prep
   - ✅ 1a — backend: six read tools + dispatcher, the loop, migration `0012`
     (`agent_runs`, `agent_steps`), `POST /api/agent/runs` (SSE)
-  - ⬜ 1b — UI that shows each tool call as it happens
+  - ✅ 1b — `/agent`: each tool call shown as it happens; a partial run never
+    reads as a finished one. Typechecked; first seen rendering on the first
+    live run
   - ⬜ first live runs of both tasks, measured from the trace
 - ⬜ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →
   `screening`. After 1, before 3

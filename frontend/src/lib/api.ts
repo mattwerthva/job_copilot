@@ -874,7 +874,8 @@ export interface AgentDoneFrame {
 }
 
 export interface AgentErrorFrame {
-  run_id: number;
+  /** null when the run failed before it could be recorded. */
+  run_id: number | null;
   message: string;
 }
 

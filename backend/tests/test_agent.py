@@ -386,3 +386,26 @@ def test_an_unknown_tool_in_the_allowlist_is_a_422(monkeypatch: pytest.MonkeyPat
 def test_no_api_key_is_a_503_not_a_stream(monkeypatch: pytest.MonkeyPatch) -> None:
     client, _ = _route(monkeypatch, [], key="")
     assert client.post("/api/agent/runs", json={"prompt": "x"}).status_code == 503
+
+
+def test_a_failure_before_the_run_exists_is_still_an_error_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import app
+    from app.routers import agent as agent_router
+
+    def no_table(prompt, allowlist):
+        raise RuntimeError('relation "agent_runs" does not exist')
+        yield  # pragma: no cover — makes this a generator, like the real one
+
+    monkeypatch.setattr(agent_router.agent, "run", no_table)
+    monkeypatch.setattr(
+        agent_router, "get_settings", lambda: Settings(anthropic_api_key="sk-ant-x")
+    )
+    frames = _frames(TestClient(app).post("/api/agent/runs", json={"prompt": "x"}).text)
+    assert frames == [
+        ("error", {"run_id": None, "message": 'RuntimeError: relation "agent_runs" does not exist'})
+    ]

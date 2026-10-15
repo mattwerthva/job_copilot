@@ -35,6 +35,16 @@ router = APIRouter(prefix="/api/agent", tags=["agent"])
 
 
 def _frames(prompt: str, allowlist: list[str]) -> Iterator[str]:
+    try:
+        yield from _event_frames(prompt, allowlist)
+    except Exception as exc:  # noqa: BLE001 — the 200 is already committed
+        # Reached only when the loop raised before it could record a run (a
+        # database without migration 0012, say); once a run exists, the loop
+        # reports its own failures as a `Failed` event.
+        yield _frame("error", {"run_id": None, "message": f"{type(exc).__name__}: {exc}"})
+
+
+def _event_frames(prompt: str, allowlist: list[str]) -> Iterator[str]:
     for event in agent.run(prompt, allowlist=allowlist):
         match event:
             case agent.RunStarted(run_id=run_id):

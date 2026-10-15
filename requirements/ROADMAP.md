@@ -168,12 +168,21 @@ the processing pipeline — reasoning and the task-queue design in
   - ✅ 1b — `/agent`: each tool call shown as it happens; a partial run never
     reads as a finished one. Typechecked; first seen rendering on the first
     live run
-  - ⬜ first live runs of both tasks, measured from the trace
+  - ✅ first live run, "this week": 6 model calls, `completed`, ~$0.20, 38s;
+    read 5 of 49 opportunities, summaries only, no transcripts
+  - ⬜ interview prep run, measured against the Phase C brief on the same
+    opportunity
+  - ⬜ 1c — run history: list past runs, open one to replay its steps and
+    answer from `agent_runs` / `agent_steps`
 - ⬜ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →
   `screening`. After 1, before 3
 - ⬜ 2 — write tools behind a human gate: `propose_field_change` and
   `suggest_action` (`agent_suggestions`) — the agent cannot change pipeline
   state by construction
+- ⬜ ingest — email + calendar, read-only: job-related mail and upcoming
+  meetings synced and matched to opportunities, plus read tools for them.
+  Before 3, because the sweep's "quiet" rule counts email and today almost none
+  is in the database ([`email_calendar_ingest.md`](./email_calendar_ingest.md))
 - ⬜ 2.5 — `opportunity_summaries`, a `summarize_opportunity` task kind, and a
   `get_summary` tool
 - ⬜ 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by
@@ -186,7 +195,7 @@ Tool set and the 0d / 2 / 2.5 additions:
 [`agent_goals_and_tools.md`](./agent_goals_and_tools.md) (folded in 2026-10-14).
 
 **Not in this phase:** deployment (no feature needs it — `cron` is a scheduled
-trigger), a broker, email ingest and draft writing, a framework (Phase D for
+trigger), a broker, drafting or sending email, a framework (Phase D for
 retrieval, Phase F for agents).
 
 ---

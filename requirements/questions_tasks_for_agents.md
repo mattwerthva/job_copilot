@@ -16,6 +16,14 @@
 
 - we need something useful that can utilize multi step decisions and autonomous always working
 
+- It seems like we might need an intergration with my calendar to see upcoming meetings and interviews.  That will help with prepare me for this interview.
+- another Tool is which Opps need a follow up email?  It might be time to look into email and calendar integrations and then agent tools to sync records against opportunities.  This might unlock a lot of useful things Agents can work on.
+  - sync / pull in latest emails and invites related to Opp.  Add records to DB tied to Opp
+  - allow Agents to review past emails and meetings, and have visability of upcoming meetings
+- when adding new JD or Opp, cross check against required skills gap and add new items to gap list.  Maybe gap list should keep score of how often it comes up
+
+
+
 ### Claude ideas:
 - Worked through in [`agent_goals_and_tools.md`](./agent_goals_and_tools.md):
   goals sorted by shape (query / workflow / agent), a tiered tool set, the

@@ -317,6 +317,16 @@ Two, because between them they exercise every rung:
   `search_notes`. The one task where a lot of material is read, and the model
   chooses which parts.
 
+### 1c — run history
+Every run and step is already in `agent_runs` / `agent_steps`; nothing reads
+them back yet, so a run is gone from the UI once you navigate away. Two read
+endpoints — `GET /api/agent/runs` (newest first: prompt, status, model calls,
+tokens, when) and `GET /api/agent/runs/{id}` (the run plus its ordered steps,
+tool results included) — and a list + detail view on `/agent` that replays a
+past run with the same feed component the live stream uses. Read-only; SQL in
+`services/agent.py` with the writes that produced the rows. The detail view is
+also the cheapest place to read a run's per-iteration cost curve.
+
 ---
 
 ## Commit 0d — rename the two pre-interview stages
@@ -380,6 +390,17 @@ unchanged, and the proposal carries its evidence quote like any other.
 
 Deliberately **not** exposed: `embed_note`, `extract_note`. No judgement in
 either, and extraction spends money per call (`processing_pipeline.md` §9).
+
+---
+
+## Before Commit 3 — email and calendar ingest, read-only
+
+Sequenced here 2026-10-15; reasoning and design questions in
+[`email_calendar_ingest.md`](./email_calendar_ingest.md), and it gets its own
+build plan. The short version: `emails` holds 11 hand-entered rows and no note
+is future-dated, so the activity rule this phase's sweep is built on is
+notes-only in practice, and interview prep cannot know when the next interview
+is. Read-only scopes; drafting and sending stay out.
 
 ---
 
@@ -501,10 +522,10 @@ framework — so it starts once 3b exists. Reasoning in
   exercise — not a step in the agent phase.
 - **A broker.** `processing_pipeline.md` §7 records why Postgres is the queue and
   what would change that.
-- **Email ingest and draft writing** (`possible_app_flow.md` #10). A new ingest
-  source is its own phase, and *writing drafts a human sends* is the first
-  outward-facing side effect in this app — it needs its own gate discussion, not
-  a bullet in someone else's plan.
+- **Drafting or sending email** (`possible_app_flow.md` #10). *Writing drafts a
+  human sends* is the first outward-facing side effect in this app — it needs
+  its own gate discussion, not a bullet in someone else's plan. (Read-only
+  email ingest moved into this phase on 2026-10-15, before Commit 3.)
 - **A framework.** The retrieval framework pass is Phase D, deferred with
   triggers; the agent framework pass is Phase F, after 3b.
 - **A job-board scouting agent** — browse postings in several steps, judge fit,

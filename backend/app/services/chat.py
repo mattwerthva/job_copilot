@@ -40,6 +40,7 @@ from app.config import get_settings
 from app.db import query, query_one, transaction
 from app.enums import PIPELINE_STATUSES
 from app.services import brief as brief_service
+from app.services import ledger
 
 #: $ per 1M input tokens for the configured model, used only for the
 #: before-you-send estimate in the UI. A rough number on purpose: the REAL
@@ -143,63 +144,10 @@ def resolve(scope: ChatScope) -> ResolvedScope:
 #
 # ~3K tokens for the whole pipeline, so it rides in the cached prefix beside
 # the notes rather than behind a tool call.
-
-
-def _load_ledger(scope: ChatScope) -> list[dict]:
-    """One row per pipeline opportunity in scope, with its contact dates.
-
-    LAST CONTACT IS NOTES AND EMAILS ONLY. A status change is the user's own
-    bookkeeping, not the employer speaking — measured 2026-09-16, an
-    interviewing role had a week-old status change and a conversation that day.
-    A follow-up is owed on the employer's silence, so status changes are left
-    out on purpose.
-
-    A scoped ledger covers the scoped opportunities plus the owners of any
-    scoped notes, so the ledger and the conversations never disagree about what
-    is in view.
-    """
-    if scope.is_global:
-        where = ""
-        params: dict = {}
-    else:
-        where = """
-          AND (o.id = ANY(%(opps)s)
-               OR o.id IN (SELECT opportunity_id FROM notes WHERE id = ANY(%(notes)s)))
-        """
-        params = {"opps": list(scope.opportunity_ids), "notes": list(scope.note_ids)}
-
-    return query(
-        f"""
-        WITH contact AS (
-            SELECT opportunity_id, occurred_at FROM notes
-            WHERE dismissed_at IS NULL AND opportunity_id IS NOT NULL
-            UNION ALL
-            SELECT opportunity_id, occurred_at FROM emails
-            WHERE opportunity_id IS NOT NULL
-        )
-        SELECT o.id, co.name AS company, o.job_title, o.status, o.excitement,
-               o.work_mode, o.salary, o.created_at,
-               min(c.occurred_at) AS first_contact,
-               max(c.occurred_at) AS last_contact,
-               (SELECT count(*) FROM notes n
-                WHERE n.opportunity_id = o.id AND n.dismissed_at IS NULL) AS note_count
-        FROM opportunities o
-        LEFT JOIN companies co ON co.id = o.company_id
-        LEFT JOIN contact c ON c.opportunity_id = o.id
-        WHERE o.kind = 'pipeline' {where}
-        GROUP BY o.id, co.name
-        ORDER BY o.id
-        """,
-        params,
-    )
-
-
-def _today() -> date:
-    """Today in the database session's timezone — the one its timestamps are
-    returned in — so `days since` agrees with the dates printed beside it."""
-    row = query_one("SELECT current_date AS today")
-    assert row is not None
-    return row["today"]
+#
+# The rows come from `services/ledger.py`, shared with the agent's
+# `list_opportunities` tool so both read one definition of activity. The
+# rendering stays here: it is this prompt's text.
 
 
 def _cell(value: object) -> str:
@@ -320,7 +268,7 @@ def build_context(
         brief_service._render_notes(profile)
         if profile
         else "(no profile documents in the tracker)",
-        _render_ledger(_load_ledger(scope), today or _today()),
+        _render_ledger(ledger.load(scope.opportunity_ids, scope.note_ids), today or ledger.today()),
         "# Conversations, oldest first",
         brief_service._render_notes(notes) if notes else "(no conversations in scope)",
     ]

@@ -15,6 +15,7 @@ Split per domain so parallel agents never edit the same file:
     granola.py        WP1.4  read-only Granola sync (uses app/granola_client.py)
     extract.py        PhB.1  LLM extraction; NO SQL, no writes, pure (note -> fields)
     proposals.py      PhB.2  field_proposals + the accept/reject gate
+    ledger.py         PhE.1  pipeline rows + the activity rule (chat, agent tools)
 
 Import DAG (keep it acyclic — do not add an edge that reverses one of these):
 
@@ -26,6 +27,7 @@ Import DAG (keep it acyclic — do not add an edge that reverses one of these):
     extract ──────────┐
     notes ────────────┼─→ proposals  (accept writes THROUGH opportunities;
     opportunities ────┘               proposals never UPDATEs those tables)
+    ledger ───────────→ chat         (ledger imports no sibling service)
 
 i.e. `opportunities.py` and `emails.py` import NO sibling service module.
 """

@@ -9,8 +9,10 @@ question rather than a hollow answer.
 """
 
 import json
+import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx2
 import psycopg
@@ -279,6 +281,76 @@ def test_note_headers_name_their_ledger_row() -> None:
 
     context, _ = chat.build_context(chat.ChatScope())
     assert f"### [note {note}] screen — 2026-08-04 · opp {opp}" in context
+
+
+# ── the byte-identity pin ─────────────────────────────────────────────────────
+#
+# Phase D's three arms all call `build_context`, so it must not change while D
+# is deferred (`phase_e_plan.md` §0). The tests above check what the context
+# MEANS; this one checks every byte, against a golden file generated from the
+# code before Phase E touched anything near it. A refactor that keeps the
+# behaviour and moves a space fails here, which is the point: D's comparison is
+# against rows already on disk, and those were produced from these bytes.
+#
+# Regenerate ONLY for a deliberate change, and say so in the commit:
+#     UPDATE_GOLDEN=1 uv run pytest tests/test_chat.py -k golden
+
+GOLDEN = Path(__file__).parent / "fixtures" / "build_context_golden.txt"
+
+
+def _golden_corpus() -> tuple[int, int]:
+    """Every ledger state the renderer distinguishes, in one deterministic set."""
+    reference = _opportunity(None, kind="reference")
+    db.execute(
+        "INSERT INTO notes (opportunity_id, title, body, occurred_at) VALUES (%s, %s, %s, %s)",
+        (reference, "resume", "Backend engineer. Python, Postgres.", _at(7, 1)),
+    )
+
+    talking = _opportunity("Acme")
+    _set(
+        talking,
+        status="interviewing",
+        excitement=4,
+        salary="$200k | base",
+        job_title="Staff Engineer",
+        work_mode="remote",
+        created_at=_at(7, 20),
+    )
+    _note(talking, "screen", day=4, transcript="Them: Tell me about Kafka.\n\nMe: Sure.")
+    dismissed = _note(talking, "noise", day=14)
+    db.execute("UPDATE notes SET dismissed_at = %s WHERE id = %s", (_at(8, 15), dismissed))
+
+    emailed = _opportunity("Globex")
+    _set(emailed, status="applied", created_at=_at(7, 25))
+    _note(emailed, "recruiter call", day=2)
+    db.execute(
+        "INSERT INTO emails (opportunity_id, subject, occurred_at) VALUES (%s, 'next steps', %s)",
+        (emailed, _at(8, 10)),
+    )
+    db.execute(
+        "INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at) "
+        "VALUES (%s, 'applying', 'applied', %s)",
+        (emailed, _at(8, 15)),
+    )
+
+    silent = _opportunity("Initech")
+    _set(silent, status="bookmark", created_at=_at(8, 11))
+
+    _note(None, "unattached coffee chat", day=9)
+    return talking, emailed
+
+
+def test_build_context_is_byte_identical_to_the_golden_file() -> None:
+    talking, emailed = _golden_corpus()
+    today = _at(8, 16).date()
+    whole, _ = chat.build_context(chat.ChatScope(), today=today)
+    scoped, _ = chat.build_context(chat.ChatScope(opportunity_ids=(talking,)), today=today)
+    summaries, _ = chat.build_context(chat.ChatScope(), transcripts=False, today=today)
+    actual = f"{whole}\n\n=== scoped ===\n\n{scoped}\n\n=== summaries ===\n\n{summaries}"
+
+    if os.environ.get("UPDATE_GOLDEN"):
+        GOLDEN.write_text(actual)
+    assert actual == GOLDEN.read_text()
 
 
 # ── threads, and what a turn records ─────────────────────────────────────────

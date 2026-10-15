@@ -26,7 +26,13 @@ import type { OpportunityDetail } from "../lib/api";
 
 export default function BriefPanel({ opportunity }: { opportunity: OpportunityDetail }) {
   const brief = useBriefStream(opportunity.id);
-  const noteCount = opportunity.timeline.filter((e) => e.type === "note").length;
+  // A conversation is a note OR a meeting: the timeline splits `notes` rows by
+  // `kind`, and Granola recordings — almost every row — are meetings. Counting
+  // only "note" disabled the brief on 77 of 78 opportunities. `brief.assemble`
+  // reads both kinds, so this gate now agrees with what it would send.
+  const noteCount = opportunity.timeline.filter(
+    (e) => e.type === "note" || e.type === "meeting",
+  ).length;
 
   return (
     <section className="rounded-md border border-slate-200 bg-white p-3">

@@ -1,0 +1,513 @@
+"""The agent's read tools, and the dispatcher that runs them.  OWNER: Phase E, Commit 1.
+
+A tool is THREE things and no SQL: a JSON Schema the model reads, a Pydantic
+model that validates what the model sent, and a function over a service that
+already exists. Every query lives in the service it always lived in.
+
+── the tools are a ladder: list → index → detail, plus search ───────────────
+A tool result is context the model re-reads on EVERY later iteration of the
+loop, so a transcript returned at step 2 is paid for again at steps 3–8. Each
+rung therefore returns the ids the next rung down needs, and nothing deeper:
+
+    list    list_opportunities   one row per opportunity
+    index   get_opportunity      fields, contacts, history, a note INDEX
+            get_profile          an index of the candidate's own documents
+    detail  get_note             one part of one note, capped
+            get_jd               the job description, capped
+    search  search_notes         top-k chunks, each with its note id
+
+Reasoning: `requirements/agent_goals_and_tools.md` §2.
+
+── the dispatcher is where authority lives ──────────────────────────────────
+`dispatch` refuses any tool not on the run's allowlist, and turns every failure
+— an unknown tool, invalid input, a missing row, an exception — into an error
+RESULT the model can read, never an exception that ends the run. A prompt
+instruction asking the model to stay within its tools is a request; this is
+the enforcement.
+
+── why hand-written schemas ─────────────────────────────────────────────────
+Pydantic can generate these, but it wraps every optional field in
+`anyOf: [{…}, {type: null}]` and moves enums behind `$ref`. The schema is
+prompt text, so it is written to be read. `tests/test_agent_tools.py` asserts
+each schema's properties match its model's fields, so the two cannot drift.
+"""
+
+import json
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from app.enums import PIPELINE_STATUSES, STATUS_MEANINGS, Status
+from app.services import brief, ledger, notes, opportunities, retrieval
+from app.services.chat import ChatScope
+
+#: Characters per detail-rung result. ~2K tokens: a whole summary or typed
+#: note fits; a transcript (often 40K+) does not, and arrives in windows the
+#: model asks for by `offset`. Big enough that most reads are one call, small
+#: enough that a read it did not need costs little on the iterations after it.
+TEXT_CAP = 8_000
+
+#: Chunks per search. Phase C measured recall@10 identical to recall@5.
+SEARCH_K = retrieval.DEFAULT_K
+
+
+class ToolError(Exception):
+    """An expected failure the model should read and work around — a missing
+    row, nothing recorded. Reported as an error result, not a crash."""
+
+
+class _Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# ── rendering helpers ─────────────────────────────────────────────────────────
+
+
+def _iso(value: date | datetime | None) -> str | None:
+    if value is None:
+        return None
+    return value.date().isoformat() if isinstance(value, datetime) else value.isoformat()
+
+
+def _window(text: str, offset: int) -> dict:
+    """One capped window of `text`, saying out loud whether it was cut.
+
+    A silent cut is the same failure as a silent iteration cap: the model would
+    take part of a transcript for all of it.
+    """
+    chunk = text[offset : offset + TEXT_CAP]
+    end = offset + len(chunk)
+    return {
+        "text": chunk,
+        "offset": offset,
+        "chars": len(text),
+        "truncated": end < len(text),
+        "next_offset": end if end < len(text) else None,
+    }
+
+
+def _parts(summary: str | None, body: str | None, transcript: str | None) -> dict:
+    """Length of each readable part, so the model can choose which to fetch."""
+    return {
+        "summary_chars": len(summary or ""),
+        "body_chars": len(body or ""),
+        "transcript_chars": len(transcript or ""),
+    }
+
+
+def _status_guide() -> str:
+    """Every stage with its meaning, rendered from the enum — never typed out
+    here, so a rename edits `enums.STATUS_MEANINGS` and nothing else."""
+    return "; ".join(f"{s.value} = {STATUS_MEANINGS[s]}" for s in Status)
+
+
+# ── list ──────────────────────────────────────────────────────────────────────
+
+
+class ListOpportunitiesInput(_Input):
+    status: Status | None = None
+    include_closed: bool = False
+    min_days_quiet: int | None = Field(default=None, ge=0)
+    has_contact: bool | None = None
+
+
+def list_opportunities(args: ListOpportunitiesInput) -> dict:
+    if args.status is not None:
+        statuses = [args.status.value]
+    elif args.include_closed:
+        statuses = None
+    else:
+        statuses = [s.value for s in PIPELINE_STATUSES]
+    rows = ledger.load(
+        statuses=statuses, min_days_quiet=args.min_days_quiet, has_contact=args.has_contact
+    )
+    return {
+        "as_of": _iso(ledger.today()),
+        "count": len(rows),
+        "opportunities": [
+            {
+                "opportunity_id": row["id"],
+                "company": row["company"],
+                "job_title": row["job_title"],
+                "status": row["status"],
+                "excitement": row["excitement"],
+                "last_contact": _iso(row["last_contact"]),
+                "days_quiet": row["days_quiet"],
+                "has_contact": row["last_contact"] is not None,
+                "note_count": row["note_count"],
+            }
+            for row in rows
+        ],
+    }
+
+
+# ── index ─────────────────────────────────────────────────────────────────────
+
+
+class GetOpportunityInput(_Input):
+    opportunity_id: int
+
+
+def get_opportunity(args: GetOpportunityInput) -> dict:
+    opp = opportunities.get_opportunity(args.opportunity_id)
+    if opp is None:
+        raise ToolError(f"no opportunity {args.opportunity_id}")
+    return {
+        "opportunity_id": opp.id,
+        "company": opp.company.name if opp.company else None,
+        "company_blurb": opp.company.blurb if opp.company else None,
+        "job_title": opp.job_title,
+        "status": opp.status.value,
+        "excitement": opp.excitement,
+        "salary": opp.salary,
+        "location": opp.location,
+        "work_mode": opp.work_mode.value if opp.work_mode else None,
+        "source": opp.source.value if opp.source else None,
+        "jd_url": opp.jd_url,
+        "jd_text_chars": len(opp.jd_text or ""),
+        "own_notes": opp.notes,
+        "created_at": _iso(opp.created_at),
+        "contacts": [
+            {
+                "contact_id": c.id,
+                "name": c.name,
+                "title": c.title,
+                "primary": c.id == opp.primary_contact_id,
+            }
+            for c in opportunities.list_contacts(opp.id)
+        ],
+        "status_history": [
+            {
+                "from": s.from_status.value if s.from_status else None,
+                "to": s.to_status.value,
+                "on": _iso(s.changed_at),
+            }
+            for s in opportunities.list_status_changes(opp.id)
+        ],
+        "notes": [
+            {
+                "note_id": n.id,
+                "kind": n.kind.value,
+                "title": n.title,
+                "occurred_at": _iso(n.occurred_at or n.created_at),
+                **_parts(n.ai_summary, n.body, n.transcript),
+            }
+            for n in notes.list_notes(opp.id)
+        ],
+    }
+
+
+class GetProfileInput(_Input):
+    pass
+
+
+def get_profile(_: GetProfileInput) -> dict:
+    return {
+        "documents": [
+            {
+                "note_id": n.id,
+                "title": n.title,
+                **_parts(n.summary, n.typed_notes, n.transcript),
+            }
+            for n in brief.load_profile()
+        ]
+    }
+
+
+# ── detail ────────────────────────────────────────────────────────────────────
+
+NotePart = Literal["summary", "body", "transcript"]
+_NOTE_COLUMN: dict[str, str] = {"summary": "ai_summary", "body": "body", "transcript": "transcript"}
+
+
+class GetNoteInput(_Input):
+    note_id: int
+    part: NotePart
+    offset: int = Field(default=0, ge=0)
+
+
+def get_note(args: GetNoteInput) -> dict:
+    note = notes.get_note(args.note_id)
+    if note is None:
+        raise ToolError(f"no note {args.note_id}")
+    text = getattr(note, _NOTE_COLUMN[args.part]) or ""
+    if not text:
+        raise ToolError(f"note {note.id} has no {args.part}")
+    if args.offset >= len(text):
+        raise ToolError(f"offset {args.offset} is past the end ({len(text)} chars)")
+    return {
+        "note_id": note.id,
+        "opportunity_id": note.opportunity_id,
+        "title": note.title,
+        "occurred_at": _iso(note.occurred_at or note.created_at),
+        "part": args.part,
+        **_window(text, args.offset),
+    }
+
+
+class GetJdInput(_Input):
+    opportunity_id: int
+    offset: int = Field(default=0, ge=0)
+
+
+def get_jd(args: GetJdInput) -> dict:
+    opp = opportunities.get_opportunity(args.opportunity_id)
+    if opp is None:
+        raise ToolError(f"no opportunity {args.opportunity_id}")
+    if not opp.jd_text:
+        # Not an error: "no JD text, but here is the URL" or "nothing recorded"
+        # are both true answers the model should be able to state.
+        return {"opportunity_id": opp.id, "jd_url": opp.jd_url, "jd_text": None}
+    if args.offset >= len(opp.jd_text):
+        raise ToolError(f"offset {args.offset} is past the end ({len(opp.jd_text)} chars)")
+    return {"opportunity_id": opp.id, "jd_url": opp.jd_url, **_window(opp.jd_text, args.offset)}
+
+
+# ── search ────────────────────────────────────────────────────────────────────
+
+
+class SearchNotesInput(_Input):
+    query: str = Field(min_length=1)
+    opportunity_id: int | None = None
+
+
+def search_notes(args: SearchNotesInput) -> dict:
+    scope = ChatScope(opportunity_ids=(args.opportunity_id,)) if args.opportunity_id else None
+    chunks = retrieval.retrieve(args.query, k=SEARCH_K, scope=scope)
+    return {
+        "results": [
+            {
+                "note_id": c.note_id,
+                "opportunity_id": c.opportunity_id,
+                "similarity": round(c.similarity, 3),
+                "excerpt": c.content,
+            }
+            for c in chunks
+        ]
+    }
+
+
+# ── the registry ──────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    description: str
+    input_schema: dict
+    input_model: type[_Input]
+    run: Callable[[_Input], dict]
+
+    def definition(self) -> dict:
+        """The tool as the Messages API takes it."""
+        return {
+            "name": self.name,
+            "description": self.description,
+            "input_schema": self.input_schema,
+        }
+
+
+def _schema(properties: dict, required: Sequence[str] = ()) -> dict:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(required),
+        "additionalProperties": False,
+    }
+
+
+_OPP_ID = {"type": "integer", "description": "An opportunity_id from an earlier result."}
+_OFFSET = {
+    "type": "integer",
+    "minimum": 0,
+    "description": "Where to start reading. Pass next_offset from a truncated result.",
+}
+
+
+def _registry() -> dict[str, Tool]:
+    tools = [
+        Tool(
+            name="list_opportunities",
+            description=(
+                "List the job opportunities in the pipeline, one row each, with how long "
+                "each has been quiet. Call this first when a question is about the "
+                "pipeline as a whole, or to find an opportunity's id. Open stages only "
+                "unless include_closed is set. Quiet = days since the last conversation "
+                "or email, or since the row was created if there has been none; a "
+                f"status change is not contact. Stages: {_status_guide()}."
+            ),
+            input_schema=_schema(
+                {
+                    "status": {
+                        "type": "string",
+                        "enum": [s.value for s in Status],
+                        "description": "Only this stage.",
+                    },
+                    "include_closed": {
+                        "type": "boolean",
+                        "description": "Include closed and parked stages too. Default false.",
+                    },
+                    "min_days_quiet": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Only opportunities quiet at least this many days.",
+                    },
+                    "has_contact": {
+                        "type": "boolean",
+                        "description": "true: someone has been in touch; false: never.",
+                    },
+                }
+            ),
+            input_model=ListOpportunitiesInput,
+            run=list_opportunities,
+        ),
+        Tool(
+            name="get_opportunity",
+            description=(
+                "One opportunity's fields, contacts, status history, and an index of its "
+                "notes (id, title, date, and how long each part is) — but no note text. "
+                "Call this when a row from list_opportunities is worth a closer look, "
+                "then read only the notes you need with get_note."
+            ),
+            input_schema=_schema({"opportunity_id": _OPP_ID}, required=["opportunity_id"]),
+            input_model=GetOpportunityInput,
+            run=get_opportunity,
+        ),
+        Tool(
+            name="get_profile",
+            description=(
+                "An index of the candidate's own documents — resume, skills, projects — "
+                "with ids and lengths but no text. Call this when a question needs the "
+                "candidate's background, then read a document with get_note."
+            ),
+            input_schema=_schema({}),
+            input_model=GetProfileInput,
+            run=get_profile,
+        ),
+        Tool(
+            name="get_note",
+            description=(
+                "One part of one note: 'summary' (an AI summary of a meeting), 'body' "
+                "(text the candidate typed or pasted), or 'transcript' (the full "
+                f"conversation). At most {TEXT_CAP} characters per call; a longer part "
+                "comes back with truncated=true and a next_offset to continue from. "
+                "Prefer summary; read a transcript only when the exact words matter."
+            ),
+            input_schema=_schema(
+                {
+                    "note_id": {"type": "integer", "description": "A note_id from an index."},
+                    "part": {"type": "string", "enum": ["summary", "body", "transcript"]},
+                    "offset": _OFFSET,
+                },
+                required=["note_id", "part"],
+            ),
+            input_model=GetNoteInput,
+            run=get_note,
+        ),
+        Tool(
+            name="get_jd",
+            description=(
+                "An opportunity's job description text, or its URL when no text was "
+                f"saved. At most {TEXT_CAP} characters per call, with truncated and "
+                "next_offset like get_note. Call this when a question turns on what the "
+                "role asks for."
+            ),
+            input_schema=_schema(
+                {"opportunity_id": _OPP_ID, "offset": _OFFSET}, required=["opportunity_id"]
+            ),
+            input_model=GetJdInput,
+            run=get_jd,
+        ),
+        Tool(
+            name="search_notes",
+            description=(
+                f"Semantic search over every conversation; returns the {SEARCH_K} closest "
+                "excerpts, each with its note_id. Call this to find where something was "
+                "said when you do not know which note it is in. Pass opportunity_id to "
+                "search one opportunity's notes only."
+            ),
+            input_schema=_schema(
+                {
+                    "query": {"type": "string", "description": "What to look for."},
+                    "opportunity_id": _OPP_ID,
+                },
+                required=["query"],
+            ),
+            input_model=SearchNotesInput,
+            run=search_notes,
+        ),
+    ]
+    return {tool.name: tool for tool in tools}
+
+
+TOOLS: dict[str, Tool] = _registry()
+
+#: Every read tool. Commit 1's runs are allowed all of them.
+READ_TOOLS: tuple[str, ...] = tuple(TOOLS)
+
+
+def definitions(allowlist: Sequence[str]) -> list[dict]:
+    """The definitions a run may see — ONLY its allowlist, in registry order.
+
+    The first of the allowlist's two layers: the model cannot choose a tool it
+    is never shown. `dispatch` is the second.
+    """
+    unknown = set(allowlist) - set(TOOLS)
+    if unknown:
+        raise ValueError(f"allowlist names unknown tools: {sorted(unknown)}")
+    return [tool.definition() for name, tool in TOOLS.items() if name in allowlist]
+
+
+# ── dispatch ──────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What one tool call produced, for the tool_result AND for the trace."""
+
+    content: str
+    is_error: bool
+    duration_ms: int
+    #: Short machine-readable reason when `is_error`; None otherwise. Kept apart
+    #: from `content` so the trace can be grouped by failure kind.
+    error: str | None = None
+
+
+def dispatch(name: str, tool_input: object, allowlist: Sequence[str]) -> Outcome:
+    """Run one tool call. NEVER raises: every failure is an error result.
+
+    The model reads an error result and adapts — tries another tool, or says it
+    cannot answer. An exception would end the run and lose every step before
+    it, which is the worse outcome for anything short of a bug in the loop.
+    """
+    started = time.monotonic()
+
+    def done(content: object, error: str | None = None) -> Outcome:
+        text = content if isinstance(content, str) else json.dumps(content, default=str)
+        elapsed = int((time.monotonic() - started) * 1000)
+        return Outcome(content=text, is_error=error is not None, duration_ms=elapsed, error=error)
+
+    if name not in allowlist:
+        # The second layer. Reached when a model names a tool it was not shown,
+        # which is rare but possible — and from Commit 3 on, different runs
+        # hold different lists.
+        return done(f"Tool '{name}' is not available in this run.", error="not_allowed")
+    tool = TOOLS.get(name)
+    if tool is None:
+        return done(f"There is no tool named '{name}'.", error="unknown_tool")
+
+    try:
+        args = tool.input_model.model_validate(tool_input)
+    except ValidationError as exc:
+        return done(f"Invalid input for {name}: {exc}", error="invalid_input")
+
+    try:
+        return done(tool.run(args))
+    except ToolError as exc:
+        return done(str(exc), error="tool_error")
+    except Exception as exc:  # noqa: BLE001 — see docstring: a result, not a crash
+        return done(f"{name} failed: {type(exc).__name__}: {exc}", error="exception")

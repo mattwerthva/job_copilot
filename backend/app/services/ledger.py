@@ -18,8 +18,20 @@ from datetime import date
 
 from app.db import query, query_one
 
+#: Days since the employer last spoke — or since the row was created, if never.
+#: `::date` casts in the session timezone, the same one `today()` and every
+#: rendered date use.
+_DAYS_QUIET = "current_date - coalesce(max(c.occurred_at), o.created_at)::date"
 
-def load(opportunity_ids: Sequence[int] = (), note_ids: Sequence[int] = ()) -> list[dict]:
+
+def load(
+    opportunity_ids: Sequence[int] = (),
+    note_ids: Sequence[int] = (),
+    *,
+    statuses: Sequence[str] | None = None,
+    min_days_quiet: int | None = None,
+    has_contact: bool | None = None,
+) -> list[dict]:
     """One row per pipeline opportunity in scope, with its contact dates.
 
     Empty on both = every pipeline opportunity. Otherwise the scoped
@@ -32,6 +44,15 @@ def load(opportunity_ids: Sequence[int] = (), note_ids: Sequence[int] = ()) -> l
     interviewing role had a week-old status change and a conversation that day.
     A follow-up is owed on the employer's silence, so status changes are left
     out on purpose.
+
+    DAYS QUIET counts from the last contact, or from `created_at` when there has
+    been none — so a bookmark nobody ever answered still ages, rather than being
+    either "never quiet" or infinitely stale. It is computed in SQL so the
+    `min_days_quiet` filter and the reported number cannot disagree.
+
+    The keyword filters exist for the agent's `list_opportunities` tool and are
+    evaluated by the database, not by a model scanning rows. Chat passes none of
+    them, and its output is pinned byte-identical (`tests/test_chat.py`).
     """
     if not opportunity_ids and not note_ids:
         where = ""
@@ -42,6 +63,18 @@ def load(opportunity_ids: Sequence[int] = (), note_ids: Sequence[int] = ()) -> l
                OR o.id IN (SELECT opportunity_id FROM notes WHERE id = ANY(%(notes)s)))
         """
         params = {"opps": list(opportunity_ids), "notes": list(note_ids)}
+
+    if statuses is not None:
+        where += " AND o.status = ANY(%(statuses)s)"
+        params["statuses"] = list(statuses)
+
+    having = []
+    if min_days_quiet is not None:
+        having.append(f"{_DAYS_QUIET} >= %(min_days_quiet)s")
+        params["min_days_quiet"] = min_days_quiet
+    if has_contact is not None:
+        having.append("max(c.occurred_at) IS " + ("NOT NULL" if has_contact else "NULL"))
+    having_sql = f"HAVING {' AND '.join(having)}" if having else ""
 
     return query(
         f"""
@@ -56,6 +89,7 @@ def load(opportunity_ids: Sequence[int] = (), note_ids: Sequence[int] = ()) -> l
                o.work_mode, o.salary, o.created_at,
                min(c.occurred_at) AS first_contact,
                max(c.occurred_at) AS last_contact,
+               {_DAYS_QUIET} AS days_quiet,
                (SELECT count(*) FROM notes n
                 WHERE n.opportunity_id = o.id AND n.dismissed_at IS NULL) AS note_count
         FROM opportunities o
@@ -63,6 +97,7 @@ def load(opportunity_ids: Sequence[int] = (), note_ids: Sequence[int] = ()) -> l
         LEFT JOIN contact c ON c.opportunity_id = o.id
         WHERE o.kind = 'pipeline' {where}
         GROUP BY o.id, co.name
+        {having_sql}
         ORDER BY o.id
         """,
         params,

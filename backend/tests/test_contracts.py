@@ -68,6 +68,8 @@ def test_enum_values_are_frozen() -> None:
     ]
     assert [s.value for s in enums.SyncStatus] == ["new", "update_available", "up_to_date"]
     assert set(enums.PIPELINE_STATUSES) | set(enums.TERMINAL_STATUSES) == set(enums.Status)
+    # A status the model can be shown must come with its meaning.
+    assert set(enums.STATUS_MEANINGS) == set(enums.Status)
     assert [s.value for s in enums.ExtractableField] == [
         "job_title",
         "location",

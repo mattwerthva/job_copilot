@@ -50,6 +50,33 @@ TERMINAL_STATUSES: tuple[Status, ...] = (
     Status.ARCHIVED,
 )
 
+#: What each status MEANS, for a model reading it. Status words are prompt text
+#: in an agent app, and a word alone misleads: `applying` reads as "still
+#: drafting". Every tool description and prompt that explains a stage renders
+#: it from here — none hard-codes a status word with a meaning — so the Commit
+#: 0d rename (`phase_e_plan.md`) edits this one place.
+#:
+#: Python only, deliberately not mirrored in `enums.ts`: no API response
+#: carries it. `test_contracts.py` requires an entry for every member.
+STATUS_MEANINGS: dict[Status, str] = {
+    Status.BOOKMARK: "saved to consider; no application sent yet",
+    Status.APPLYING: (
+        "application submitted, no human contact yet (the word is historical: "
+        "the application has already been sent)"
+    ),
+    Status.APPLIED: "a person at the company or a recruiter has been in touch; no interview yet",
+    Status.INTERVIEWING: "in interview rounds",
+    Status.NO_RESPONSE: "went quiet after applying or interviewing; stalled, not finished",
+    Status.NEGOTIATING: "an offer is being negotiated",
+    Status.ON_HOLD: "paused, by either side",
+    Status.NOT_INTERESTED: "the candidate decided not to pursue it",
+    Status.RECRUITER_LOOKING: (
+        "a recruiter is searching on the candidate's behalf; not yet a specific role"
+    ),
+    Status.NOT_SELECTED: "the company declined",
+    Status.ARCHIVED: "closed for any other reason",
+}
+
 DEFAULT_STATUS: Status = Status.BOOKMARK
 
 

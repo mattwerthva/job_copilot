@@ -1,0 +1,301 @@
+"""Tests for `app.services.agent_tools` — Phase E, Commit 1.
+
+Runs against the test database. No network: `search_notes` is tested with
+`retrieval.retrieve` replaced, because that function has its own suite and the
+thing under test here is the tool's shape, not the search.
+
+What matters, in order: the dispatcher never raises and enforces the allowlist;
+every capped result says it was capped; the index rung carries no note text;
+and nothing the model reads hard-codes a status meaning.
+"""
+
+import json
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import psycopg
+import pytest
+
+from app import db
+from app.enums import STATUS_MEANINGS, Status
+from app.services import agent_tools, ledger
+from app.services.agent_tools import TEXT_CAP, dispatch
+from app.services.retrieval import RetrievedChunk
+from tests.conftest import TEST_DATABASE_URL
+
+ALL = agent_tools.READ_TOOLS
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _apply_schema_once() -> None:
+    from app import db_migrate
+
+    db_migrate.reset()
+
+
+@pytest.fixture(autouse=True)
+def _use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import Settings
+
+    monkeypatch.setattr(db, "get_settings", lambda: Settings(database_url=TEST_DATABASE_URL))
+
+
+@pytest.fixture(autouse=True)
+def _reset_database() -> Iterator[None]:
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
+        conn.execute(
+            "TRUNCATE companies, opportunities, contacts, notes, emails, status_changes "
+            "RESTART IDENTITY CASCADE"
+        )
+    yield
+
+
+def _at(month: int, day: int) -> datetime:
+    return datetime(2026, month, day, 12, tzinfo=UTC)
+
+
+def _opportunity(company: str | None = None, kind: str = "pipeline", **columns) -> int:
+    company_id = None
+    if company:
+        row = db.execute("INSERT INTO companies (name) VALUES (%s) RETURNING id", (company,))
+        company_id = row["id"]
+    names = ["company_id", "kind", *columns]
+    row = db.execute(
+        f"INSERT INTO opportunities ({', '.join(names)}) "
+        f"VALUES ({', '.join(['%s'] * len(names))}) RETURNING id",
+        (company_id, kind, *columns.values()),
+    )
+    return row["id"]
+
+
+def _note(opportunity_id: int | None, title: str, day: int, **parts: str) -> int:
+    row = db.execute(
+        "INSERT INTO notes (opportunity_id, title, ai_summary, body, transcript, occurred_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+        (
+            opportunity_id,
+            title,
+            parts.get("summary"),
+            parts.get("body"),
+            parts.get("transcript"),
+            _at(8, day),
+        ),
+    )
+    return row["id"]
+
+
+def _call(name: str, tool_input: dict, allowlist=ALL) -> dict:
+    outcome = dispatch(name, tool_input, allowlist)
+    assert not outcome.is_error, outcome.content
+    return json.loads(outcome.content)
+
+
+# ── the dispatcher ────────────────────────────────────────────────────────────
+
+
+def test_a_tool_off_the_allowlist_is_refused_as_a_result() -> None:
+    outcome = dispatch("get_profile", {}, allowlist=["list_opportunities"])
+    assert outcome.is_error and outcome.error == "not_allowed"
+
+
+def test_an_unknown_tool_is_an_error_result() -> None:
+    outcome = dispatch("delete_everything", {}, allowlist=["delete_everything"])
+    assert outcome.is_error and outcome.error == "unknown_tool"
+
+
+def test_invalid_input_is_an_error_result_not_an_exception() -> None:
+    outcome = dispatch("get_note", {"note_id": "seven", "part": "summary"}, ALL)
+    assert outcome.is_error and outcome.error == "invalid_input"
+    outcome = dispatch("get_note", {"note_id": 1, "part": "summary", "extra": 1}, ALL)
+    assert outcome.error == "invalid_input"
+
+
+def test_a_missing_row_is_an_error_result() -> None:
+    outcome = dispatch("get_opportunity", {"opportunity_id": 999}, ALL)
+    assert outcome.is_error and outcome.error == "tool_error"
+    assert "999" in outcome.content
+
+
+def test_an_exception_inside_a_tool_is_an_error_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*args, **kwargs):
+        raise RuntimeError("voyage is down")
+
+    monkeypatch.setattr(agent_tools.retrieval, "retrieve", broken)
+    outcome = dispatch("search_notes", {"query": "kafka"}, ALL)
+    assert outcome.is_error and outcome.error == "exception"
+    assert "voyage is down" in outcome.content
+
+
+def test_definitions_show_only_the_allowlist() -> None:
+    names = [d["name"] for d in agent_tools.definitions(["get_note", "list_opportunities"])]
+    assert names == ["list_opportunities", "get_note"]  # registry order
+    with pytest.raises(ValueError):
+        agent_tools.definitions(["no_such_tool"])
+
+
+# ── the schemas the model reads ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("tool", agent_tools.TOOLS.values(), ids=lambda t: t.name)
+def test_each_schema_matches_its_input_model(tool: agent_tools.Tool) -> None:
+    """Hand-written schema, Pydantic validation — this keeps them one shape."""
+    schema = tool.input_schema
+    assert set(schema["properties"]) == set(tool.input_model.model_fields)
+    required = {n for n, f in tool.input_model.model_fields.items() if f.is_required()}
+    assert set(schema["required"]) == required
+    assert schema["additionalProperties"] is False
+
+
+def test_stages_are_described_from_the_enum() -> None:
+    """The 0d rename must edit one place: every stage and meaning comes from
+    `enums`, none is typed into a description."""
+    tool = agent_tools.TOOLS["list_opportunities"]
+    assert tool.input_schema["properties"]["status"]["enum"] == [s.value for s in Status]
+    for status, meaning in STATUS_MEANINGS.items():
+        assert f"{status.value} = {meaning}" in tool.description
+
+
+# ── list ──────────────────────────────────────────────────────────────────────
+
+
+def test_list_defaults_to_open_stages_with_days_quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger, "today", lambda: _at(8, 16).date())
+    talking = _opportunity("Acme", status="interviewing")
+    _note(talking, "screen", day=4, summary="s")
+    closed = _opportunity("Globex", status="not_selected")
+
+    result = _call("list_opportunities", {})
+    ids = [row["opportunity_id"] for row in result["opportunities"]]
+    assert ids == [talking] and closed not in ids
+    assert result["opportunities"][0]["last_contact"] == "2026-08-04"
+    assert result["as_of"] == "2026-08-16"
+
+    everything = _call("list_opportunities", {"include_closed": True})
+    assert {r["opportunity_id"] for r in everything["opportunities"]} == {talking, closed}
+
+
+def test_quiet_counts_from_creation_when_nobody_ever_replied() -> None:
+    """Days quiet is computed by the database against its own current_date, so
+    the test pins the RELATIONSHIP between filter and number, not a date."""
+    never = _opportunity("Initech", status="bookmark")
+    db.execute("UPDATE opportunities SET created_at = current_date - 20 WHERE id = %s", (never,))
+    recent = _opportunity("Acme", status="applied")
+    db.execute(
+        "INSERT INTO notes (opportunity_id, title, occurred_at) "
+        "VALUES (%s, 'call', current_date - 2)",
+        (recent,),
+    )
+
+    rows = {r["opportunity_id"]: r for r in _call("list_opportunities", {})["opportunities"]}
+    assert rows[never]["days_quiet"] == 20 and rows[never]["has_contact"] is False
+    assert rows[recent]["days_quiet"] == 2
+
+    quiet = _call("list_opportunities", {"min_days_quiet": 7})["opportunities"]
+    assert [r["opportunity_id"] for r in quiet] == [never]
+    contacted = _call("list_opportunities", {"has_contact": True})["opportunities"]
+    assert [r["opportunity_id"] for r in contacted] == [recent]
+
+
+def test_reference_rows_are_never_listed() -> None:
+    _opportunity(None, kind="reference")
+    assert _call("list_opportunities", {"include_closed": True})["count"] == 0
+
+
+# ── index ─────────────────────────────────────────────────────────────────────
+
+
+def test_get_opportunity_is_an_index_with_no_note_text() -> None:
+    opp = _opportunity("Acme", status="interviewing", jd_text="x" * 500)
+    note = _note(opp, "screen", day=4, summary="SECRET SUMMARY", transcript="t" * 9000)
+
+    result = _call("get_opportunity", {"opportunity_id": opp})
+    assert result["company"] == "Acme" and result["jd_text_chars"] == 500
+    assert result["notes"] == [
+        {
+            "note_id": note,
+            "kind": "note",
+            "title": "screen",
+            "occurred_at": "2026-08-04",
+            "summary_chars": len("SECRET SUMMARY"),
+            "body_chars": 0,
+            "transcript_chars": 9000,
+        }
+    ]
+    assert "SECRET SUMMARY" not in json.dumps(result)
+
+
+def test_get_profile_indexes_the_reference_documents() -> None:
+    reference = _opportunity(None, kind="reference")
+    resume = _note(reference, "resume", day=1, body="Backend engineer.")
+    _note(_opportunity("Acme"), "screen", day=2, summary="s")
+
+    docs = _call("get_profile", {})["documents"]
+    assert [d["note_id"] for d in docs] == [resume]
+    assert docs[0]["body_chars"] == len("Backend engineer.")
+    assert "text" not in docs[0]
+
+
+# ── detail ────────────────────────────────────────────────────────────────────
+
+
+def test_a_long_part_is_read_in_windows_that_say_so() -> None:
+    transcript = "a" * TEXT_CAP + "b" * 100
+    note = _note(_opportunity("Acme"), "loop", day=5, transcript=transcript)
+
+    first = _call("get_note", {"note_id": note, "part": "transcript"})
+    assert first["truncated"] is True and first["next_offset"] == TEXT_CAP
+    assert first["chars"] == len(transcript) and set(first["text"]) == {"a"}
+
+    rest = _call("get_note", {"note_id": note, "part": "transcript", "offset": TEXT_CAP})
+    assert rest["truncated"] is False and rest["next_offset"] is None
+    assert rest["text"] == "b" * 100
+
+
+def test_a_short_part_is_whole_and_says_so() -> None:
+    note = _note(_opportunity("Acme"), "screen", day=4, summary="short")
+    result = _call("get_note", {"note_id": note, "part": "summary"})
+    assert result["text"] == "short" and result["truncated"] is False
+
+
+def test_an_empty_part_or_a_bad_offset_is_an_error_result() -> None:
+    note = _note(_opportunity("Acme"), "screen", day=4, summary="short")
+    assert dispatch("get_note", {"note_id": note, "part": "transcript"}, ALL).is_error
+    assert dispatch("get_note", {"note_id": note, "part": "summary", "offset": 99}, ALL).is_error
+
+
+def test_get_jd_returns_text_in_windows_or_falls_back_to_the_url() -> None:
+    with_text = _opportunity("Acme", jd_text="j" * (TEXT_CAP + 1), jd_url="https://acme.example/jd")
+    result = _call("get_jd", {"opportunity_id": with_text})
+    assert result["truncated"] is True and result["jd_url"] == "https://acme.example/jd"
+
+    url_only = _opportunity("Globex", jd_url="https://globex.example/jd")
+    assert _call("get_jd", {"opportunity_id": url_only}) == {
+        "opportunity_id": url_only,
+        "jd_url": "https://globex.example/jd",
+        "jd_text": None,
+    }
+
+
+# ── search ────────────────────────────────────────────────────────────────────
+
+
+def test_search_carries_note_ids_and_narrows_to_one_opportunity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = []
+
+    def fake_retrieve(query_text, k, scope=None):
+        seen.append((query_text, k, scope))
+        return [
+            RetrievedChunk(id=1, note_id=7, opportunity_id=3, content="Kafka", similarity=0.81234)
+        ]
+
+    monkeypatch.setattr(agent_tools.retrieval, "retrieve", fake_retrieve)
+    result = _call("search_notes", {"query": "kafka", "opportunity_id": 3})
+    assert result == {
+        "results": [{"note_id": 7, "opportunity_id": 3, "similarity": 0.812, "excerpt": "Kafka"}]
+    }
+    assert seen[0][2].opportunity_ids == (3,)
+
+    _call("search_notes", {"query": "kafka"})
+    assert seen[1][2] is None

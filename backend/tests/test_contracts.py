@@ -95,6 +95,15 @@ def test_enum_values_are_frozen() -> None:
     # Not mirrored in enums.ts: no endpoint serves tasks yet (models.Task).
     assert [s.value for s in enums.TaskKind] == ["embed_note", "extract_note"]
     assert [s.value for s in enums.TaskStatus] == ["pending", "running", "done", "failed"]
+    assert [s.value for s in enums.AgentRunStatus] == [
+        "running",
+        "completed",
+        "cap_hit",
+        "max_tokens",
+        "refused",
+        "error",
+    ]
+    assert [s.value for s in enums.AgentStepKind] == ["model", "tool"]
     # Every extractable field must know which table and column it writes, or
     # accepting it raises a KeyError at the moment a human clicks the button.
     assert set(enums.FIELD_TARGETS) == set(enums.ExtractableField)

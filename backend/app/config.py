@@ -91,6 +91,16 @@ class Settings(BaseSettings):
     #: (`requirements/pipeline_ledger.md`).
     brief_prompt_version: int = 2
 
+    # --- agent runs (Phase E, Commit 1) ---
+    # Effort for each turn of the tool loop. "medium" to match the brief, as the
+    # cheaper starting point; whether a multi-step run repays `high` is a
+    # measurement for `agent_runs`, not a guess made here.
+    agent_effort: str = "medium"
+    # The hard cap on model calls per run. A run still asking for tools after
+    # this many ends as `cap_hit`, never as `completed`. How often 8 is not
+    # enough is a fact about the task, and `agent_runs` records it.
+    agent_max_iterations: int = 8
+
     # --- Voyage (embeddings; Phase C Commit 5) ---
     # Anthropic does not serve an embeddings API, so this is the one second
     # vendor in the app. Optional like every other key: the whole app boots and

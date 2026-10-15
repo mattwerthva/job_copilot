@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.routers import (
+    agent,
     brief,
     chat,
     emails,
@@ -45,6 +46,7 @@ app.include_router(granola.router)
 app.include_router(proposals.router)
 app.include_router(brief.router)
 app.include_router(chat.router)
+app.include_router(agent.router)
 
 
 @app.get("/")

@@ -230,6 +230,59 @@ def stream_text(
     )
 
 
+# ── One turn of the tool loop ────────────────────────────────────────────────
+#
+# A FOURTH SURFACE, and the first where the model decides what happens next.
+# This function is deliberately ONE turn, not the loop: the loop — iteration
+# cap, allowlist, terminal states, traces — is the lesson, so it lives in
+# `services/agent.py` where it can be read and tested without a client.
+#
+# Three choices worth stating:
+#
+#   1. THE FINAL MESSAGE IS YIELDED WHOLE, not just its text. The loop needs
+#      `stop_reason` to branch on, `usage` to trace, and `content` to append to
+#      the history UNCHANGED — tool_use blocks the results answer, and the
+#      thinking blocks the model reasons from between tool calls.
+#   2. TOP-LEVEL `cache_control`. Every iteration resends tools + system + the
+#      whole history; automatic caching moves the breakpoint to the end of each
+#      request, so iteration n reads iterations 1..n-1 from cache at 0.1x.
+#   3. NO `eager_input_streaming` on the tools. It streams large tool inputs
+#      early at the price of the API no longer validating them. These inputs
+#      are a query string and a few ids — nothing to stream early, and the
+#      validation is worth keeping.
+
+#: Per turn, caps thinking PLUS text PLUS tool-call input — the same reason the
+#: brief's cap is generous. A turn cut off here ends the run as `max_tokens`.
+AGENT_MAX_TOKENS = 16_000
+
+
+def stream_turn(
+    *,
+    system: str,
+    tools: Sequence[dict],
+    messages: Sequence,
+    http_client=None,
+) -> Iterator[str | anthropic.types.Message]:
+    """Stream one model turn. Yields text chunks, then exactly one `Message`."""
+    settings = get_settings()
+    client = build_client(http_client)
+    extra = {}
+    if settings.agent_effort:
+        extra["output_config"] = {"effort": settings.agent_effort}
+
+    with client.messages.stream(
+        model=settings.anthropic_model,
+        max_tokens=AGENT_MAX_TOKENS,
+        system=system,
+        tools=list(tools),
+        messages=list(messages),
+        cache_control={"type": "ephemeral"},
+        **extra,
+    ) as stream:
+        yield from stream.text_stream
+        yield stream.get_final_message()
+
+
 # ── The Batch API ────────────────────────────────────────────────────────────
 #
 # A DIFFERENT SDK SURFACE, not a flag on the one above. The synchronous call is

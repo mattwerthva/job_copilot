@@ -300,8 +300,10 @@ cap_hit
 
 ### Streamed
 SSE with typed frames, same conventions as the brief and corpus chat:
-`tool_call`, `tool_result`, `token`, `done`, `error`. (`token`, not `delta`, to
-match `routers/chat.py`.) The UI showing the model choose a tool is what makes
+`start`, `token`, `tool_call`, `tool_result`, `done`, `error`. (`token`, not
+`delta`, and a leading `start` carrying the run id, to match
+`routers/chat.py`.) `done` carries every terminal state, `cap_hit` included;
+`error` is reserved for a run that raised. The UI showing the model choose a tool is what makes
 the mechanism legible rather than magic.
 
 ### The first real tasks

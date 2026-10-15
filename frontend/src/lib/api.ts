@@ -8,6 +8,7 @@
 // other agents.**
 
 import type {
+  AgentRunStatus,
   ExtractableField,
   Kind,
   MeetingType,
@@ -811,6 +812,70 @@ export function estimateChatContext(body: ChatThreadCreate): Promise<ChatEstimat
  *  depends on the question, so it is a per-question choice. */
 export function listChatMessages(threadId: number): Promise<ChatMessage[]> {
   return request<ChatMessage[]>(`/chat/threads/${threadId}/messages`);
+}
+
+// ── Agent runs (Phase E, Commit 1) ──────────────────────────────────────────
+//
+// `POST /api/agent/runs` streams SSE (read with `postSse`), so there is no
+// request function here — only the shapes. The model decides which tools to
+// call; these frames are how the UI shows each decision as it happens.
+//
+//   start → (token | tool_call | tool_result)* → done | error
+//
+// A stream that ends without `done` or `error` is a failure by construction,
+// same rule as the brief and chat.
+
+/** Mirrors `AgentRunRequest` in models.py. Omit `allowlist` for every read tool. */
+export interface AgentRunRequest {
+  prompt: string;
+  allowlist?: string[];
+}
+
+export interface AgentStartFrame {
+  run_id: number;
+  allowlist: string[];
+}
+
+export interface AgentToolCallFrame {
+  iteration: number;
+  /** The `tool_use_id` — pairs this call with its `tool_result` frame. */
+  id: string;
+  name: string;
+  input: unknown;
+}
+
+/** That a tool ran and how it went — not its text, which stays in the trace. */
+export interface AgentToolResultFrame {
+  iteration: number;
+  id: string;
+  name: string;
+  is_error: boolean;
+  /** not_allowed | unknown_tool | invalid_input | tool_error | exception */
+  error: string | null;
+  chars: number;
+  duration_ms: number;
+}
+
+export interface AgentUsage {
+  /** The UNCACHED remainder, summed over every model call in the run. */
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens: number;
+  cache_creation_input_tokens: number;
+}
+
+export interface AgentDoneFrame {
+  run_id: number;
+  status: AgentRunStatus;
+  /** Model calls made. Equal to the cap when `status` is `cap_hit`. */
+  iterations: number;
+  usage: AgentUsage;
+  error: string | null;
+}
+
+export interface AgentErrorFrame {
+  run_id: number;
+  message: string;
 }
 
 export const queryKeys = {

@@ -221,3 +221,19 @@ export const PROPOSAL_SKIP_REASON_LABELS: Record<ProposalSkipReason, string> = {
   // Not supersession: identical values, so there is no winner to pick.
   already_proposed: "already proposed from another note",
 };
+
+/**
+ * How an agent run ended — the `status` on its `done` frame (Phase E, Commit 1).
+ * Mirrors `AgentRunStatus` in enums.py. `cap_hit`, `max_tokens` and `refused`
+ * are outcomes to SHOW, not errors: a run that hit its iteration cap did partial
+ * work and must never be displayed as a finished answer.
+ */
+export const AGENT_RUN_STATUSES = [
+  "running",
+  "completed",
+  "cap_hit",
+  "max_tokens",
+  "refused",
+  "error",
+] as const;
+export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];

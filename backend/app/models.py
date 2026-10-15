@@ -1061,3 +1061,18 @@ class Task(BaseModel):
     run_after: datetime
     created_at: datetime
     updated_at: datetime
+
+
+# ── Agent runs (Phase E, Commit 1) ───────────────────────────────────────────
+
+
+class AgentRunRequest(BaseModel):
+    """`POST /api/agent/runs` — start one tool-loop run, streamed back as SSE.
+
+    `allowlist` is the run's authority: the tools the model is shown, and the
+    only ones the dispatcher will run. Omitted = every read tool. An unknown
+    name is a 422 before anything is spent.
+    """
+
+    prompt: str = Field(min_length=1)
+    allowlist: list[str] | None = None

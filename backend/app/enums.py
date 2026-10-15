@@ -430,3 +430,35 @@ class TaskStatus(StrEnum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
+
+
+class AgentRunStatus(StrEnum):
+    """`agent_runs.status` — how a tool-loop run ended (Phase E, Commit 1).
+
+    Every exit from the loop writes exactly one of these; a run left RUNNING
+    means its process died mid-loop. One member per `stop_reason` that ends a
+    run, plus the two the loop itself decides:
+
+    * COMPLETED  — `end_turn`: the model said it was done.
+    * CAP_HIT    — still asking for tools after the iteration cap. Never folded
+                   into COMPLETED: that would report partial work as finished.
+    * MAX_TOKENS — the turn was cut off. Its tool calls are NOT run: a
+                   truncated tool input can still parse as a valid partial one.
+    * REFUSED    — `refusal`. Same rule: nothing from that turn is run.
+    * ERROR      — anything else: an API error, an unexpected stop reason, a
+                   bug in the loop, or the client going away mid-stream.
+    """
+
+    RUNNING = "running"
+    COMPLETED = "completed"
+    CAP_HIT = "cap_hit"
+    MAX_TOKENS = "max_tokens"
+    REFUSED = "refused"
+    ERROR = "error"
+
+
+class AgentStepKind(StrEnum):
+    """`agent_steps.kind` — a model call, or one tool call it asked for."""
+
+    MODEL = "model"
+    TOOL = "tool"

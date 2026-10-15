@@ -160,9 +160,13 @@ the processing pipeline — reasoning and the task-queue design in
   worker in `make dev`. **Closes the queue/worker decision** (`next_steps.md`
   §4). The worker derives its own tasks from `notes` (no enqueue, no separate
   reconciler) and arms each retry at claim time — `processing_pipeline.md` §7
-- ⬜ 1 — the tool loop: tiered read-only tools (list → index → detail, plus
-  search), iteration cap, per-run allowlist, every step traced. 1a backend +
-  SSE, 1b UI. Tasks: "what should I do this week?" and interview prep
+- 🔶 1 — the tool loop: tiered read-only tools (list → index → detail, plus
+  search), iteration cap, per-run allowlist, every step traced. Tasks: "what
+  should I do this week?" and interview prep
+  - ✅ 1a — backend: six read tools + dispatcher, the loop, migration `0012`
+    (`agent_runs`, `agent_steps`), `POST /api/agent/runs` (SSE)
+  - ⬜ 1b — UI that shows each tool call as it happens
+  - ⬜ first live runs of both tasks, measured from the trace
 - ⬜ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →
   `screening`. After 1, before 3
 - ⬜ 2 — write tools behind a human gate: `propose_field_change` and

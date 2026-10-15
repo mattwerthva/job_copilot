@@ -242,3 +242,8 @@ export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
  *  detail endpoint (Phase E, 1c). */
 export const AGENT_STEP_KINDS = ["model", "tool"] as const;
 export type AgentStepKind = (typeof AGENT_STEP_KINDS)[number];
+
+/** `briefs.status` — mirrors `BriefStatus` (migration 0013). Only `completed`
+ *  is ever shown as the latest brief. */
+export const BRIEF_STATUSES = ["running", "completed", "error"] as const;
+export type BriefStatus = (typeof BRIEF_STATUSES)[number];

@@ -24,6 +24,7 @@ from app.enums import (
     DEFAULT_OPPORTUNITY_KIND,
     AgentRunStatus,
     AgentStepKind,
+    BriefStatus,
     DropReason,
     ExtractableField,
     Kind,
@@ -1134,3 +1135,54 @@ class AgentRunDetail(AgentRunOut):
     """`GET /api/agent/runs/{id}` — a run and every step, in order."""
 
     steps: list[AgentStepOut]
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Stored prep briefs (migration 0013)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class BriefChanges(BaseModel):
+    """What has moved on the opportunity since a brief was written.
+
+    Computed at read time against the brief's fingerprints, so "stale" is a
+    measured claim rather than a guess from timestamps. All zero means the brief
+    was built from exactly what the tracker holds now (profile aside).
+    """
+
+    notes_added: int = 0
+    notes_changed: int = 0
+    notes_removed: int = 0
+    emails_added: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.notes_added + self.notes_changed + self.notes_removed + self.emails_added
+
+
+class BriefOut(BaseModel):
+    """One `briefs` row, text included — `GET /api/opportunities/{id}/briefs`.
+
+    Text rides along because a brief is a few thousand characters and an
+    opportunity has a handful: one request beats a list-then-fetch pair.
+    `input_tokens` is the UNCACHED remainder; the prompt read is that plus both
+    cache columns.
+    """
+
+    id: int
+    opportunity_id: int
+    status: BriefStatus
+    text: str
+    model: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cache_read_input_tokens: int | None = None
+    cache_creation_input_tokens: int | None = None
+    notes_read: int
+    emails_read: int
+    dropped_transcripts: list[int]
+    estimated_tokens: int
+    error: str | None = None
+    created_at: datetime
+    finished_at: datetime | None = None
+    changes_since: BriefChanges

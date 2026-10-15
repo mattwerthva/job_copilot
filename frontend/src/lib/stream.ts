@@ -109,6 +109,8 @@ export interface StreamUsage {
 
 /** `start` frame payload — what went into the context. */
 export interface StreamStart {
+  /** The `briefs` row this stream is being recorded into. */
+  brief_id: number;
   notes: number;
   profile_documents: number;
   dropped_transcripts: number[];

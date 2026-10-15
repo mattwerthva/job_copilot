@@ -204,7 +204,26 @@ def _route_client(monkeypatch: pytest.MonkeyPatch, events) -> TestClient:
     )
     monkeypatch.setattr(brief_router.brief_service, "assemble", lambda _id: ctx)
     monkeypatch.setattr(brief_router.anthropic_client, "stream_text", events)
+    _stub_history(monkeypatch)
     return TestClient(app)
+
+
+#: What the route asked `brief_history` to record, newest last. The store
+#: itself is tested against Postgres in `test_brief_history.py`; here only the
+#: route's half of the contract — what it records, and when — is under test.
+_RECORDED: list[dict] = []
+
+
+def _stub_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    _RECORDED.clear()
+    monkeypatch.setattr(brief_router.brief_history, "open_brief", lambda _ctx, _est: 7)
+
+    def finish(brief_id, status, text, usage=None, error=None):
+        _RECORDED.append(
+            {"id": brief_id, "status": status, "text": text, "usage": usage, "error": error}
+        )
+
+    monkeypatch.setattr(brief_router.brief_history, "finish_brief", finish)
 
 
 def test_route_emits_start_tokens_and_done(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -219,6 +238,11 @@ def test_route_emits_start_tokens_and_done(monkeypatch: pytest.MonkeyPatch) -> N
     assert [name for name, _ in frames] == ["start", "token", "done"]
     assert frames[1][1]["text"] == "Round 3 with this company"
     assert frames[2][1]["input_tokens"] == 57_000
+    assert frames[0][1]["brief_id"] == 7
+    [record] = _RECORDED
+    assert record["status"] == "completed"
+    assert record["text"] == "Round 3 with this company"
+    assert record["usage"]["input_tokens"] == 57_000
 
 
 def test_a_failure_mid_stream_is_a_frame_and_not_a_500(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -245,6 +269,33 @@ def test_a_failure_mid_stream_is_a_frame_and_not_a_500(monkeypatch: pytest.Monke
     assert "done" not in [name for name, _ in frames], (
         "no done frame — which is how the client knows this failed"
     )
+    [record] = _RECORDED
+    assert record["status"] == "error"
+    assert record["text"] == "half an answer", "partial text is kept — it was paid for"
+    assert "upstream went away" in record["error"]
+
+
+def test_a_stream_abandoned_mid_answer_is_closed_as_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A closed tab or the stop button. The generator is closed at a yield; the
+    row must not stay `running`, and must never become the latest brief."""
+
+    def fake(**_kwargs):
+        yield "first"
+        yield "second"
+        yield anthropic_client.StreamedText("claude-opus-5", 1, 1, 0, 0)
+
+    _route_client(monkeypatch, fake)  # installs the stubs
+    events = brief_router._brief_events(1)
+    next(events)  # start
+    next(events)  # token "first"
+    events.close()
+
+    [record] = _RECORDED
+    assert record["status"] == "error"
+    assert record["error"] == "consumer went away"
+    assert record["text"] == "first"
 
 
 def test_unknown_opportunity_404s_before_the_stream_opens(monkeypatch: pytest.MonkeyPatch) -> None:

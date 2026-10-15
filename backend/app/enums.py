@@ -462,3 +462,16 @@ class AgentStepKind(StrEnum):
 
     MODEL = "model"
     TOOL = "tool"
+
+
+class BriefStatus(StrEnum):
+    """`briefs.status` — how one prep-brief attempt ended (migration 0013).
+
+    Only COMPLETED is ever shown as the latest brief. ERROR covers an API
+    failure mid-stream and the client going away; a row left RUNNING means the
+    process died while writing it.
+    """
+
+    RUNNING = "running"
+    COMPLETED = "completed"
+    ERROR = "error"

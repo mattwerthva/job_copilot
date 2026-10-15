@@ -104,6 +104,7 @@ def test_enum_values_are_frozen() -> None:
         "error",
     ]
     assert [s.value for s in enums.AgentStepKind] == ["model", "tool"]
+    assert [s.value for s in enums.BriefStatus] == ["running", "completed", "error"]
     # Every extractable field must know which table and column it writes, or
     # accepting it raises a KeyError at the moment a human clicks the button.
     assert set(enums.FIELD_TARGETS) == set(enums.ExtractableField)

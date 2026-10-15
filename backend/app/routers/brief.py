@@ -35,7 +35,10 @@ from fastapi.responses import StreamingResponse
 
 from app import anthropic_client
 from app.config import get_settings
+from app.enums import BriefStatus
+from app.models import BriefOut
 from app.services import brief as brief_service
+from app.services import brief_history
 
 router = APIRouter(prefix="/api", tags=["brief"])
 
@@ -53,6 +56,11 @@ def _brief_events(opportunity_id: int) -> Iterator[str]:
         return
 
     rendered = brief_service.render(ctx)
+    # Opened before the first frame, so every attempt that could spend money is
+    # on record — including one whose tab closes after the first token.
+    brief_id = brief_history.open_brief(ctx, rendered.token_estimate)
+    text: list[str] = []
+    finished = False
 
     # Surfaced BEFORE the answer, not after: if the oversize guard dropped
     # transcripts, the reader needs to know that while reading, not once they
@@ -60,6 +68,7 @@ def _brief_events(opportunity_id: int) -> Iterator[str]:
     yield _frame(
         "start",
         {
+            "brief_id": brief_id,
             "notes": len(ctx.notes),
             "profile_documents": len(ctx.profile),
             "dropped_transcripts": ctx.dropped_transcripts,
@@ -74,8 +83,14 @@ def _brief_events(opportunity_id: int) -> Iterator[str]:
             volatile=rendered.opportunity,
         ):
             if isinstance(chunk, anthropic_client.StreamedText):
-                yield _frame("done", chunk._asdict())
+                usage = chunk._asdict()
+                # Stored before the frame goes out: by the time the client
+                # refetches on `done`, the row already reads completed.
+                brief_history.finish_brief(brief_id, BriefStatus.COMPLETED, "".join(text), usage)
+                finished = True
+                yield _frame("done", usage)
             else:
+                text.append(chunk)
                 yield _frame("token", {"text": chunk})
     except Exception as exc:  # noqa: BLE001 — see below
         # Deliberately broad, and deliberately not re-raised. The status line is
@@ -83,7 +98,25 @@ def _brief_events(opportunity_id: int) -> Iterator[str]:
         # indistinguishable to the client from a completed short answer. An
         # `error` frame is the only way to say "this failed" once a 200 is
         # committed.
-        yield _frame("error", {"message": f"{type(exc).__name__}: {exc}"})
+        message = f"{type(exc).__name__}: {exc}"
+        brief_history.finish_brief(brief_id, BriefStatus.ERROR, "".join(text), error=message)
+        finished = True
+        yield _frame("error", {"message": message})
+    finally:
+        # Reached unfinished only when the consumer stopped reading — a closed
+        # tab or the stop button. Closed as an error so it never reads
+        # `running` forever, and never counts as the latest brief.
+        if not finished:
+            brief_history.finish_brief(
+                brief_id, BriefStatus.ERROR, "".join(text), error="consumer went away"
+            )
+
+
+@router.get("/opportunities/{opportunity_id}/briefs", response_model=list[BriefOut])
+def list_briefs(opportunity_id: int) -> list[BriefOut]:
+    """Every brief written for this opportunity, newest first, each with what
+    has changed on the opportunity since. Reading one back spends nothing."""
+    return brief_history.list_briefs(opportunity_id)
 
 
 @router.post("/opportunities/{opportunity_id}/brief")

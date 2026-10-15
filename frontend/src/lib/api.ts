@@ -10,6 +10,7 @@
 import type {
   AgentRunStatus,
   AgentStepKind,
+  BriefStatus,
   ExtractableField,
   Kind,
   MeetingType,
@@ -936,6 +937,44 @@ export interface AgentErrorFrame {
   message: string;
 }
 
+// ── Stored prep briefs (migration 0013) ─────────────────────────────────────
+// The brief itself still streams (`useBriefStream`); this is the record of
+// every one written, read back so a visit does not have to pay for a new one.
+
+/** Mirrors `BriefChanges` — what moved on the opportunity since a brief. */
+export interface BriefChanges {
+  notes_added: number;
+  notes_changed: number;
+  notes_removed: number;
+  emails_added: number;
+}
+
+/** Mirrors `BriefOut`. `input_tokens` is the uncached remainder. */
+export interface Brief {
+  id: number;
+  opportunity_id: number;
+  status: BriefStatus;
+  text: string;
+  model: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_input_tokens: number | null;
+  cache_creation_input_tokens: number | null;
+  notes_read: number;
+  emails_read: number;
+  dropped_transcripts: number[];
+  estimated_tokens: number;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+  changes_since: BriefChanges;
+}
+
+/** Newest first, failures included. */
+export function listBriefs(opportunityId: number): Promise<Brief[]> {
+  return request<Brief[]>(`/opportunities/${opportunityId}/briefs`);
+}
+
 export const queryKeys = {
   health: ["health"] as const,
   opportunities: (params?: {
@@ -952,6 +991,7 @@ export const queryKeys = {
   funnel: ["funnel"] as const,
   inbox: (params?: { include_dismissed?: boolean }) => ["granola-inbox", params ?? {}] as const,
   chatThreads: ["chat-threads"] as const,
+  briefs: (opportunityId: number) => ["briefs", opportunityId] as const,
   agentRuns: ["agent-runs"] as const,
   agentRun: (id: number) => ["agent-run", id] as const,
   chatMessages: (id: number) => ["chat-messages", id] as const,

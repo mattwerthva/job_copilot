@@ -565,6 +565,41 @@ Most of E has no such control, and saying so is better than inventing one. What
   accepted / 4 rejected. A sharply worse rate means the agent is proposing from
   weaker evidence than a single-note extraction does.
 
+### Measured: interview prep, agent vs brief (2026-10-15)
+
+One opportunity, both paths. It is a hard case on purpose: two open roles at the
+same employer, with the conversations not always clear about which one they
+meant. Prices are list ($5 / $25 per M; cache write 1.25x, read 0.1x).
+
+| | agent run 2 | Phase C brief |
+|---|---|---|
+| model calls | 7 | 1 |
+| wall time | 42s | 53s |
+| tokens read | 101.5K (76.3K from cache) | 60.2K (none from cache) |
+| tokens written | 2,800 | 3,714 |
+| cost | **$0.27** | **$0.42** |
+| what it read | opportunity, summaries, profile, one 19.6K-char pipeline list | all 7 transcripts in full, profile |
+
+- **The loop was cheaper despite reading more tokens.** Its history is cached, so
+  each re-read costs a tenth. The brief's prompt is mostly the per-opportunity
+  part, which comes after the cache breakpoint by design, and its cached profile
+  prefix had expired, so this run paid to write it again.
+- **The brief's estimate ran 15% low:** 51.0K estimated against 60.2K actual.
+  `TOKENS_PER_CHAR` (0.313) was measured on the whole corpus; transcript-heavy
+  input runs higher.
+- **Quality: both useful, aligned, different emphasis** (the maintainer's
+  read). The agent answered the question it was asked: how the last round went
+  and how to handle it in the next one, with more analysis of the two-roles
+  confusion. The brief was a where-are-we account. Neither was wrong. The agent
+  got there without reading a transcript, so at this size summaries are enough
+  for prep and the transcripts mainly cost money.
+- **One wasted read:** finding the opportunity by employer meant
+  `list_opportunities(include_closed=true)`, 19.6K chars. A `company` filter
+  removes it.
+
+The brief is stored (`briefs`, migration 0013), so this comparison can be
+re-read rather than re-run.
+
 ---
 
 ## Verification (every commit)

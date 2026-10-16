@@ -170,8 +170,14 @@ the processing pipeline — reasoning and the task-queue design in
     live run
   - ✅ first live run, "this week": 6 model calls, `completed`, ~$0.20, 38s;
     read 5 of 49 opportunities, summaries only, no transcripts
-  - ⬜ interview prep run, measured against the Phase C brief on the same
-    opportunity
+  - ✅ interview prep run, measured against the Phase C brief on the same
+    opportunity: agent $0.27 / 7 calls / 42s from summaries; brief $0.42 / 1
+    call / 53s from every transcript. Both useful, different emphasis
+    ([`phase_e_plan.md`](./phase_e_plan.md) § Measurement). Briefs are now
+    stored with a fingerprint of what they read (migration `0013`), so the
+    comparison survives the page
+  - ⬜ `company` filter on `list_opportunities` — the prep run read the whole
+    pipeline list (19.6K chars) to find one employer
   - ✅ 1c — run history: list past runs, open one to replay its steps — with
     each tool result's text and each model call's tokens, which live hides
 - ⬜ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →

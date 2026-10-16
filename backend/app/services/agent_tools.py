@@ -113,6 +113,7 @@ class ListOpportunitiesInput(_Input):
     include_closed: bool = False
     min_days_quiet: int | None = Field(default=None, ge=0)
     has_contact: bool | None = None
+    company: str | None = Field(default=None, min_length=1)
 
 
 def list_opportunities(args: ListOpportunitiesInput) -> dict:
@@ -123,7 +124,10 @@ def list_opportunities(args: ListOpportunitiesInput) -> dict:
     else:
         statuses = [s.value for s in PIPELINE_STATUSES]
     rows = ledger.load(
-        statuses=statuses, min_days_quiet=args.min_days_quiet, has_contact=args.has_contact
+        statuses=statuses,
+        min_days_quiet=args.min_days_quiet,
+        has_contact=args.has_contact,
+        company=args.company,
     )
     return {
         "as_of": _iso(ledger.today()),
@@ -359,6 +363,15 @@ def _registry() -> dict[str, Tool]:
                     "has_contact": {
                         "type": "boolean",
                         "description": "true: someone has been in touch; false: never.",
+                    },
+                    "company": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": (
+                            "Only employers whose name contains this, case-insensitive. "
+                            "Use it to find one company's roles instead of listing the "
+                            "whole pipeline; add include_closed to see its closed roles too."
+                        ),
                     },
                 }
             ),

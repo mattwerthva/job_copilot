@@ -31,6 +31,7 @@ def load(
     statuses: Sequence[str] | None = None,
     min_days_quiet: int | None = None,
     has_contact: bool | None = None,
+    company: str | None = None,
 ) -> list[dict]:
     """One row per pipeline opportunity in scope, with its contact dates.
 
@@ -67,6 +68,14 @@ def load(
     if statuses is not None:
         where += " AND o.status = ANY(%(statuses)s)"
         params["statuses"] = list(statuses)
+
+    if company is not None:
+        # Substring, case-insensitive: the model has a name from the user's
+        # sentence ("prep me for Acme"), not the stored spelling. LIKE's own
+        # wildcards are escaped so a name with `%` or `_` matches literally.
+        escaped = company.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        where += " AND co.name ILIKE %(company)s"
+        params["company"] = f"%{escaped}%"
 
     having = []
     if min_days_quiet is not None:

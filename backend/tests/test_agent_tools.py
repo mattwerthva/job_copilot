@@ -57,7 +57,12 @@ def _at(month: int, day: int) -> datetime:
 def _opportunity(company: str | None = None, kind: str = "pipeline", **columns) -> int:
     company_id = None
     if company:
-        row = db.execute("INSERT INTO companies (name) VALUES (%s) RETURNING id", (company,))
+        # Upsert: two roles at one employer share its row, as in the app.
+        row = db.execute(
+            "INSERT INTO companies (name) VALUES (%s) "
+            "ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+            (company,),
+        )
         company_id = row["id"]
     names = ["company_id", "kind", *columns]
     row = db.execute(
@@ -194,6 +199,25 @@ def test_quiet_counts_from_creation_when_nobody_ever_replied() -> None:
     assert [r["opportunity_id"] for r in quiet] == [never]
     contacted = _call("list_opportunities", {"has_contact": True})["opportunities"]
     assert [r["opportunity_id"] for r in contacted] == [recent]
+
+
+def test_company_narrows_by_name_substring_and_composes_with_stages() -> None:
+    """Run 2 read the whole 19.6K-char pipeline list to find one employer. The
+    filter is a substring because the model has the user's spelling, not ours."""
+    acme_open = _opportunity("Acme Robotics", status="interviewing")
+    acme_closed = _opportunity("Acme Robotics", status="not_selected")
+    _opportunity("Globex", status="interviewing")
+
+    open_only = _call("list_opportunities", {"company": "acme"})["opportunities"]
+    assert [r["opportunity_id"] for r in open_only] == [acme_open]
+    both = _call("list_opportunities", {"company": "ACME", "include_closed": True})
+    assert {r["opportunity_id"] for r in both["opportunities"]} == {acme_open, acme_closed}
+
+
+def test_company_wildcards_match_literally() -> None:
+    _opportunity("Initech", status="interviewing")
+    assert _call("list_opportunities", {"company": "%"})["count"] == 0
+    assert _call("list_opportunities", {"company": "_nitech"})["count"] == 0
 
 
 def test_reference_rows_are_never_listed() -> None:

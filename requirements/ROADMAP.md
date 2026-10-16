@@ -176,10 +176,17 @@ the processing pipeline — reasoning and the task-queue design in
     ([`phase_e_plan.md`](./phase_e_plan.md) § Measurement). Briefs are now
     stored with a fingerprint of what they read (migration `0013`), so the
     comparison survives the page
-  - ⬜ `company` filter on `list_opportunities` — the prep run read the whole
+  - ✅ `company` filter on `list_opportunities` — the prep run read the whole
     pipeline list (19.6K chars) to find one employer
   - ✅ 1c — run history: list past runs, open one to replay its steps — with
     each tool result's text and each model call's tokens, which live hides
+  - ⬜ 1d — interview prep from the opportunity page. Today the agent has to
+    find the opportunity from a name in the prompt, which is ambiguous: of 92
+    pipeline rows, 9 have no company, 18 have no or a TBD title, and one
+    employer can hold two open roles. Started from the opportunity, the id is
+    known, so it goes into the run as fact and there is nothing to resolve.
+    Same loop, tools and trace; the run records its `opportunity_id` so the
+    page can list its own past prep runs next to its stored briefs
 - ⬜ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →
   `screening`. After 1, before 3
 - ⬜ 2 — write tools behind a human gate: `propose_field_change` and

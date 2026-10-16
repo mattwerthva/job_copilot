@@ -32,8 +32,8 @@ def test_enum_values_are_frozen() -> None:
     """Mirror of frontend/src/lib/enums.ts. Change both files or neither."""
     assert [s.value for s in enums.Status] == [
         "bookmark",
-        "applying",
         "applied",
+        "screening",
         "interviewing",
         "no_response",
         "negotiating",
@@ -45,8 +45,8 @@ def test_enum_values_are_frozen() -> None:
     ]
     assert [s.value for s in enums.PIPELINE_STATUSES] == [
         "bookmark",
-        "applying",
         "applied",
+        "screening",
         "interviewing",
         "no_response",
     ]
@@ -176,7 +176,7 @@ def test_timeline_union_parses_by_discriminator() -> None:
                 "id": 4,
                 "opportunity_id": 7,
                 "from_status": "bookmark",
-                "to_status": "applying",
+                "to_status": "applied",
                 "changed_at": when,
             },
         }

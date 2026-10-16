@@ -117,9 +117,9 @@ def seed() -> None:
 
         for frm, to, when in [
             (None, "bookmark", _days_ago(21)),
-            ("bookmark", "applying", _days_ago(18)),
-            ("applying", "applied", _days_ago(16)),
-            ("applied", "interviewing", _days_ago(6)),
+            ("bookmark", "applied", _days_ago(18)),
+            ("applied", "screening", _days_ago(16)),
+            ("screening", "interviewing", _days_ago(6)),
         ]:
             conn.execute(
                 """INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at)
@@ -217,8 +217,8 @@ def seed() -> None:
         ).fetchone()["id"]
         for frm, to, when in [
             (None, "bookmark", _days_ago(45)),
-            ("bookmark", "applied", _days_ago(40)),
-            ("applied", "not_selected", _days_ago(30)),
+            ("bookmark", "screening", _days_ago(40)),
+            ("screening", "not_selected", _days_ago(30)),
         ]:
             conn.execute(
                 """INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at)

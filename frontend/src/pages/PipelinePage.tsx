@@ -89,7 +89,7 @@ const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
     location: "Hybrid — Austin",
     work_mode: "hybrid",
     excitement: 3,
-    status: "applied",
+    status: "screening",
     source: "job_board",
     primary_contact_id: null,
     notes: null,
@@ -127,8 +127,8 @@ const MOCK_OPPORTUNITIES: OpportunityListItem[] = [
 const MOCK_FUNNEL: Funnel = {
   pipeline: [
     { status: "bookmark", count: 1 },
-    { status: "applying", count: 0 },
-    { status: "applied", count: 1 },
+    { status: "applied", count: 0 },
+    { status: "screening", count: 1 },
     { status: "interviewing", count: 1 },
     { status: "no_response", count: 0 },
   ],

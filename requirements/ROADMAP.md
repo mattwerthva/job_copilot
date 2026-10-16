@@ -180,8 +180,9 @@ the processing pipeline — reasoning and the task-queue design in
     pipeline list (19.6K chars) to find one employer
   - ✅ 1c — run history: list past runs, open one to replay its steps — with
     each tool result's text and each model call's tokens, which live hides
-- ⬜ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →
-  `screening`. After 1, before 3
+- ✅ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →
+  `screening` (migration `0014`, order-tested; CHANGELOG says how to read older
+  docs)
 - ⬜ 2 — write tools behind a human gate: `propose_field_change` and
   `suggest_action` (`agent_suggestions`) — the agent cannot change pipeline
   state by construction

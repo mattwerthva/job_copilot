@@ -12,7 +12,14 @@ a framework that abstracts it (`requirements/next_steps.md` §6).
 
 ## Unreleased
 
-*(nothing yet — Phase D begins here)*
+*Phase E (agents) is in progress; its status is in
+[`requirements/ROADMAP.md`](requirements/ROADMAP.md). Phase D is deferred.*
+
+- **Stage rename (migration 0014).** `applying` → `applied`, `applied` →
+  `screening`. **Reading older material:** in docs, commit messages and the
+  Phase C/D eval sheets from before 2026-10-15, `applied` means today's
+  `screening` (a human has been in touch) and `applying` means today's
+  `applied` (submitted, no contact yet). Those texts are not rewritten.
 
 ---
 

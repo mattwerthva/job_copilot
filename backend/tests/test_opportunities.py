@@ -116,11 +116,11 @@ def test_two_unknown_employers_stay_independent():
 
 
 def test_create_logs_initial_status_when_non_default():
-    opp = svc.create_opportunity(OpportunityCreate(company_name="Helix", status=Status.APPLYING))
+    opp = svc.create_opportunity(OpportunityCreate(company_name="Helix", status=Status.APPLIED))
     history = svc.list_status_changes(opp.id)
     assert len(history) == 1
     assert history[0].from_status is None
-    assert history[0].to_status == Status.APPLYING
+    assert history[0].to_status == Status.APPLIED
 
 
 def test_get_opportunity_returns_none_for_unknown_id():
@@ -167,12 +167,12 @@ def test_update_opportunity_absent_field_is_untouched_via_router_payload():
 
 def test_update_opportunity_status_change_logs_status_changes():
     created = svc.create_opportunity(OpportunityCreate(company_name="Soylent"))
-    svc.update_opportunity(created.id, OpportunityUpdate(status=Status.APPLYING))
+    svc.update_opportunity(created.id, OpportunityUpdate(status=Status.APPLIED))
     history = svc.list_status_changes(created.id)
     assert len(history) == 2
     # newest first
     assert history[0].from_status == Status.BOOKMARK
-    assert history[0].to_status == Status.APPLYING
+    assert history[0].to_status == Status.APPLIED
     assert history[1].from_status is None
     assert history[1].to_status == Status.BOOKMARK
 
@@ -402,8 +402,8 @@ def test_funnel_counts_zero_filled_and_ordered():
     funnel = svc.funnel_counts()
     assert [b.status for b in funnel.pipeline] == [
         Status.BOOKMARK,
-        Status.APPLYING,
         Status.APPLIED,
+        Status.SCREENING,
         Status.INTERVIEWING,
         Status.NO_RESPONSE,
     ]
@@ -423,13 +423,13 @@ def test_funnel_counts_zero_filled_and_ordered():
 def test_funnel_counts_correct():
     svc.create_opportunity(OpportunityCreate(company_name="A", status=Status.BOOKMARK))
     svc.create_opportunity(OpportunityCreate(company_name="B", status=Status.BOOKMARK))
-    svc.create_opportunity(OpportunityCreate(company_name="C", status=Status.APPLYING))
+    svc.create_opportunity(OpportunityCreate(company_name="C", status=Status.APPLIED))
     svc.create_opportunity(OpportunityCreate(company_name="D", status=Status.ARCHIVED))
 
     funnel = svc.funnel_counts()
     by_status = {b.status: b.count for b in funnel.pipeline + funnel.other}
     assert by_status[Status.BOOKMARK] == 2
-    assert by_status[Status.APPLYING] == 1
+    assert by_status[Status.APPLIED] == 1
     assert by_status[Status.ARCHIVED] == 1
     assert funnel.pipeline_total == 3
     assert funnel.other_total == 1
@@ -483,9 +483,9 @@ def test_router_patch_distinguishes_absent_from_null():
 
 def test_router_patch_status_change_is_logged():
     created = client.post("/api/opportunities", json={"company_name": "Status Co"}).json()
-    res = client.patch(f"/api/opportunities/{created['id']}", json={"status": "applying"})
+    res = client.patch(f"/api/opportunities/{created['id']}", json={"status": "applied"})
     assert res.status_code == 200
-    assert res.json()["status"] == "applying"
+    assert res.json()["status"] == "applied"
     history = svc.list_status_changes(created["id"])
     assert len(history) == 2
 

@@ -183,7 +183,7 @@ def test_status_changes_and_contacts_are_included() -> None:
     db.execute(
         "INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at) "
         "VALUES (%s, %s, %s, %s)",
-        (opp, "bookmark", "applied", _at(2)),
+        (opp, "bookmark", "screening", _at(2)),
     )
     contact = db.execute("INSERT INTO contacts (name) VALUES (%s) RETURNING id", ("Sam Ortiz",))
     assert contact is not None
@@ -194,7 +194,7 @@ def test_status_changes_and_contacts_are_included() -> None:
 
     ctx = brief.assemble(opp)
     assert ctx is not None
-    assert [sc.to_status for sc in ctx.status_changes] == ["bookmark", "applied"]
+    assert [sc.to_status for sc in ctx.status_changes] == ["bookmark", "screening"]
     assert [c.name for c in ctx.contacts] == ["Sam Ortiz"]
 
 

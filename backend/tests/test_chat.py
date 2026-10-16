@@ -220,7 +220,7 @@ def test_status_changes_are_not_contact_but_emails_are() -> None:
     _note(opp, "screen", day=1)
     db.execute(
         "INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at) "
-        "VALUES (%s, 'applied', 'interviewing', %s)",
+        "VALUES (%s, 'screening', 'interviewing', %s)",
         (opp, _at(8, 15)),
     )
     db.execute(
@@ -321,7 +321,7 @@ def _golden_corpus() -> tuple[int, int]:
     db.execute("UPDATE notes SET dismissed_at = %s WHERE id = %s", (_at(8, 15), dismissed))
 
     emailed = _opportunity("Globex")
-    _set(emailed, status="applied", created_at=_at(7, 25))
+    _set(emailed, status="screening", created_at=_at(7, 25))
     _note(emailed, "recruiter call", day=2)
     db.execute(
         "INSERT INTO emails (opportunity_id, subject, occurred_at) VALUES (%s, 'next steps', %s)",
@@ -329,7 +329,7 @@ def _golden_corpus() -> tuple[int, int]:
     )
     db.execute(
         "INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at) "
-        "VALUES (%s, 'applying', 'applied', %s)",
+        "VALUES (%s, 'applied', 'screening', %s)",
         (emailed, _at(8, 15)),
     )
 

@@ -16,8 +16,8 @@ class Status(StrEnum):
 
     # --- pipeline (funnel columns, in this order) ---
     BOOKMARK = "bookmark"
-    APPLYING = "applying"
     APPLIED = "applied"
+    SCREENING = "screening"
     INTERVIEWING = "interviewing"
     NO_RESPONSE = "no_response"
 
@@ -33,8 +33,8 @@ class Status(StrEnum):
 #: Funnel columns, left → right. Order is meaningful — the UI renders it as-is.
 PIPELINE_STATUSES: tuple[Status, ...] = (
     Status.BOOKMARK,
-    Status.APPLYING,
     Status.APPLIED,
+    Status.SCREENING,
     Status.INTERVIEWING,
     Status.NO_RESPONSE,
 )
@@ -51,20 +51,17 @@ TERMINAL_STATUSES: tuple[Status, ...] = (
 )
 
 #: What each status MEANS, for a model reading it. Status words are prompt text
-#: in an agent app, and a word alone misleads: `applying` reads as "still
+#: in an agent app, and a word alone misleads: before Commit 0d (migration
+#: 0014) the submitted stage was called `applying`, which reads as "still
 #: drafting". Every tool description and prompt that explains a stage renders
-#: it from here — none hard-codes a status word with a meaning — so the Commit
-#: 0d rename (`phase_e_plan.md`) edits this one place.
+#: it from here — none hard-codes a status word with a meaning.
 #:
 #: Python only, deliberately not mirrored in `enums.ts`: no API response
 #: carries it. `test_contracts.py` requires an entry for every member.
 STATUS_MEANINGS: dict[Status, str] = {
     Status.BOOKMARK: "saved to consider; no application sent yet",
-    Status.APPLYING: (
-        "application submitted, no human contact yet (the word is historical: "
-        "the application has already been sent)"
-    ),
-    Status.APPLIED: "a person at the company or a recruiter has been in touch; no interview yet",
+    Status.APPLIED: "application submitted, no human contact yet",
+    Status.SCREENING: "a person at the company or a recruiter has been in touch; no interview yet",
     Status.INTERVIEWING: "in interview rounds",
     Status.NO_RESPONSE: "went quiet after applying or interviewing; stalled, not finished",
     Status.NEGOTIATING: "an offer is being negotiated",

@@ -111,7 +111,7 @@ export function buildMockOpportunityDetail(id: number): OpportunityDetail {
     id: -1,
     opportunity_id: id,
     from_status: "bookmark",
-    to_status: "applying",
+    to_status: "applied",
     changed_at: daysAgoIso(4, 8),
   };
 
@@ -157,7 +157,7 @@ export function buildMockOpportunityDetail(id: number): OpportunityDetail {
     location: "Remote (US)",
     work_mode: "remote",
     excitement: 4,
-    status: "applying",
+    status: "applied",
     source: "recruiter",
     primary_contact_id: primaryContact.id,
     notes: "Mock opportunity — backend not implemented yet (501s), showing local sample data.",

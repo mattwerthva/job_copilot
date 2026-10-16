@@ -184,7 +184,7 @@ def test_quiet_counts_from_creation_when_nobody_ever_replied() -> None:
     the test pins the RELATIONSHIP between filter and number, not a date."""
     never = _opportunity("Initech", status="bookmark")
     db.execute("UPDATE opportunities SET created_at = current_date - 20 WHERE id = %s", (never,))
-    recent = _opportunity("Acme", status="applied")
+    recent = _opportunity("Acme", status="screening")
     db.execute(
         "INSERT INTO notes (opportunity_id, title, occurred_at) "
         "VALUES (%s, 'call', current_date - 2)",

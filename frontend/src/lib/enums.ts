@@ -15,8 +15,8 @@
 /** Funnel columns, left → right. Order is meaningful; render as-is. */
 export const PIPELINE_STATUSES = [
   "bookmark",
-  "applying",
   "applied",
+  "screening",
   "interviewing",
   "no_response",
 ] as const;
@@ -46,8 +46,8 @@ export function isTerminal(status: Status): boolean {
 /** Human labels for the funnel bar, grid and status dropdowns. */
 export const STATUS_LABELS: Record<Status, string> = {
   bookmark: "Bookmark",
-  applying: "Applying",
   applied: "Applied",
+  screening: "Screening",
   interviewing: "Interviewing",
   negotiating: "Negotiating",
   on_hold: "On hold",

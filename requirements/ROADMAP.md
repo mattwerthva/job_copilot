@@ -160,7 +160,7 @@ the processing pipeline — reasoning and the task-queue design in
   worker in `make dev`. **Closes the queue/worker decision** (`next_steps.md`
   §4). The worker derives its own tasks from `notes` (no enqueue, no separate
   reconciler) and arms each retry at claim time — `processing_pipeline.md` §7
-- 🔶 1 — the tool loop: tiered read-only tools (list → index → detail, plus
+- ✅ 1 — the tool loop: tiered read-only tools (list → index → detail, plus
   search), iteration cap, per-run allowlist, every step traced. Tasks: "what
   should I do this week?" and interview prep
   - ✅ 1a — backend: six read tools + dispatcher, the loop, migration `0012`
@@ -180,13 +180,6 @@ the processing pipeline — reasoning and the task-queue design in
     pipeline list (19.6K chars) to find one employer
   - ✅ 1c — run history: list past runs, open one to replay its steps — with
     each tool result's text and each model call's tokens, which live hides
-  - ⬜ 1d — interview prep from the opportunity page. Today the agent has to
-    find the opportunity from a name in the prompt, which is ambiguous: of 92
-    pipeline rows, 9 have no company, 18 have no or a TBD title, and one
-    employer can hold two open roles. Started from the opportunity, the id is
-    known, so it goes into the run as fact and there is nothing to resolve.
-    Same loop, tools and trace; the run records its `opportunity_id` so the
-    page can list its own past prep runs next to its stored briefs
 - ⬜ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →
   `screening`. After 1, before 3
 - ⬜ 2 — write tools behind a human gate: `propose_field_change` and

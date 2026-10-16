@@ -159,6 +159,7 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] agent to discover new job boards/sources and recommend adding them
 - [ ] manager agent tracking skill gaps, live interviews, POCs, and a learnin roadmap — guiding focus for the next two weeks
 - [ ] interview-review agent: patterns, corrections, strategy
+- [ ] interview prep from the opportunity page (was Phase E 1d). Today the agent finds the opportunity from a name in the prompt, which is ambiguous: of 92 pipeline rows (2026-10-15), 9 have no company, 18 have no title or a TBD one, and one employer can hold two open roles. Started from the page, the id is given, not resolved. Sketch: `opportunity_id` on `AgentRunRequest` and on `agent_runs` (nullable, SET NULL), a scope line in the first user message (not the system prompt, which must stay byte-identical across runs for caching), and the page lists its own past runs next to its stored briefs. The `company` filter on `list_opportunities` covers the name lookup until then.
 
 ---
 

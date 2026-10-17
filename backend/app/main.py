@@ -18,6 +18,7 @@ from app.routers import (
     notes,
     opportunities,
     proposals,
+    suggestions,
 )
 
 settings = get_settings()
@@ -47,6 +48,7 @@ app.include_router(proposals.router)
 app.include_router(brief.router)
 app.include_router(chat.router)
 app.include_router(agent.router)
+app.include_router(suggestions.router)
 
 
 @app.get("/")

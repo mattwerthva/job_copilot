@@ -364,11 +364,12 @@ def test_the_route_frames_every_event(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.status_code == 200
     frames = _frames(response.text)
     assert [name for name, _ in frames] == ["start", "token", "tool_call", "tool_result", "done"]
-    assert frames[0][1] == {"run_id": 7, "allowlist": list(agent_tools.READ_TOOLS)}
+    # Interactive runs hold the write tools too (Commit 2): every write is gated.
+    assert frames[0][1] == {"run_id": 7, "allowlist": list(agent_tools.ALL_TOOLS)}
     assert frames[2][1] == {"iteration": 1, "id": "toolu_1", "name": "get_profile", "input": {}}
     assert frames[3][1]["id"] == "toolu_1" and frames[3][1]["chars"] == 18
     assert frames[4][1]["status"] == "cap_hit" and frames[4][1]["usage"]["input_tokens"] == 10
-    assert seen["allowlist"] == list(agent_tools.READ_TOOLS)
+    assert seen["allowlist"] == list(agent_tools.ALL_TOOLS)
 
 
 def test_a_failed_run_is_an_error_frame(monkeypatch: pytest.MonkeyPatch) -> None:

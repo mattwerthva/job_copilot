@@ -105,6 +105,14 @@ def test_enum_values_are_frozen() -> None:
     ]
     assert [s.value for s in enums.AgentStepKind] == ["model", "tool"]
     assert [s.value for s in enums.BriefStatus] == ["running", "completed", "error"]
+    assert [s.value for s in enums.SuggestionKind] == ["follow_up", "status_change", "prep"]
+    assert [s.value for s in enums.SuggestionStatus] == ["pending", "done", "dismissed"]
+    # Not mirrored in enums.ts: only the model reads these, in a tool result.
+    assert [s.value for s in enums.SuggestionSkipReason] == [
+        "already_pending",
+        "resolved_recently",
+        "matches_current",
+    ]
     # Every extractable field must know which table and column it writes, or
     # accepting it raises a KeyError at the moment a human clicks the button.
     assert set(enums.FIELD_TARGETS) == set(enums.ExtractableField)

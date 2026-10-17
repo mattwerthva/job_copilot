@@ -90,7 +90,9 @@ def start_run(payload: AgentRunRequest) -> StreamingResponse:
             status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="ANTHROPIC_API_KEY not configured — add an sk-ant- key to backend/.env",
         )
-    allowlist = payload.allowlist if payload.allowlist is not None else list(agent_tools.READ_TOOLS)
+    # Interactive runs hold the write tools too (Commit 2): every write is a
+    # row a person decides on, so nothing changes without them.
+    allowlist = payload.allowlist if payload.allowlist is not None else list(agent_tools.ALL_TOOLS)
     unknown = sorted(set(allowlist) - set(agent_tools.TOOLS))
     if unknown or not allowlist:
         raise HTTPException(

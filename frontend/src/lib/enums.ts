@@ -247,3 +247,18 @@ export type AgentStepKind = (typeof AGENT_STEP_KINDS)[number];
  *  is ever shown as the latest brief. */
 export const BRIEF_STATUSES = ["running", "completed", "error"] as const;
 export type BriefStatus = (typeof BRIEF_STATUSES)[number];
+
+/** `agent_suggestions.kind` — mirrors `SuggestionKind` (Phase E, Commit 2).
+ *  Only `status_change` writes anything on accept. */
+export const SUGGESTION_KINDS = ["follow_up", "status_change", "prep"] as const;
+export type SuggestionKind = (typeof SUGGESTION_KINDS)[number];
+
+export const SUGGESTION_KIND_LABELS: Record<SuggestionKind, string> = {
+  follow_up: "Follow up",
+  status_change: "Status change",
+  prep: "Prep",
+};
+
+/** `agent_suggestions.status` — mirrors `SuggestionStatus`. */
+export const SUGGESTION_STATUSES = ["pending", "done", "dismissed"] as const;
+export type SuggestionStatus = (typeof SUGGESTION_STATUSES)[number];

@@ -63,6 +63,12 @@ tracker does not answer something, say so rather than guessing, and do not \
 infer a fact from the absence of one. Dates in the tracker are relative to the \
 as_of date list_opportunities reports.
 
+You cannot change the tracker. When you hold them, two tools put something in \
+front of the person instead: propose_field_change for a field value a \
+conversation states, and suggest_action for something they should do. Both wait \
+for the person's decision. File one only when what you read supports it, and \
+say in your answer what you filed.
+
 Answer for the person, not about the process: what to do, and why, in plain \
 prose with short lists where they help.
 """
@@ -375,7 +381,7 @@ def run(
             results = []
             for block in calls:
                 yield ToolCall(iteration, block.id, block.name, block.input)
-                outcome = agent_tools.dispatch(block.name, block.input, allowlist)
+                outcome = agent_tools.dispatch(block.name, block.input, allowlist, run_id=run_id)
                 seq += 1
                 _record_tool_step(run_id, seq, iteration, block, outcome)
                 yield ToolResult(

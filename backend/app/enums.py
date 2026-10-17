@@ -472,3 +472,46 @@ class BriefStatus(StrEnum):
     RUNNING = "running"
     COMPLETED = "completed"
     ERROR = "error"
+
+
+class SuggestionKind(StrEnum):
+    """`agent_suggestions.kind` — a work item the agent files (Phase E, Commit 2).
+
+    Only STATUS_CHANGE writes anything on accept, and it writes through
+    `update_opportunity` like the form does. The other two are reminders:
+    accepting one marks it done.
+
+    Each kind's `dedup_key` decides what counts as "the same suggestion":
+    `follow_up` and `prep` — one of each per opportunity; `status_change` — one
+    per target status (`status_change:no_response`).
+    """
+
+    FOLLOW_UP = "follow_up"
+    STATUS_CHANGE = "status_change"
+    PREP = "prep"
+
+
+class SuggestionStatus(StrEnum):
+    """`agent_suggestions.status`. DONE is accepted (and, for a status change,
+    written); DISMISSED is refused. Either one suppresses a repeat until
+    something new happens on the opportunity."""
+
+    PENDING = "pending"
+    DONE = "done"
+    DISMISSED = "dismissed"
+
+
+class SuggestionSkipReason(StrEnum):
+    """Why `suggest_action` filed nothing — reported to the model, not silent.
+
+    * ALREADY_PENDING   — the same suggestion is waiting for a decision.
+    * RESOLVED_RECENTLY — it was done or dismissed, and nothing has happened on
+                          the opportunity since (no new note, email or status
+                          change). Re-asking a settled question is what trains
+                          a person to stop reading the list.
+    * MATCHES_CURRENT   — a status change to the status it already has.
+    """
+
+    ALREADY_PENDING = "already_pending"
+    RESOLVED_RECENTLY = "resolved_recently"
+    MATCHES_CURRENT = "matches_current"

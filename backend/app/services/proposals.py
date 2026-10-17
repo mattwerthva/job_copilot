@@ -44,6 +44,7 @@ identical from the outside.
 from datetime import datetime
 from typing import Any
 
+from app.config import get_settings
 from app.db import query, query_one, transaction
 from app.enums import (
     FIELD_TARGETS,
@@ -54,7 +55,10 @@ from app.enums import (
 )
 from app.models import (
     CompanyUpdate,
+    DroppedField,
+    ExtractedField,
     ExtractionResult,
+    NoteExtraction,
     NoteExtractRun,
     OpportunityUpdate,
     ProposalCreateResult,
@@ -156,8 +160,14 @@ def _current_value(row: dict | None, column: str) -> str | None:
     return text or None
 
 
-def create_from_extraction(result: ExtractionResult) -> ProposalCreateResult:
+def create_from_extraction(
+    result: ExtractionResult, *, agent_run_id: int | None = None
+) -> ProposalCreateResult:
     """Turn one `ExtractionResult` into pending rows. THE ONLY WRITER OF THIS TABLE.
+
+    Phase E's agent writes here too, through `propose_from_agent`, which builds
+    a one-field `ExtractionResult` and passes its run id. Same skips, same
+    insert: an agent proposal is not a second kind of row.
 
     Every verified field lands in exactly one outcome, and every outcome is
     counted:
@@ -267,11 +277,11 @@ def create_from_extraction(result: ExtractionResult) -> ProposalCreateResult:
                 INSERT INTO field_proposals (
                     note_id, opportunity_id, target, target_id, field,
                     current_value, proposed_value, value_key, evidence,
-                    status, model, prompt_version
+                    status, model, prompt_version, agent_run_id
                 ) VALUES (
                     %(note_id)s, %(opportunity_id)s, %(target)s, %(target_id)s, %(field)s,
                     %(current_value)s, %(proposed_value)s, %(value_key)s, %(evidence)s,
-                    'pending', %(model)s, %(prompt_version)s
+                    'pending', %(model)s, %(prompt_version)s, %(agent_run_id)s
                 )
                 RETURNING *
                 """,
@@ -287,6 +297,7 @@ def create_from_extraction(result: ExtractionResult) -> ProposalCreateResult:
                     "evidence": item.evidence,
                     "model": result.model,
                     "prompt_version": result.prompt_version,
+                    "agent_run_id": agent_run_id,
                 },
             ).fetchone()
             created.append(_row_to_out({**row, "note_title": None, "note_occurred_at": None}))
@@ -301,6 +312,62 @@ def create_from_extraction(result: ExtractionResult) -> ProposalCreateResult:
     return ProposalCreateResult(
         note_id=result.note_id, created=created, replaced=replaced, skipped=skipped
     )
+
+
+#: `prompt_version` on an agent-filed row. An agent proposal is identified by
+#: `agent_run_id`, and its "prompt" is the whole run, which the trace holds.
+AGENT_PROMPT_VERSION = 0
+
+
+class AgentProposalDropped(ValueError):
+    """The agent's value failed the same check an extracted one must pass —
+    most often a quote that is not in the note. Reported to the model as an
+    error result so it can read the note and try again."""
+
+    def __init__(self, dropped: DroppedField) -> None:
+        super().__init__(dropped.reason.value)
+        self.dropped = dropped
+
+
+def propose_from_agent(
+    note_id: int,
+    field: ExtractableField,
+    value: str,
+    evidence: str,
+    *,
+    agent_run_id: int | None,
+) -> ProposalCreateResult | None:
+    """The agent's `propose_field_change`, as one extracted field. None if the
+    note does not exist; raises `AgentProposalDropped` if the value fails
+    verification.
+
+    NOT A SECOND IMPLEMENTATION. The evidence check is `extract.verify` against
+    `extract.build_source_text`, and the skips and insert are
+    `create_from_extraction`, so a proposal from the agent and one from the
+    extraction pass are held to the same rules by construction. One
+    consequence, kept on purpose: a pending row for the same note and field is
+    REPLACED, whichever wrote it. Nobody has decided on it, and the newer
+    opinion is the one to show.
+    """
+    note = query_one(
+        "SELECT id, title, ai_summary, body, transcript FROM notes WHERE id = %(id)s",
+        {"id": note_id},
+    )
+    if note is None:
+        return None
+    kept, dropped = extract.verify(
+        NoteExtraction(fields=[ExtractedField(field=field, value=value, evidence=evidence)]),
+        extract.build_source_text(note),
+    )
+    if dropped:
+        raise AgentProposalDropped(dropped[0])
+    result = ExtractionResult(
+        note_id=note_id,
+        fields=kept,
+        model=get_settings().anthropic_model,
+        prompt_version=AGENT_PROMPT_VERSION,
+    )
+    return create_from_extraction(result, agent_run_id=agent_run_id)
 
 
 def _load_targets(conn, opportunity_id: int | None) -> tuple[dict | None, dict | None]:

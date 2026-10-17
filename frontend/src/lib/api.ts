@@ -22,6 +22,8 @@ import type {
   Source,
   Status,
   SyncLookback,
+  SuggestionKind,
+  SuggestionStatus,
   SyncStatus,
   WorkMode,
 } from "./enums";
@@ -485,6 +487,8 @@ export interface FieldProposal {
   status: ProposalStatus;
   model: string;
   prompt_version: number;
+  /** Set when the agent filed it (Phase E, Commit 2); null for extraction. */
+  agent_run_id: number | null;
   created_at: IsoDateTime;
   decided_at: IsoDateTime | null;
   /** Joined from the note, so the panel can say which conversation said this. */
@@ -827,7 +831,8 @@ export function listChatMessages(threadId: number): Promise<ChatMessage[]> {
 // A stream that ends without `done` or `error` is a failure by construction,
 // same rule as the brief and chat.
 
-/** Mirrors `AgentRunRequest` in models.py. Omit `allowlist` for every read tool. */
+/** Mirrors `AgentRunRequest` in models.py. Omit `allowlist` for every tool,
+ *  the two write tools included (they only file rows a person decides on). */
 export interface AgentRunRequest {
   prompt: string;
   allowlist?: string[];
@@ -975,6 +980,47 @@ export function listBriefs(opportunityId: number): Promise<Brief[]> {
   return request<Brief[]>(`/opportunities/${opportunityId}/briefs`);
 }
 
+// ── Agent suggestions (Phase E, Commit 2) ───────────────────────────────────
+// Work items the agent files with `suggest_action`. Nothing changes until a
+// person marks one done; only a status change writes, through the same
+// service call as the form.
+
+export interface SuggestionEvidence {
+  note_id: number;
+  quote: string;
+}
+
+/** Mirrors `SuggestionOut`. */
+export interface Suggestion {
+  id: number;
+  opportunity_id: number;
+  agent_run_id: number | null;
+  kind: SuggestionKind;
+  title: string;
+  rationale: string;
+  evidence: SuggestionEvidence[];
+  /** Kind-specific; a status change carries `to_status`. */
+  payload: { to_status?: Status };
+  status: SuggestionStatus;
+  created_at: IsoDateTime;
+  resolved_at: IsoDateTime | null;
+  company: string | null;
+  job_title: string | null;
+  opportunity_status: Status;
+}
+
+/** Pending, oldest first — one opportunity's, or the whole pipeline's. */
+export function listSuggestions(opportunityId?: number): Promise<Suggestion[]> {
+  const query = opportunityId === undefined ? "" : `?opportunity_id=${opportunityId}`;
+  return request<Suggestion[]>(`/suggestions${query}`);
+}
+
+/** Mark done; a status change is written first. */
+export const acceptSuggestion = (id: number) => post<Suggestion>(`/suggestions/${id}/accept`);
+
+/** Refuse it; suppresses a repeat until something new happens. */
+export const dismissSuggestion = (id: number) => post<Suggestion>(`/suggestions/${id}/dismiss`);
+
 export const queryKeys = {
   health: ["health"] as const,
   opportunities: (params?: {
@@ -992,6 +1038,10 @@ export const queryKeys = {
   inbox: (params?: { include_dismissed?: boolean }) => ["granola-inbox", params ?? {}] as const,
   chatThreads: ["chat-threads"] as const,
   briefs: (opportunityId: number) => ["briefs", opportunityId] as const,
+  /** Prefix-matches every suggestions list, so one invalidation reaches the
+   *  pipeline-wide list and each opportunity's. */
+  suggestions: (opportunityId?: number) =>
+    (opportunityId === undefined ? ["suggestions"] : ["suggestions", opportunityId]) as readonly unknown[],
   agentRuns: ["agent-runs"] as const,
   agentRun: (id: number) => ["agent-run", id] as const,
   chatMessages: (id: number) => ["chat-messages", id] as const,

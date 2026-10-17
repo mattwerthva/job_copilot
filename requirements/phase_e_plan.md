@@ -391,6 +391,35 @@ unchanged, and the proposal carries its evidence quote like any other.
 Deliberately **not** exposed: `embed_note`, `extract_note`. No judgement in
 either, and extraction spends money per call (`processing_pipeline.md` §9).
 
+### As built (2026-10-15)
+
+- **`propose_field_change(note_id, field, value, evidence_quote)`**, not
+  `opportunity_id`: every `field_proposals` row needs a note, and the quote has
+  to be checked against one. The opportunity comes from the note. It builds a
+  one-field `ExtractionResult` and sends it through `extract.verify` and
+  `create_from_extraction`, so an agent proposal faces the same evidence check
+  and the same three skips as an extracted one. That isn't a parallel
+  implementation; the only difference is the new `agent_run_id` column. A
+  pending row for the same note and field is replaced, whichever path wrote it.
+- **Errors vs skips.** A quote not in the note, a closed-set value outside its
+  enum, a note from another opportunity, or a status change on a closed
+  opportunity comes back as an **error result** with a way to fix it, so the
+  model can retry in the same run. A redundant item is a **skip** with a reason
+  and a one-line meaning: already rejected or already pending, matches current,
+  or resolved recently.
+- **Dedup.** At most one pending suggestion per (opportunity, `dedup_key`),
+  enforced by a partial unique index. `follow_up` and `prep` are one each per
+  opportunity; `status_change` is one per target status. A done or dismissed
+  suggestion holds until something new happens on the opportunity: a note or
+  email entering the tracker or dated later, or a status change.
+  `notes.updated_at` is not used, for the reason the brief fingerprints give.
+- **Interactive runs hold the write tools** (decided 2026-10-15), so they are
+  seen working and their accept rate measured before Commit 3 runs unattended.
+  `READ_TOOLS` stays the default in `agent.run` for any other caller.
+- **UI.** Agent proposals land in the existing proposal queue, labelled with
+  their run. Suggestions get their own panel, on the opportunity page and,
+  pipeline-wide, on `/agent`.
+
 ---
 
 ## Before Commit 3 — email and calendar ingest, read-only

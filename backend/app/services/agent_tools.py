@@ -1,4 +1,8 @@
-"""The agent's read tools, and the dispatcher that runs them.  OWNER: Phase E, Commit 1.
+"""The agent's tools, and the dispatcher that runs them.  OWNER: Phase E, Commits 1–2.
+
+Six read tools (Commit 1) and two write tools (Commit 2). The write tools file
+rows a person decides on — a proposal or a suggestion — and nothing else; see
+"write tools" below.
 
 A tool is THREE things and no SQL: a JSON Schema the model reads, a Pydantic
 model that validates what the model sent, and a function over a service that
@@ -41,8 +45,27 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.enums import PIPELINE_STATUSES, STATUS_MEANINGS, Status
-from app.services import brief, ledger, notes, opportunities, retrieval
+from app.enums import (
+    EXTRACTABLE_FIELD_ENUMS,
+    PIPELINE_STATUSES,
+    STATUS_MEANINGS,
+    DropReason,
+    ExtractableField,
+    ProposalSkipReason,
+    Status,
+    SuggestionKind,
+    SuggestionSkipReason,
+)
+from app.models import SuggestionEvidence
+from app.services import (
+    brief,
+    ledger,
+    notes,
+    opportunities,
+    proposals,
+    retrieval,
+    suggestions,
+)
 from app.services.chat import ChatScope
 
 #: Characters per detail-rung result. ~2K tokens: a whole summary or typed
@@ -295,6 +318,101 @@ def search_notes(args: SearchNotesInput) -> dict:
     }
 
 
+# ── write tools (Commit 2) ────────────────────────────────────────────────────
+#
+# Neither writes pipeline state. Each files a row a person decides on: a
+# proposal in the Phase B queue, or a suggestion. The checks live in the
+# services, not here, so the result tells the model what happened in terms it
+# can act on: proposed, skipped and why, or an error to correct and retry.
+
+_PROPOSAL_SKIPS: dict[ProposalSkipReason, str] = {
+    ProposalSkipReason.ALREADY_REJECTED: (
+        "the person already rejected this value from this note; do not propose it again"
+    ),
+    ProposalSkipReason.MATCHES_CURRENT: "the field already holds this value",
+    ProposalSkipReason.NO_TARGET: (
+        "nothing to write to: the note is not attached to an opportunity, or the "
+        "opportunity has no employer for company_blurb"
+    ),
+    ProposalSkipReason.ALREADY_PROPOSED: "the same value is already waiting for review",
+}
+
+_SUGGESTION_SKIPS: dict[SuggestionSkipReason, str] = {
+    SuggestionSkipReason.ALREADY_PENDING: "the same suggestion is already waiting for review",
+    SuggestionSkipReason.RESOLVED_RECENTLY: (
+        "the person already did or dismissed this, and nothing new has happened on "
+        "the opportunity since; do not file it again"
+    ),
+    SuggestionSkipReason.MATCHES_CURRENT: "the opportunity already has that status",
+}
+
+
+class ProposeFieldChangeInput(_Input):
+    note_id: int
+    field: ExtractableField
+    value: str = Field(min_length=1)
+    evidence_quote: str = Field(min_length=1)
+
+
+def propose_field_change(args: ProposeFieldChangeInput, run_id: int | None) -> dict:
+    try:
+        result = proposals.propose_from_agent(
+            args.note_id, args.field, args.value, args.evidence_quote, agent_run_id=run_id
+        )
+    except proposals.AgentProposalDropped as exc:
+        if exc.dropped.reason is DropReason.NO_EVIDENCE:
+            raise ToolError(
+                f"The evidence quote is not in note {args.note_id}. Copy a span verbatim "
+                "from its summary, typed notes or transcript (get_note), then try again."
+            ) from exc
+        if exc.dropped.reason is DropReason.INVALID_ENUM:
+            allowed = ", ".join(m.value for m in EXTRACTABLE_FIELD_ENUMS[args.field])
+            raise ToolError(
+                f"'{args.value}' is not a valid {args.field}; use one of: {allowed}."
+            ) from exc
+        raise ToolError(f"Not proposed: {exc.dropped.reason.value}.") from exc
+    if result is None:
+        raise ToolError(f"There is no note {args.note_id}.")
+    if result.created:
+        proposal = result.created[0]
+        return {
+            "outcome": "proposed",
+            "proposal_id": proposal.id,
+            "opportunity_id": proposal.opportunity_id,
+            "replaced_a_pending_proposal": result.replaced > 0,
+        }
+    skip = result.skipped[0].reason
+    return {"outcome": "skipped", "reason": skip.value, "meaning": _PROPOSAL_SKIPS[skip]}
+
+
+class SuggestActionInput(_Input):
+    opportunity_id: int
+    kind: SuggestionKind
+    title: str = Field(min_length=1, max_length=200)
+    rationale: str = Field(min_length=1)
+    evidence: list[SuggestionEvidence] = Field(default_factory=list)
+    to_status: Status | None = None
+
+
+def suggest_action(args: SuggestActionInput, run_id: int | None) -> dict:
+    try:
+        outcome = suggestions.suggest(
+            args.opportunity_id,
+            args.kind,
+            args.title,
+            args.rationale,
+            args.evidence,
+            args.to_status,
+            agent_run_id=run_id,
+        )
+    except suggestions.SuggestionInvalid as exc:
+        raise ToolError(str(exc)) from exc
+    if outcome["outcome"] == "skipped":
+        reason = outcome["reason"]
+        return {"outcome": "skipped", "reason": reason.value, "meaning": _SUGGESTION_SKIPS[reason]}
+    return outcome
+
+
 # ── the registry ──────────────────────────────────────────────────────────────
 
 
@@ -304,7 +422,10 @@ class Tool:
     description: str
     input_schema: dict
     input_model: type[_Input]
-    run: Callable[[_Input], dict]
+    #: Read tools take the validated input; write tools also take the run id
+    #: (`writes=True`), which they stamp on the row they file.
+    run: Callable[..., dict]
+    writes: bool = False
 
     def definition(self) -> dict:
         """The tool as the Messages API takes it."""
@@ -453,14 +574,101 @@ def _registry() -> dict[str, Tool]:
             input_model=SearchNotesInput,
             run=search_notes,
         ),
+        Tool(
+            name="propose_field_change",
+            description=(
+                "Propose a value for one of an opportunity's fields, stated in one of its "
+                "conversations. Nothing changes until the person accepts it in the "
+                "proposal queue. The evidence quote must be copied verbatim from that "
+                "note, or the proposal is refused; read the note first. Fields: "
+                f"{', '.join(f.value for f in ExtractableField)}. The result says whether "
+                "it was proposed or skipped and why; a skip is not an error."
+            ),
+            input_schema=_schema(
+                {
+                    "note_id": {
+                        "type": "integer",
+                        "description": "The note that states the value.",
+                    },
+                    "field": {"type": "string", "enum": [f.value for f in ExtractableField]},
+                    "value": {"type": "string", "description": "The value to store."},
+                    "evidence_quote": {
+                        "type": "string",
+                        "description": "A short span, copied exactly, that states the value.",
+                    },
+                },
+                required=["note_id", "field", "value", "evidence_quote"],
+            ),
+            input_model=ProposeFieldChangeInput,
+            run=propose_field_change,
+            writes=True,
+        ),
+        Tool(
+            name="suggest_action",
+            description=(
+                "Suggest something the person should do about one opportunity. It goes "
+                "on their list to mark done or dismiss; nothing changes on its own. "
+                "Kinds: follow_up (contact someone; say who and why), status_change "
+                "(set to_status; applied only if they accept, and never on a closed "
+                "opportunity), prep (prepare for a coming conversation). Give a short "
+                "title and the rationale. Evidence quotes, if any, must be verbatim from "
+                "this opportunity's notes; leave evidence empty when the reason is not a "
+                "quote, such as how long it has been quiet. File only what the material "
+                "supports. The result says whether it was filed or skipped and why."
+            ),
+            input_schema=_schema(
+                {
+                    "opportunity_id": _OPP_ID,
+                    "kind": {"type": "string", "enum": [k.value for k in SuggestionKind]},
+                    "title": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "description": "One line, e.g. 'Follow up with Sam Ortiz'.",
+                    },
+                    "rationale": {
+                        "type": "string",
+                        "description": "Why, in a sentence or two, grounded in what you read.",
+                    },
+                    "evidence": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "note_id": {"type": "integer"},
+                                "quote": {"type": "string"},
+                            },
+                            "required": ["note_id", "quote"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "to_status": {
+                        "type": "string",
+                        "enum": [s.value for s in Status],
+                        "description": "status_change only.",
+                    },
+                },
+                required=["opportunity_id", "kind", "title", "rationale"],
+            ),
+            input_model=SuggestActionInput,
+            run=suggest_action,
+            writes=True,
+        ),
     ]
     return {tool.name: tool for tool in tools}
 
 
 TOOLS: dict[str, Tool] = _registry()
 
-#: Every read tool. Commit 1's runs are allowed all of them.
-READ_TOOLS: tuple[str, ...] = tuple(TOOLS)
+#: Every read tool — the default for a run that names no allowlist.
+READ_TOOLS: tuple[str, ...] = tuple(name for name, tool in TOOLS.items() if not tool.writes)
+
+#: The two tools that file rows for a person to decide on (Commit 2).
+WRITE_TOOLS: tuple[str, ...] = tuple(name for name, tool in TOOLS.items() if tool.writes)
+
+#: What an interactive /agent run holds: everything. Safe because every write
+#: is gated — decided 2026-10-15, so the write tools are seen working, and
+#: their accept rate measured, before anything runs unattended.
+ALL_TOOLS: tuple[str, ...] = tuple(TOOLS)
 
 
 def definitions(allowlist: Sequence[str]) -> list[dict]:
@@ -490,7 +698,9 @@ class Outcome:
     error: str | None = None
 
 
-def dispatch(name: str, tool_input: object, allowlist: Sequence[str]) -> Outcome:
+def dispatch(
+    name: str, tool_input: object, allowlist: Sequence[str], *, run_id: int | None = None
+) -> Outcome:
     """Run one tool call. NEVER raises: every failure is an error result.
 
     The model reads an error result and adapts — tries another tool, or says it
@@ -519,7 +729,7 @@ def dispatch(name: str, tool_input: object, allowlist: Sequence[str]) -> Outcome
         return done(f"Invalid input for {name}: {exc}", error="invalid_input")
 
     try:
-        return done(tool.run(args))
+        return done(tool.run(args, run_id) if tool.writes else tool.run(args))
     except ToolError as exc:
         return done(str(exc), error="tool_error")
     except Exception as exc:  # noqa: BLE001 — see docstring: a result, not a crash

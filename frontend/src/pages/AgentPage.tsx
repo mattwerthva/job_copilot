@@ -6,7 +6,7 @@
 // pipeline, opened two opportunities, read one summary" is something you watch
 // happen rather than something you take on trust.
 //
-// Two rules worth keeping:
+// Rules worth keeping:
 //
 // 1. A RUN THAT DID NOT COMPLETE NEVER LOOKS LIKE ONE THAT DID. cap_hit,
 //    max_tokens and refused are shown as warnings directly under the answer,
@@ -22,12 +22,17 @@
 //    steps — same renderer as the live stream — plus what live hides: each tool
 //    result's text, and each model call's tokens. Nothing is spent to look back.
 //
+// 4. WHAT A RUN FILES IS DECIDED HERE TOO (Commit 2). Suggestions from any run
+//    are listed below the feed; field proposals go to the opportunity's own
+//    proposal queue, where the before → after diff lives.
+//
 // OWNER: Phase E — do not edit from other screens.
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AgentFeed, RunSummary, StatusChip, stepsToFeed } from "../components/AgentFeed";
+import SuggestionsPanel from "../components/SuggestionsPanel";
 import { getAgentRun, listAgentRuns, queryKeys, type AgentRun } from "../lib/api";
 import { useAgentStream } from "../lib/useAgentStream";
 
@@ -50,6 +55,11 @@ export default function AgentPage() {
   // honest without polling.
   useEffect(() => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.agentRuns });
+    // A run can file suggestions and proposals (Commit 2); its end is when
+    // they are all in.
+    if (agent.phase !== "running") {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.suggestions() });
+    }
   }, [queryClient, agent.runId, agent.phase]);
 
   function submit(prompt: string) {
@@ -151,6 +161,10 @@ export default function AgentPage() {
             {agent.done && <RunSummary done={agent.done} />}
           </>
         )}
+
+        {/* Pipeline-wide: one run can file for several opportunities, and
+            deciding here beats visiting each. */}
+        <SuggestionsPanel />
       </div>
 
       {/* Left on wide screens, like Chat's thread list; after the run on narrow

@@ -23,7 +23,7 @@ from app.services.agent_tools import TEXT_CAP, dispatch
 from app.services.retrieval import RetrievedChunk
 from tests.conftest import TEST_DATABASE_URL
 
-ALL = agent_tools.READ_TOOLS
+ALL = agent_tools.ALL_TOOLS
 
 
 @pytest.fixture(scope="session", autouse=True)

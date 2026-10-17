@@ -48,6 +48,7 @@ import ContactsPanel from "../components/ContactsPanel";
 import ActivityTimeline from "../components/ActivityTimeline";
 import BriefPanel from "../components/BriefPanel";
 import ProposalsPanel from "../components/ProposalsPanel";
+import SuggestionsPanel from "../components/SuggestionsPanel";
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -408,6 +409,12 @@ export default function OpportunityDetailPage() {
           column beside the timeline would cramp the before → after diff and
           bury it under activity on a busy opportunity. */}
       <ProposalsPanel opportunity={opportunity} />
+
+      {/* The agent's other decision queue (Phase E, Commit 2): actions rather
+          than field values. Beside proposals for the same reason — work
+          waiting on a decision goes above the fold — and, like them, absent
+          when there is nothing pending. */}
+      <SuggestionsPanel opportunityId={opportunity.id} />
 
       {/* Below the proposals queue on purpose: proposals are work waiting
           on a decision, the brief is something you ask for. Pending

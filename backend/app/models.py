@@ -36,6 +36,8 @@ from app.enums import (
     ProposalTarget,
     Source,
     Status,
+    SuggestionKind,
+    SuggestionStatus,
     SyncStatus,
     TaskKind,
     TaskStatus,
@@ -819,6 +821,9 @@ class ProposalOut(BaseModel):
     status: ProposalStatus
     model: str
     prompt_version: int
+    #: Set when the agent filed it (`propose_field_change`, migration 0015);
+    #: NULL for Phase B extraction. The only difference between the two.
+    agent_run_id: int | None = None
     created_at: datetime
     decided_at: datetime | None = None
     #: Joined from `notes`, so the panel can say WHICH conversation said this
@@ -1073,7 +1078,8 @@ class AgentRunRequest(BaseModel):
     """`POST /api/agent/runs` — start one tool-loop run, streamed back as SSE.
 
     `allowlist` is the run's authority: the tools the model is shown, and the
-    only ones the dispatcher will run. Omitted = every read tool. An unknown
+    only ones the dispatcher will run. Omitted = every tool, the two write
+    tools included (they only file rows for a person to decide on). An unknown
     name is a 422 before anything is spent.
     """
 
@@ -1186,3 +1192,35 @@ class BriefOut(BaseModel):
     created_at: datetime
     finished_at: datetime | None = None
     changes_since: BriefChanges
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Agent suggestions (Phase E Commit 2, migration 0015)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class SuggestionEvidence(BaseModel):
+    """One verbatim quote and the note it is in — checked before it is stored."""
+
+    note_id: int
+    quote: str
+
+
+class SuggestionOut(BaseModel):
+    """One `agent_suggestions` row, plus the opportunity's name for a list that
+    spans the pipeline."""
+
+    id: int
+    opportunity_id: int
+    agent_run_id: int | None = None
+    kind: SuggestionKind
+    title: str
+    rationale: str
+    evidence: list[SuggestionEvidence]
+    payload: dict
+    status: SuggestionStatus
+    created_at: datetime
+    resolved_at: datetime | None = None
+    company: str | None = None
+    job_title: str | None = None
+    opportunity_status: Status

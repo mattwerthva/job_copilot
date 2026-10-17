@@ -92,11 +92,14 @@ function display(field: ExtractableField, value: string | null): string | null {
 
 function noteLabel(proposal: FieldProposal): string {
   const title = proposal.note_title?.trim() || "a synced note";
-  if (!proposal.note_occurred_at) return title;
+  // Same row, same gate, whoever filed it — but which one did is worth a word:
+  // an agent proposal can be traced to its run on the /agent page.
+  const by = proposal.agent_run_id ? ` · by the agent, run ${proposal.agent_run_id}` : "";
+  if (!proposal.note_occurred_at) return title + by;
   const when = new Date(proposal.note_occurred_at).toLocaleDateString(undefined, {
     dateStyle: "medium",
   });
-  return `${title} · ${when}`;
+  return `${title} · ${when}${by}`;
 }
 
 export default function ProposalsPanel({ opportunity }: ProposalsPanelProps) {

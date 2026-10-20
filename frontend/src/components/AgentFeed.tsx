@@ -124,7 +124,7 @@ const STATUS_NOTE: Record<AgentRunStatus, { tone: string; text: string }> = {
   completed: { tone: "text-emerald-800 bg-emerald-50", text: "Completed." },
   cap_hit: {
     tone: "text-amber-900 bg-amber-50",
-    text: "Stopped at the iteration cap while still reading — the answer above is partial.",
+    text: "Ran out of model calls — the answer above is from what it had read so far, and may be incomplete.",
   },
   max_tokens: {
     tone: "text-amber-900 bg-amber-50",

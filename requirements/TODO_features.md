@@ -159,6 +159,7 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] agent to discover new job boards/sources and recommend adding them
 - [ ] manager agent tracking skill gaps, live interviews, POCs, and a learnin roadmap — guiding focus for the next two weeks
 - [ ] interview-review agent: patterns, corrections, strategy
+- [ ] suggestions that do their task (asked for after the first live write runs, 2026-10-19). A `status_change` already does: accepting writes it. For the other kinds, "do" means a draft the person reviews, never a send: a follow-up email drafted from the thread, or a prep document for an upcoming interview. Same gate as today, a new output kind (a stored draft) instead of a new authority. After email ingest, since a follow-up draft without the thread is guesswork; sending stays out (Phase E "not in this phase").
 - [ ] interview prep from the opportunity page (was Phase E 1d). Today the agent finds the opportunity from a name in the prompt, which is ambiguous: of 92 pipeline rows (2026-10-15), 9 have no company, 18 have no title or a TBD one, and one employer can hold two open roles. Started from the page, the id is given, not resolved. Sketch: `opportunity_id` on `AgentRunRequest` and on `agent_runs` (nullable, SET NULL), a scope line in the first user message (not the system prompt, which must stay byte-identical across runs for caching), and the page lists its own past runs next to its stored briefs. The `company` filter on `list_opportunities` covers the name lookup until then.
 
 ---

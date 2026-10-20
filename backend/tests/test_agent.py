@@ -208,7 +208,29 @@ def test_each_request_offers_only_the_allowlist() -> None:
 # ── every exit is its own state ───────────────────────────────────────────────
 
 
-def test_the_cap_ends_the_run_as_cap_hit_without_running_the_last_calls() -> None:
+def test_the_last_call_has_tools_off_and_its_answer_is_kept_as_cap_hit() -> None:
+    events, seen = _run(
+        [
+            _turn([_call("get_profile", {}, "toolu_1")], "tool_use"),
+            _turn([_text("From your profile: follow up with Acme.")], "end_turn"),
+        ],
+        max_iterations=2,
+    )
+    done = events[-1]
+    assert done.status is AgentRunStatus.CAP_HIT and done.iterations == 2
+    assert "tool_choice" not in seen[0]
+    assert seen[1]["tool_choice"] == {"type": "none"}
+    assert seen[1]["tools"], "tools stay defined: the history holds tool_use blocks"
+    # The nudge rides in the results message, after the tool_result.
+    last_user = seen[1]["messages"][-1]["content"]
+    assert [b["type"] for b in last_user] == ["tool_result", "text"]
+    assert "no tool calls left" in last_user[1]["text"]
+    row = _run_row(done.run_id)
+    assert row["status"] == "cap_hit"
+    assert row["final_text"] == "From your profile: follow up with Acme."
+
+
+def test_a_tool_call_on_the_forced_turn_is_still_not_run() -> None:
     events, seen = _run(
         [
             _turn([_call("get_profile", {}, "toolu_1")], "tool_use"),
@@ -217,11 +239,16 @@ def test_the_cap_ends_the_run_as_cap_hit_without_running_the_last_calls() -> Non
         max_iterations=2,
     )
     done = events[-1]
-    assert done.status is AgentRunStatus.CAP_HIT and done.iterations == 2
-    assert len(seen) == 2
+    assert done.status is AgentRunStatus.CAP_HIT and len(seen) == 2
     steps = _steps(done.run_id)
     assert [s["tool_name"] for s in steps if s["kind"] == "tool"] == ["get_profile"]
-    assert _run_row(done.run_id)["status"] == "cap_hit"
+
+
+def test_a_one_call_run_answers_with_tools_off() -> None:
+    events, seen = _run([_turn([_text("ok")], "end_turn")], max_iterations=1)
+    assert events[-1].status is AgentRunStatus.CAP_HIT
+    assert seen[0]["tool_choice"] == {"type": "none"}
+    assert seen[0]["messages"][0]["content"] == "What should I do this week?"
 
 
 @pytest.mark.parametrize(

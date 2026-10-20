@@ -437,8 +437,9 @@ class AgentRunStatus(StrEnum):
     run, plus the two the loop itself decides:
 
     * COMPLETED  — `end_turn`: the model said it was done.
-    * CAP_HIT    — still asking for tools after the iteration cap. Never folded
-                   into COMPLETED: that would report partial work as finished.
+    * CAP_HIT    — the run used its last model call, which is made with tools
+                   off so it still answers. Never folded into COMPLETED: that
+                   would report partial work as finished.
     * MAX_TOKENS — the turn was cut off. Its tool calls are NOT run: a
                    truncated tool input can still parse as a valid partial one.
     * REFUSED    — `refusal`. Same rule: nothing from that turn is run.

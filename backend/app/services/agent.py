@@ -12,7 +12,7 @@ in the parent workspace; design: `requirements/phase_e_plan.md` Commit 1.
         stop_reason != "tool_use"  →  a terminal state, below
         append the assistant content WHOLE (tool_use + thinking blocks)
         run every tool_use; append ALL results in ONE user message
-    still asking for tools  →  cap_hit
+    the LAST iteration goes out with tool_choice none  →  an answer, as cap_hit
 
 Every tool_use gets exactly one tool_result, matched by id, in the very next
 user message — the API rejects anything else. A failing tool is still a result
@@ -22,7 +22,8 @@ work around it rather than the run dying.
 ── every exit is a recorded state ───────────────────────────────────────────
 end_turn → completed. max_tokens and refusal end the run WITHOUT running that
 turn's tools: a tool_use cut off mid-input can still parse as a valid, partial
-one. The cap is cap_hit, never completed. Anything else, an API error included,
+one. The cap is cap_hit, never completed — even though the forced last turn
+now ends with an answer. Anything else, an API error included,
 is error. A run whose consumer goes away mid-stream is closed as error too, so
 no run stays `running` because a browser tab closed.
 
@@ -288,6 +289,20 @@ def get_run(run_id: int) -> AgentRunDetail | None:
     return AgentRunDetail(**run, steps=[AgentStepOut(**step) for step in steps])
 
 
+#: The last call of a run is made with tools switched off, so a run that hits
+#: the cap still ends with an answer from what it read. Measured reason: run 3
+#: filed five suggestions, used its eighth and last call on a retry, and ended
+#: with no answer at all (`requirements/phase_e_plan.md`, Commit 2).
+#:
+#: The cost: changing `tool_choice` invalidates the cached MESSAGE blocks (tools
+#: and system stay cached), so that one call re-writes the conversation to the
+#: cache. Paid only by runs that reach the cap — the ones that need it.
+_ANSWER_NOW = {"type": "none"}
+_OUT_OF_CALLS = (
+    "You have no tool calls left in this run. Answer now from what you have "
+    "read, and say plainly what you did not get to."
+)
+
 #: stop_reason → the terminal state it ends a run in. `tool_use` is absent on
 #: purpose: it is the only reason that continues the loop.
 _TERMINAL: dict[str, AgentRunStatus] = {
@@ -335,11 +350,20 @@ def run(
     try:
         for iteration in range(1, cap + 1):
             iterations = iteration
+            last = iteration == cap
+            if last and iteration > 1:
+                # Beside the results, in the same user message: a text block
+                # after the tool_results is valid, a second user message is not.
+                messages[-1]["content"].append({"type": "text", "text": _OUT_OF_CALLS})
             started = time.monotonic()
             parts: list[str] = []
             message = None
             for chunk in anthropic_client.stream_turn(
-                system=SYSTEM_PROMPT, tools=tools, messages=messages, http_client=http_client
+                system=SYSTEM_PROMPT,
+                tools=tools,
+                messages=messages,
+                tool_choice=_ANSWER_NOW if last else None,
+                http_client=http_client,
             ):
                 if isinstance(chunk, str):
                     parts.append(chunk)
@@ -357,6 +381,11 @@ def run(
             )
 
             reason = message.stop_reason
+            if last and reason == "end_turn":
+                # An answer, but one the cap forced: the model stopped because
+                # it had to, not because it was done. Still never COMPLETED.
+                yield finish(AgentRunStatus.CAP_HIT)
+                return
             if reason in _TERMINAL:
                 # max_tokens / refusal land here too: this turn's tool calls,
                 # if any, are deliberately never dispatched.
@@ -370,10 +399,10 @@ def run(
                 )
                 return
 
-            if iteration == cap:
-                # Still asking for tools with no iterations left. Running these
-                # calls would spend time on results the model never reads, so
-                # they are traced only by the model step that requested them.
+            if last:
+                # Asked for tools despite tool_choice none — not expected, but
+                # running them would spend time on results the model never
+                # reads, so they are traced only by the model step.
                 yield finish(AgentRunStatus.CAP_HIT)
                 return
 

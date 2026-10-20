@@ -261,12 +261,15 @@ def stream_turn(
     system: str,
     tools: Sequence[dict],
     messages: Sequence,
+    tool_choice: dict | None = None,
     http_client=None,
 ) -> Iterator[str | anthropic.types.Message]:
     """Stream one model turn. Yields text chunks, then exactly one `Message`."""
     settings = get_settings()
     client = build_client(http_client)
     extra = {}
+    if tool_choice:
+        extra["tool_choice"] = tool_choice
     if settings.agent_effort:
         extra["output_config"] = {"effort": settings.agent_effort}
 

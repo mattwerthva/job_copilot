@@ -420,6 +420,46 @@ either, and extraction spends money per call (`processing_pipeline.md` §9).
   their run. Suggestions get their own panel, on the opportunity page and,
   pipeline-wide, on `/agent`.
 
+### Measured: first live runs (2026-10-19)
+
+Same prompt twice: *"Which opportunities need a follow-up this week? File
+suggestions for the ones that do."* Prices as in § Measurement.
+
+| | run 3 | run 4 (same prompt, next day) |
+|---|---|---|
+| model calls / status | 8 / `cap_hit` | 7 / `completed` |
+| wall time / cost | 59s / ~$0.29 | 64s / ~$0.30 |
+| opportunities opened | 8 of 51 | 8 of 51 |
+| suggestions filed | 5 (all `follow_up`) | 1 |
+| skipped `resolved_recently` | — | 5, exactly the five already done |
+| error results | 1: cited a note from another opportunity | 1: passed an opportunity id as a note id |
+| person's decision | 5 done | 1 done |
+| field proposals | 0 | 0 |
+
+- **Accept rate 6 / 6**, in line with Phase B's 193 accepted / 4 rejected.
+  Six is too few to separate them; what it does show is that a run reading
+  whole opportunities before filing does not produce noise.
+- **Dedup held live.** The second run re-derived the same five follow-ups and
+  every one came back skipped; the one it filed came from a note added after
+  them. This is the property Commit 3's nightly sweep depends on.
+- **Run 3 lost its answer to the cap.** Six calls of reading, then call 7
+  filed six suggestions in one turn, one of them an error. Call 8 asked for
+  one more tool, very likely the retry, and that was the cap, so the run ended
+  with five suggestions filed and no answer saying so. The error-retry design
+  worked; the loop's exit did not. **Fix:** the last call now goes out with
+  `tool_choice: none` and a line telling the model it has no calls left, so a
+  capped run still answers (and is still recorded `cap_hit`). The cap went
+  8 → 10, since the forced answer takes a call of its own. Changing
+  `tool_choice` invalidates the cached message blocks, so that one call pays
+  a cache write; only runs that reach the cap pay it.
+- **Feedback from the person deciding:** follow-ups were acted on by email,
+  outside the tracker, and one reply (a re-posted role) only reached the
+  second run because a note was added by hand. Email sync is the next step
+  for that reason. The other ask was for a suggestion to *do* its task: a
+  status change already does; a drafted follow-up or a prep document is a new
+  output kind, in `TODO_features.md` and after ingest, because a follow-up
+  draft needs the thread.
+
 ---
 
 ## Before Commit 3 — email and calendar ingest, read-only
@@ -588,8 +628,8 @@ Most of E has no such control, and saying so is better than inventing one. What
   opportunity, both paths, is a real comparison rather than a hypothetical one.
 - **Cost per iteration**, from the per-call `agent_steps` rows. Each iteration
   resends the whole history, so this shows how much of a run is re-reading.
-- **Cap-hit rate.** How often 8 iterations is not enough is a fact about the task,
-  not about the model.
+- **Cap-hit rate.** How often the cap (8, then 10 from Commit 2) is not enough
+  is a fact about the task, not about the model.
 - **Proposal accept rate** on Commit 2, against Phase B's baseline of 193
   accepted / 4 rejected. A sharply worse rate means the agent is proposing from
   weaker evidence than a single-note extraction does.

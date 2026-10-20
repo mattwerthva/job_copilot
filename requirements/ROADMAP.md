@@ -183,12 +183,15 @@ the processing pipeline — reasoning and the task-queue design in
 - ✅ 0d — rename the pre-interview stages: `applying` → `applied`, `applied` →
   `screening` (migration `0014`, order-tested; CHANGELOG says how to read older
   docs)
-- 🔶 2 — write tools behind a human gate: `propose_field_change` and
+- ✅ 2 — write tools behind a human gate: `propose_field_change` and
   `suggest_action` (`agent_suggestions`) — the agent cannot change pipeline
   state by construction
   - ✅ built: migration `0015`, both tools, the suggestion panel on the
     opportunity page and `/agent`
-  - ⬜ first live run, and the accept rate against Phase B's 193 / 4
+  - ✅ first live runs: 6 suggestions filed, 6 done (Phase B: 193 accepted /
+    4 rejected); the repeat run skipped all five already done. One run hit
+    the cap with no answer, so the last call is now made with tools off and
+    the cap is 10 ([`phase_e_plan.md`](./phase_e_plan.md) Commit 2)
 - ⬜ ingest — email + calendar, read-only: job-related mail and upcoming
   meetings synced and matched to opportunities, plus read tools for them.
   Before 3, because the sweep's "quiet" rule counts email and today almost none

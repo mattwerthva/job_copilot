@@ -96,10 +96,11 @@ class Settings(BaseSettings):
     # cheaper starting point; whether a multi-step run repays `high` is a
     # measurement for `agent_runs`, not a guess made here.
     agent_effort: str = "medium"
-    # The hard cap on model calls per run. A run still asking for tools after
-    # this many ends as `cap_hit`, never as `completed`. How often 8 is not
-    # enough is a fact about the task, and `agent_runs` records it.
-    agent_max_iterations: int = 8
+    # The hard cap on model calls per run. The last one is made with tools off,
+    # so it answers; the run still ends as `cap_hit`, never as `completed`.
+    # 8 → 10 (Commit 2): run 3 needed 7 rounds of reading and filing plus an
+    # error retry, and the forced answer now takes a call of its own.
+    agent_max_iterations: int = 10
 
     # --- Voyage (embeddings; Phase C Commit 5) ---
     # Anthropic does not serve an embeddings API, so this is the one second

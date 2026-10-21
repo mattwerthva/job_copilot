@@ -5,6 +5,9 @@ backend/.env
 frontend/.env
 .env
 *.env.local
+# Google OAuth: the client file from the Cloud console and the refresh token
+# `make google-auth` writes. The token can read the whole mailbox.
+backend/.google/
 
 # --- personal / imported data (never commit) ---
 # Real job-tracker exports, CSVs, or any personal data used to populate the app.

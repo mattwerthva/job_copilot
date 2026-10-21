@@ -192,12 +192,18 @@ the processing pipeline — reasoning and the task-queue design in
     4 rejected); the repeat run skipped all five already done. One run hit
     the cap with no answer, so the last call is now made with tools off and
     the cap is 10 ([`phase_e_plan.md`](./phase_e_plan.md) Commit 2)
-- ⬜ ingest — email + calendar, read-only: job-related mail and upcoming
+- 🔶 ingest — email + calendar, read-only: job-related mail and upcoming
   meetings synced and matched to opportunities, plus read tools for them.
   Before 3, because the sweep's "quiet" rule counts email and today almost none
   is in the database ([`email_calendar_ingest.md`](./email_calendar_ingest.md);
-  build plan [`email_calendar_plan.md`](./email_calendar_plan.md): I1 auth, I2
-  measure before storing, I3 Gmail sync, I4 calendar, I5 agent tools)
+  build plan [`email_calendar_plan.md`](./email_calendar_plan.md))
+  - ✅ I1 — Google auth: read-only consent flow, `make google-auth` /
+    `google-whoami`, verified live. Open: whether the refresh token expires
+    after 7 days
+  - ⬜ I2 — measure the prefilter and match ladder on real headers, store nothing
+  - ⬜ I3 — Gmail sync, triage lifecycle and page
+  - ⬜ I4 — calendar events
+  - ⬜ I5 — agent read tools for mail and upcoming meetings
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
   endpoint a person's approval calls, on its own send-capable token. After
   ingest, before or alongside 3 (`email_calendar_plan.md` §5)

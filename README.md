@@ -184,6 +184,27 @@ workspace key (`grn_…`). `backend/.env.example` documents every variable.
 The app boots fine without the key: `/api/health` reports
 `granola_configured:false` and sync returns a 200 with `skipped_reason`.
 
+### Google (Gmail + Calendar, read-only)
+
+Needed only for email and calendar ingest
+([`requirements/email_calendar_plan.md`](requirements/email_calendar_plan.md)).
+Everything else runs without it. One-time setup, in the Google Cloud console,
+signed in as the account the job search runs through:
+
+1. Create a project. Under **APIs & Services → Library**, enable the
+   **Gmail API** and the **Google Calendar API**.
+2. **OAuth consent screen:** user type External; add the scopes
+   `gmail.readonly` and `calendar.readonly`; add yourself as a test user.
+3. **Credentials → Create credentials → OAuth client ID**, application type
+   **Desktop app**. Download the JSON to `backend/.google/client_secret.json`.
+4. `make google-auth` opens the browser for consent and stores a refresh token
+   at `backend/.google/token.json` (owner-only). `make google-whoami` checks it.
+
+`backend/.google/` is gitignored. The token can read the whole mailbox, so
+treat it like the API keys in `.env`. A project left in **Testing** status
+issues refresh tokens that expire after 7 days; the app then says to run
+`make google-auth` again rather than reporting no new mail.
+
 ## Layout
 
 ```

@@ -34,7 +34,7 @@ COMPOSE := docker compose -p job_copilot
 BACKEND_PORT := 8002
 FRONTEND_PORT := 5175
 
-.PHONY: help dev db migrate stop embed extract
+.PHONY: help dev db migrate stop embed extract google-auth google-whoami
 
 # Default target: `make` with no arguments explains itself rather than doing
 # something. Starting servers is a thing you should have to ask for by name.
@@ -47,6 +47,8 @@ help:
 	@echo "  make stop     stop the Postgres containers"
 	@echo "  make embed    embed notes needing it (ARGS=\"--dry-run\" to preview)"
 	@echo "  make extract  extract outstanding notes, asks first (ARGS=\"--dry-run\" ...)"
+	@echo "  make google-auth    sign in to Google once (read-only Gmail + Calendar)"
+	@echo "  make google-whoami  check the stored Google token; reads the profile only"
 	@echo ""
 	@echo "  backend   http://localhost:$(BACKEND_PORT)/docs"
 	@echo "  frontend  http://localhost:$(FRONTEND_PORT)"
@@ -99,6 +101,14 @@ embed: db
 
 extract: db
 	@cd backend && uv run python -m app.extract_all $(ARGS)
+
+## Google sign-in (email_calendar_plan.md I1). Opens a browser once; the
+## refresh token lands in backend/.google/ (gitignored). Read-only scopes.
+google-auth:
+	@cd backend && uv run python -m app.google_auth login
+
+google-whoami:
+	@cd backend && uv run python -m app.google_auth whoami
 
 ## Stop the containers, keep the volume. Postgres holds the real pipeline data,
 ## so there is deliberately no `make clean` that would take the volume with it —

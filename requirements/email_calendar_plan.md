@@ -58,6 +58,31 @@ the browser consent once; the sync code only ever refreshes.
   scopes. If not, weekly re-consent is the cost, and a sync that hits an
   expired token must say so plainly rather than read as "no new mail".
 
+**As built (I1, 2026-10-21).**
+- **The flow is written out (`app/google_auth.py`), not Google's library.**
+  `google-auth-oauthlib` pulls `cryptography` 50.x, which would not build on
+  the dev machine's Rust toolchain, and pinning an older one would be a
+  permanent workaround. The protocol is small: RFC 8252 loopback redirect on
+  `127.0.0.1` with a random port, PKCE S256, a `state` check before the code
+  is exchanged, and the granted scopes checked at login (the consent screen
+  lets a person untick one). The token file is written 0600 from creation,
+  through a rename. API calls are plain `httpx` with a bearer token.
+- **Verified live:** consent granted both scopes; `make google-whoami` read
+  the Gmail profile and the primary calendar. The mailbox holds about 220K
+  messages, which is the scale D2's prefilter is there for.
+- **Still open, the 7-day question.** The token records `obtained_at`. If
+  the project stays in Testing, refresh fails with `invalid_grant` around
+  2026-10-28 and the app says to run `make google-auth`. Whether publishing
+  the project (unverified, owner only) lifts the expiry for a restricted
+  scope is to be recorded here once tried.
+- **Sharing.** Three levels, cheapest first: each person creates their own
+  client (today); the owner adds them as test users (up to 100, an
+  "unverified app" warning, the 7-day expiry); or Google verification, which
+  for `gmail.readonly` as a restricted scope means a yearly third-party
+  security assessment. Moving between the first two is a config change,
+  because the client file path is a setting. A hosted multi-user version is
+  a different project (deployment, accounts, per-user data) and not planned.
+
 ### D2 — Which mail is fetched: a job-signal prefilter, before anything is stored
 Personal mail is never stored and never sent to a model. A message is job
 mail if any of these holds, checked on headers only (from, to, subject, date):

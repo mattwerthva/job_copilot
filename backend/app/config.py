@@ -40,6 +40,14 @@ class Settings(BaseSettings):
     # idempotent); missing a note is not.
     granola_cursor_overlap_minutes: int = 5
 
+    # --- Google (read-only Gmail + Calendar; email_calendar_plan.md I1) ---
+    # Both paths are relative to backend/, like `.env`, and both sit in the
+    # gitignored `.google/`. The client file comes from the Cloud console; the
+    # token is written by `make google-auth`. A setting rather than a constant
+    # so a shared client file is a config change (plan D1, sharing).
+    google_client_secret_path: str = ".google/client_secret.json"
+    google_token_path: str = ".google/token.json"
+
     # --- Anthropic (extraction; Phase B) ---
     # Optional on purpose, same as the Granola key: the app boots and every
     # non-extraction path works without it. Tests never supply one — extraction

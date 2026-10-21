@@ -1,0 +1,242 @@
+# Email and calendar ingest — build plan
+
+**Status: decided 2026-10-20** (D1 one Google account for mail and calendar; D2
+rules plus a hand-applied label; D6 backfill from the oldest open opportunity). The why and the scope are in
+[`email_calendar_ingest.md`](./email_calendar_ingest.md); this doc is the how.
+Sequenced after Phase E Commit 2 and before Commit 3 (`ROADMAP.md`).
+
+Read-only throughout. Nothing here drafts, sends, labels, archives or creates
+anything in the mailbox or the calendar.
+
+---
+
+## 0. The starting point, measured (2026-10-20)
+
+| | |
+|---|---|
+| `emails` rows | 11, all `source='manual'` |
+| contacts with an email address | **0 of 72** |
+| companies with a URL (a domain to match on) | **10 of 85** |
+| distinct attendee addresses on Granola notes (other than the owner's) | 57 across 41 domains, on 39 opportunities |
+| …of those domains, shared by more than one opportunity | 2: a consumer mail domain, and a staffing agency working two roles |
+| open opportunities* | 34 |
+| …with a counterpart's address on any note | **6** |
+
+\* `bookmark`, `applied`, `screening`, `interviewing`, `on_hold`.
+
+**What this changes in the design doc's leaning (§3.4).** "An exact contact
+address or a single-company domain attaches directly" assumed the addresses
+existed. They mostly don't where they matter. Most open rows are `applied`,
+with only a solo tracker note, so no counterpart has ever been in a meeting.
+The mail those rows are waiting on comes from an applicant tracking system
+(ATS) sender shared by many companies, or from a company domain the tracker
+doesn't hold. Address and domain matching will attach mail for the six rows
+that have had meetings. Everything else depends on the company name in the
+sender's display name or the subject, which ATS mail nearly always carries.
+
+That makes measurement the first step after auth (I2), before anything is
+stored.
+
+---
+
+## 1. Decisions
+
+### D1 — Provider and auth: Google, OAuth installed-app flow, read-only scopes
+`gmail.readonly` and `calendar.readonly`, one consent, one refresh token stored
+in a gitignored file beside `backend/.env`. A `make google-auth` target runs
+the browser consent once; the sync code only ever refreshes.
+
+- **Rejected: IMAP with an app password.** Simpler, but the credential can
+  read, delete and move mail. §3.2's principle is that authority is what the
+  credential can do, and IMAP has no read-only credential.
+- **Rejected: the claude.ai Gmail/Calendar connectors.** They belong to the
+  chat client, not to this app, and the worker can't call them.
+- **Known setup cost:** a Google Cloud project and an OAuth client of type
+  "Desktop app", created by hand. A project in "Testing" status issues refresh
+  tokens that expire after **7 days**. To verify in I1: whether moving the
+  project to "In production" (unverified, owner-only use) lifts that for these
+  scopes. If not, weekly re-consent is the cost, and a sync that hits an
+  expired token must say so plainly rather than read as "no new mail".
+
+### D2 — Which mail is fetched: a job-signal prefilter, before anything is stored
+Personal mail is never stored and never sent to a model. A message is job
+mail if any of these holds, checked on headers only (from, to, subject, date):
+
+1. it carries a Gmail label the owner applies by hand (`job-search`), the
+   override for anything the rules miss;
+2. a party's address is a known counterpart address (Granola attendees,
+   contacts);
+3. a party's domain is a known company domain (company URL, counterpart
+   addresses), excluding consumer mail domains;
+4. the sender is a known ATS domain (a short list in code: Greenhouse, Lever,
+   Ashby, Workday, …).
+
+Mail that passes gets a **thin record**: from, to, subject, date, Gmail's
+snippet, thread id and threading headers. It does not get the body (D3).
+Mail that fails gets no record at all. A thin record for every message
+would still store the sender and subject of all personal mail, and a subject
+is content. The prefilter is the privacy boundary, so it is a pure function
+with its own tests.
+
+### D3 — Matching to an opportunity: a deterministic ladder, first hit wins
+Each stored email records `match_method`, so the ladder's coverage is
+measured from data rather than guessed:
+
+1. **thread** — another message in the same Gmail thread is already attached;
+2. **address** — a counterpart address seen on exactly one opportunity's notes;
+3. **domain** — a company domain belonging to exactly one opportunity;
+4. **company name** — the sender display name or subject contains exactly one
+   company name in the tracker, and that company has exactly one open
+   opportunity.
+
+Anything ambiguous (two open roles at one company, a staffing agency, no name
+found) stays a thin record with `opportunity_id` NULL, in a **triage** list
+for a person to assign.
+
+**The lifecycle**, as `emails.triage_status`:
+
+```
+  passes D2 ──► thin record ──► rules match ──► MATCHED   (match_method = rule)
+                     │                              │
+                     ├── no match / ambiguous ──► UNROUTED ── person assigns ──► ASSIGNED
+                     │                                                           (match_method = human)
+                     └── person marks personal ──► PERSONAL (tombstone)
+
+  MATCHED / ASSIGNED ──► fetch_email_body task ──► full record: timeline,
+                                                   activity rule, agent tools
+```
+
+- **The body comes only after a match.** Gmail's `format=metadata` returns
+  headers and a snippet, which is enough to match on and enough for a person
+  to triage by. A `fetch_email_body` task kind is derived for "attached to an
+  opportunity, body not fetched", the same derive pattern as embedding. Most
+  unrouted mail never has its body stored.
+- **Personal is a tombstone, not a delete.** Deleting the row would let the
+  next sync recreate it. Marking personal erases sender, recipients, subject,
+  snippet and body and keeps only the Gmail message id and the status, so the
+  sync skips it for good. "Ignore this sender" adds the address to an
+  `ignored_senders` list that D2 checks first.
+- **The person's decision wins.** The rules never overwrite `assigned` or
+  `personal`, the same rule as a rejected proposal not being proposed again.
+  Assigning or reassigning one message moves the rest of its thread with it,
+  except messages a person placed individually.
+- **Unrouted and personal rows are invisible downstream.** The activity rule,
+  the timeline and the agent tools read only rows attached to an
+  opportunity. So the model sees bodies of matched or assigned mail, never
+  the triage list.
+- **One table, not a staging table.** The 11 manual rows become `assigned`.
+
+**No model in the sync path, at first.** The ladder is cheap, explainable and
+testable from fixtures. A model router is added only if I2's measurement or
+the unrouted list shows the ladder failing often enough to matter. Then it
+runs only on mail that already passed D2, as a proposal through the existing
+gate, never as a direct write.
+
+### D4 — Upcoming meetings: their own table, `calendar_events`
+Not future-dated `notes` rows. A note is the record of a conversation, and
+every process in the app treats it that way: the worker derives embedding and
+extraction for it, `build_context` and the brief read it, and the activity rule
+counts it as contact. An empty future note would trigger all of them wrongly.
+An event also has a different lifecycle (rescheduled, cancelled) that notes
+don't model.
+
+`calendar_events`: `id, external_id (unique), opportunity_id, title,
+starts_at, ends_at, attendees JSONB, status (confirmed|cancelled), html_link,
+note_id (NULL until the meeting is recorded), source_updated_at, created_at`.
+
+**Linking an event to its recording.** Granola's payload carries
+`calendar_event.calendar_event_id`, which the mapper drops today. Store it as
+`notes.calendar_event_id` (a Granola `force_refresh` backfills it). If it
+equals Google's event id (to verify in I4), the link is a join; if not, fall
+back to the same start time ± 15 minutes with an overlapping attendee.
+
+The activity rule (`ledger`, `suggestions._LAST_ACTIVITY`) does **not** count
+a future event as contact. A scheduled interview is not a reply, and counting
+it would hide a quiet thread behind a meeting next month.
+
+### D5 — Sync mechanics: cursors, as worker task kinds
+- **Gmail:** the first sync is a `messages.list` query bounded by D6. After
+  that, `history.list` from the stored `historyId` returns only what changed.
+  An expired history id (Gmail keeps about a week) falls back to a bounded
+  query, which is safe because the upsert key is the message id.
+- **Calendar:** `events.list` with a `syncToken`. A 410 response means the
+  token expired, so do a full resync of the window.
+- **Both** are task kinds on the 0c worker (`sync_gmail`, `sync_calendar`),
+  derived when the stored cursor is older than an interval. That's the same
+  derive pattern as embedding, so leases, retries and the error column come for
+  free. A `sync_state` table holds one row per source: cursor, last success,
+  last error.
+
+### D6 — Backfill depth: from the oldest open opportunity's `created_at`
+Enough to make "last contact" true for everything still open, and no older
+than that. Closed rows don't need their mail for anything planned.
+
+### D7 — Not embedded, not in `search_notes`
+Emails get their own read tools (I5). Whether to chunk and embed them for
+retrieval is a later question, settled on evidence from agent runs that needed
+to search mail.
+
+---
+
+## 2. Commits
+
+| | | spends? |
+|---|---|---|
+| **I1** | Google auth: Cloud setup steps in the README, `make google-auth`, token store (gitignored), a `whoami` check that reads the profile and nothing else. Verify the 7-day token question. | no |
+| **I2** | **Measure, store nothing.** `python -m app.mail_dryrun`: fetch headers for the D6 window, apply D2 and D3, print counts per rule, per match method and per lifecycle state (matched / unrouted), plus open opportunities with no match. Decides whether D3 needs a model step. | no (Gmail API is free at this volume) |
+| **I3** | Gmail sync: migration (`emails.thread_id`, `message_id_header`, `references_header`, `to_addrs`, `snippet`, `triage_status`, `match_method`, `labels`, unique `(source, external_id)`, `sync_state`, `ignored_senders`), the `sync_gmail` and `fetch_email_body` task kinds, a triage page (assign, reassign, mark personal, ignore sender), emails on the opportunity timeline. Fixture-driven tests: no network. | no |
+| **I4** | Calendar: `calendar_events`, `notes.calendar_event_id` + Granola backfill, the `sync_calendar` task kind, upcoming meetings on the opportunity page and the pipeline. | no |
+| **I5** | Agent read tools on the Commit 1 ladder: `list_emails(opportunity_id)` (an index), `get_email(id)`, `upcoming_meetings(days)`. Interview prep can find the next interview itself. | live runs only |
+
+I3 and I4 are independent once I1 is in.
+
+**I3 stores the threading headers now, for a reply later.** `Message-ID` and
+`References` are what make a reply land in the existing conversation, in this
+mailbox and the recipient's. They cost nothing to capture during sync. Getting
+them after the fact means re-fetching every message, so they go in with I3
+even though nothing reads them until drafting (§5).
+
+---
+
+## 3. Measured, to decide Commit 3
+
+- **Match coverage**, per `match_method`, and the unrouted share. That decides
+  whether D3 grows a model step.
+- **Open opportunities with an email in the last 30 days**, before and after.
+- **False quiet:** rerun the follow-up prompt from Phase E runs 3–4. Count the
+  suggestions it files that an email already answers, before ingest and after.
+  That is the error Commit 3's sweep would make every night, and it is the
+  reason this work comes first.
+
+---
+
+## 4. Out of scope (unchanged)
+
+Drafting or sending mail, creating or editing events, applying labels. A
+drafted follow-up is in `TODO_features.md` ("suggestions that do their task")
+and comes after this, because a draft needs the thread this work brings in.
+
+---
+
+## 5. Next, not in this plan: draft, approve, send
+
+Sequenced (2026-10-20) right after I5, alongside or just before Phase E
+Commit 3, so the sweep's follow-up suggestions can carry a draft. It gets its
+own plan. It is the first outward-facing side effect in the app, and a sent
+email cannot be taken back. That is why it is not part of this plan, which
+only reads. What is settled now:
+
+- **Drafts live in the app, not in Gmail.** The agent files a draft as a
+  suggestion with a payload (Commit 2's inbox). The person edits it, then
+  approves it. Nothing exists in the mailbox until then.
+- **Two credentials.** Google has no scope that can create drafts but not
+  send them: `gmail.compose` and `gmail.send` can both send. So the read-only
+  token from D1 stays the only one the worker and the agent hold. A second,
+  send-capable token is used by exactly one code path: the endpoint the
+  person's "Approve & send" calls. The agent cannot send because nothing that
+  runs unattended holds the credential, not because it is told not to. Same
+  guarantee as the suggestion gate.
+- **Adding the scope later is one re-consent**, so leaving it out of I1 costs
+  nothing.
+- **Replies thread correctly** because I3 already stores `thread_id`,
+  `Message-ID` and `References`.

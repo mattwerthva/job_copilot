@@ -195,7 +195,12 @@ the processing pipeline — reasoning and the task-queue design in
 - ⬜ ingest — email + calendar, read-only: job-related mail and upcoming
   meetings synced and matched to opportunities, plus read tools for them.
   Before 3, because the sweep's "quiet" rule counts email and today almost none
-  is in the database ([`email_calendar_ingest.md`](./email_calendar_ingest.md))
+  is in the database ([`email_calendar_ingest.md`](./email_calendar_ingest.md);
+  build plan [`email_calendar_plan.md`](./email_calendar_plan.md): I1 auth, I2
+  measure before storing, I3 Gmail sync, I4 calendar, I5 agent tools)
+- ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
+  endpoint a person's approval calls, on its own send-capable token. After
+  ingest, before or alongside 3 (`email_calendar_plan.md` §5)
 - ⬜ 2.5 — `opportunity_summaries`, a `summarize_opportunity` task kind, and a
   `get_summary` tool
 - ⬜ 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by

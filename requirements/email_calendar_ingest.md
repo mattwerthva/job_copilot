@@ -1,9 +1,11 @@
 # Email and calendar ingest — read-only, before the sweep
 
-**Status: sequenced 2026-10-15, not designed in detail.** Placed after Phase E
+**Status: sequenced 2026-10-15; build plan decided 2026-10-20 in
+[`email_calendar_plan.md`](./email_calendar_plan.md).** Placed after Phase E
 Commit 2 and before Commit 3 (`ROADMAP.md`). This doc records why it moved, what
-it covers, and the design questions with a leaning on each. It gets its own
-build plan when it starts.
+it covers, and the design questions with a leaning on each. Where the plan
+departs from a leaning here (§3.4 matching, §3.5 settled as its own table), the
+plan says why.
 
 Raw ideas: [`questions_tasks_for_agents.md`](./questions_tasks_for_agents.md).
 Earlier position: [`possible_app_flow.md`](./possible_app_flow.md) #10 (a new

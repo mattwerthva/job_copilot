@@ -200,7 +200,9 @@ the processing pipeline — reasoning and the task-queue design in
   - ✅ I1 — Google auth: read-only consent flow, `make google-auth` /
     `google-whoami`, verified live. Open: whether the refresh token expires
     after 7 days
-  - ⬜ I2 — measure the prefilter and match ladder on real headers, store nothing
+  - ✅ I2 — measured on real headers, nothing stored: 668 admitted, clean
+    matches after three precision fixes; job-board admission dropped and
+    thread expansion added for I3; D3 stays model-free
   - ⬜ I3 — Gmail sync, triage lifecycle and page
   - ⬜ I4 — calendar events
   - ⬜ I5 — agent read tools for mail and upcoming meetings

@@ -34,7 +34,7 @@ COMPOSE := docker compose -p job_copilot
 BACKEND_PORT := 8002
 FRONTEND_PORT := 5175
 
-.PHONY: help dev db migrate stop embed extract google-auth google-whoami
+.PHONY: help dev db migrate stop embed extract google-auth google-whoami mail-dryrun
 
 # Default target: `make` with no arguments explains itself rather than doing
 # something. Starting servers is a thing you should have to ask for by name.
@@ -49,6 +49,7 @@ help:
 	@echo "  make extract  extract outstanding notes, asks first (ARGS=\"--dry-run\" ...)"
 	@echo "  make google-auth    sign in to Google once (read-only Gmail + Calendar)"
 	@echo "  make google-whoami  check the stored Google token; reads the profile only"
+	@echo "  make mail-dryrun    measure the mail rules on real headers; stores nothing"
 	@echo ""
 	@echo "  backend   http://localhost:$(BACKEND_PORT)/docs"
 	@echo "  frontend  http://localhost:$(FRONTEND_PORT)"
@@ -109,6 +110,10 @@ google-auth:
 
 google-whoami:
 	@cd backend && uv run python -m app.google_auth whoami
+
+## Ingest I2: the mail rules run on real headers, printed, never stored.
+mail-dryrun: db
+	@cd backend && uv run python -m app.mail_dryrun $(ARGS)
 
 ## Stop the containers, keep the volume. Postgres holds the real pipeline data,
 ## so there is deliberately no `make clean` that would take the volume with it —

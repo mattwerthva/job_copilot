@@ -208,7 +208,7 @@ to search mail.
 | | | spends? |
 |---|---|---|
 | **I1** | Google auth: Cloud setup steps in the README, `make google-auth`, token store (gitignored), a `whoami` check that reads the profile and nothing else. Verify the 7-day token question. | no |
-| **I2** | **Measure, store nothing.** `python -m app.mail_dryrun`: fetch headers for the D6 window, apply D2 and D3, print counts per rule, per match method and per lifecycle state (matched / unrouted), plus open opportunities with no match. Decides whether D3 needs a model step. | no (Gmail API is free at this volume) |
+| **I2** ✅ | **Measure, store nothing.** `python -m app.mail_dryrun`: fetch headers for the D6 window, apply D2 and D3, print counts per rule, per match method and per lifecycle state (matched / unrouted), plus open opportunities with no match. Decides whether D3 needs a model step. | no (Gmail API is free at this volume) |
 | **I3** | Gmail sync: migration (`emails.thread_id`, `message_id_header`, `references_header`, `to_addrs`, `snippet`, `triage_status`, `match_method`, `labels`, unique `(source, external_id)`, `sync_state`, `ignored_senders`), the `sync_gmail` and `fetch_email_body` task kinds, a triage page (assign, reassign, mark personal, ignore sender), emails on the opportunity timeline. Fixture-driven tests: no network. | no |
 | **I4** | Calendar: `calendar_events`, `notes.calendar_event_id` + Granola backfill, the `sync_calendar` task kind, upcoming meetings on the opportunity page and the pipeline. | no |
 | **I5** | Agent read tools on the Commit 1 ladder: `list_emails(opportunity_id)` (an index), `get_email(id)`, `upcoming_meetings(days)`. Interview prep can find the next interview itself. | live runs only |
@@ -222,6 +222,71 @@ them after the fact means re-fetching every message, so they go in with I3
 even though nothing reads them until drafting (§5).
 
 ---
+
+## I2 — measured (2026-10-21)
+
+`make mail-dryrun`, window from 2026-08-16 (D6), headers only, nothing
+stored. About two minutes a run: Gmail's per-user, per-minute quota answers
+with a 403 `rateLimitExceeded` after about 250 metadata reads, which the
+client now retries (`gmail_client.py`). Three runs, each changing one thing:
+
+| | run 1 | run 3 (as committed) |
+|---|---|---|
+| admitted | 704 | 668 (100 of them sent by the owner) |
+| matched by address | 101 | 101 |
+| matched by domain | 426 | 80 |
+| matched by company name | 115 | 76 |
+| matched by thread | 0 | 23 |
+| unrouted, ambiguous | 17 | 17 |
+| unrouted, no match | 45 | 371 |
+| open opportunities with matched mail | 21 of 35 | 19 of 35 |
+
+**Run 1 looked like 91% routed, and much of it was false matches.** The
+report's sender-domain breakdown per method showed why:
+
+- **A platform domain counted as a company domain.** One tracked company's
+  URL was a LinkedIn page, so every LinkedIn notification matched that
+  opportunity by domain. Fixed: ATS, job-board and consumer domains are never
+  company domains, wherever they were learned (`is_platform`).
+- **Companies the owner is also a customer of.** A product's marketing mail,
+  a newsletter that mentions companies, and LinkedIn posts by someone at a
+  tracked company all matched by name. Fixed: the company-name rule ignores
+  bulk mail (a `List-Unsubscribe` or `List-Id` header) unless the sender is
+  an ATS, and never applies to job-board senders.
+- **Short names were skipped**, which left an "{acronym} Application
+  Received" message unrouted. Fixed: names under four characters are matched
+  case-sensitively instead of skipped.
+
+Run 3's matches are clean by inspection: address and domain matches are
+recruiting firms and company domains, and company-name matches are ATS
+senders and recruiters. The 23 thread matches were checked one by one: they
+are recruiter conversations that began as LinkedIn messages and continued by
+email, where the owner's reply matched by name and the thread pulled in the
+LinkedIn notifications around it.
+
+**What is left unrouted, and what it means for I3:**
+
+- **Job-board mail is 286 of the 388 unrouted**: invitations, profile views,
+  alerts. Admitting it as its own rule stores noise to recover a few recruiter
+  threads, and the thread rule already recovers those once a reply matches.
+  **Change for I3:** drop `job_board` as an admission rule. Instead, when a
+  message matches, fetch its whole Gmail thread (`threads.get`), so the
+  LinkedIn side of a conversation comes in because the person engaged, not
+  because LinkedIn sent it.
+- **Unmatched bulk mail from non-ATS senders** (marketing that names a
+  tracked company) would fill the triage list with things no person needs
+  to assign. **Change for I3:** such mail is not admitted at all.
+- **The real triage queue is small.** The 17 ambiguous messages are one
+  employer with two open roles: true ambiguity, a person's call. The rest
+  is mostly ATS receipts that name a role but not the employer. That is a
+  few dozen messages over two months. **D3 stays model-free:** nothing
+  here is a job a model would do better than one click.
+- **16 open opportunities have no matched mail.** Several have a role title
+  where the company name should be, or no company, so the rules have nothing
+  to search for. That is tracker data quality, not a mail rule. Others were
+  applied to through a portal that has not written back yet.
+- **The label rule admitted nothing:** the `job-search` label does not exist
+  yet. It is the override for anything above, once the owner creates it.
 
 ## 3. Measured, to decide Commit 3
 

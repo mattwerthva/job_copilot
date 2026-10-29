@@ -8,10 +8,19 @@
 // OWNER: WP2.2 — do not edit from other screens.
 
 import { useState, type ReactNode } from "react";
-import type { Contact, EmailCreate, NoteCreate, TimelineEvent } from "../lib/api";
+import type {
+  Contact,
+  Email,
+  EmailCreate,
+  NoteCreate,
+  OpportunityListItem,
+  TimelineEvent,
+} from "../lib/api";
 import { MEETING_TYPES, MEETING_TYPE_LABELS, type Kind, type MeetingType } from "../lib/enums";
 import Markdown from "./Markdown";
 import { ClampedText, Disclosure } from "./CollapsedText";
+import AttachOpportunityPicker from "./AttachOpportunityPicker";
+import ConfirmButton from "./ConfirmButton";
 
 interface ActivityTimelineProps {
   timeline: TimelineEvent[];
@@ -29,6 +38,18 @@ interface ActivityTimelineProps {
   extractingNoteId?: number | null;
   /** Non-null disables the buttons and explains why (e.g. no API key). */
   extractDisabledReason?: string | null;
+  /** Correcting a synced email the rules put here (ingest I3b). Both optional:
+   * without them the email cards render read-only. */
+  emailActions?: EmailActions;
+}
+
+/** Undoing a wrong match: move the email to another opportunity, or say it
+ * isn't job mail. Moving is an assign, so it also teaches the rules. */
+export interface EmailActions {
+  opportunities: OpportunityListItem[];
+  onMove: (emailId: number, opportunityId: number) => void;
+  onPersonal: (emailId: number) => void;
+  pendingEmailId?: number | null;
 }
 
 /** Everything the note/meeting cards need to offer extraction. Bundled so the
@@ -51,6 +72,7 @@ export default function ActivityTimeline({
   onExtractNote,
   extractingNoteId,
   extractDisabledReason,
+  emailActions,
 }: ActivityTimelineProps) {
   const extract: ExtractControls = {
     onExtract: onExtractNote,
@@ -105,7 +127,7 @@ export default function ActivityTimeline({
       <ol className="mt-4 flex flex-col gap-3">
         {timeline.length === 0 && <p className="text-sm text-slate-400">No activity yet.</p>}
         {timeline.map((event) => (
-          <TimelineRow key={event.id} event={event} extract={extract} />
+          <TimelineRow key={event.id} event={event} extract={extract} emailActions={emailActions} />
         ))}
       </ol>
     </div>
@@ -159,7 +181,15 @@ function ExtractButton({ noteId, extract }: { noteId: number; extract: ExtractCo
   );
 }
 
-function TimelineRow({ event, extract }: { event: TimelineEvent; extract: ExtractControls }) {
+function TimelineRow({
+  event,
+  extract,
+  emailActions,
+}: {
+  event: TimelineEvent;
+  extract: ExtractControls;
+  emailActions?: EmailActions;
+}) {
   switch (event.type) {
     case "note":
       return (
@@ -228,20 +258,7 @@ function TimelineRow({ event, extract }: { event: TimelineEvent; extract: Extrac
       );
     }
     case "email":
-      return (
-        <TimelineCard label="Email" date={event.occurred_at} accent="bg-amber-50">
-          <p className="font-medium">{event.email.subject || "(no subject)"}</p>
-          {event.email.from_addr && (
-            <p className="text-xs text-slate-400">From: {event.email.from_addr}</p>
-          )}
-          {event.email.body && (
-            <ClampedText raw={event.email.body}>
-              <p className="whitespace-pre-wrap text-sm text-slate-700">{event.email.body}</p>
-            </ClampedText>
-          )}
-          {event.email.notes && <p className="mt-1 text-xs text-slate-500">Note: {event.email.notes}</p>}
-        </TimelineCard>
-      );
+      return <EmailCard email={event.email} date={event.occurred_at} actions={emailActions} />;
     case "status_change":
       return (
         <TimelineCard label="Status change" date={event.occurred_at} accent="bg-emerald-50">
@@ -264,6 +281,82 @@ function TimelineRow({ event, extract }: { event: TimelineEvent; extract: Extrac
       );
     }
   }
+}
+
+/** How the email got here, for synced mail. A rule's match is a guess worth
+ * being able to see; a person's placement is not. */
+const MATCH_LABELS: Record<string, string> = {
+  address: "matched by address",
+  domain: "matched by domain",
+  company_name: "matched by company name",
+  thread: "matched by thread",
+};
+
+function EmailCard({ email, date, actions }: { email: Email; date: string; actions?: EmailActions }) {
+  const synced = email.source === "gmail";
+  const matchLabel = email.triage_status === "matched" && email.match_method
+    ? MATCH_LABELS[email.match_method]
+    : null;
+  const busy = actions?.pendingEmailId === email.id;
+  return (
+    <TimelineCard
+      label={synced ? "Email · Gmail" : "Email"}
+      date={date}
+      accent={`bg-amber-50 ${busy ? "opacity-50" : ""}`}
+      action={
+        matchLabel && (
+          <span
+            className="rounded-full bg-white px-1.5 py-0.5 text-[11px] text-slate-500"
+            title="The sync placed this. Move it if the rule guessed wrong."
+          >
+            {matchLabel}
+          </span>
+        )
+      }
+    >
+      <p className="font-medium">{email.subject || "(no subject)"}</p>
+      {email.from_addr && (
+        <p className="text-xs text-slate-400">
+          From: {email.from_name ? `${email.from_name} <${email.from_addr}>` : email.from_addr}
+        </p>
+      )}
+      {email.body ? (
+        <ClampedText raw={email.body}>
+          <p className="whitespace-pre-wrap text-sm text-slate-700">{email.body}</p>
+        </ClampedText>
+      ) : (
+        // A synced message is stored thin and its body fetched by the worker
+        // once it is attached, so for a moment (or for good, when the message
+        // has no text part) Gmail's preview line is all there is.
+        email.snippet && (
+          <p className="text-sm text-slate-600">
+            {email.snippet}
+            <span className="ml-1 text-xs text-slate-400">
+              {email.body_fetched_at ? "(no text body)" : "(fetching the full message…)"}
+            </span>
+          </p>
+        )
+      )}
+      {email.notes && <p className="mt-1 text-xs text-slate-500">Note: {email.notes}</p>}
+      {synced && actions && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <AttachOpportunityPicker
+            opportunities={actions.opportunities.filter((o) => o.id !== email.opportunity_id)}
+            disabled={busy}
+            pending={busy}
+            onAttach={(opportunityId) => actions.onMove(email.id, opportunityId)}
+          />
+          <ConfirmButton
+            label="Personal"
+            confirmLabel="Erase — not job mail"
+            title="Not job mail: erases this message's content here; Gmail is untouched"
+            disabled={busy}
+            onConfirm={() => actions.onPersonal(email.id)}
+          />
+        </div>
+      )}
+    </TimelineCard>
+  );
 }
 
 function AddNoteForm({

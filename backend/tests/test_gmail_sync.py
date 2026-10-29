@@ -475,6 +475,18 @@ def test_a_failed_sync_records_why() -> None:
         gmail_sync.sync(Broken({}, {}))
     assert gmail_sync.status().last_error == "RuntimeError: quota"
 
+    # The retry clears it as it starts, so "running again" never reads as "failed".
+    seen: list[str | None] = []
+
+    class Watching(FakeGmail):
+        def message_ids(self, q: str):
+            seen.append(gmail_sync.status().last_error)
+            return []
+
+    gmail_sync.sync(Watching({}, {}))
+    assert seen and seen[0] is None
+    assert gmail_sync.status().last_error is None
+
 
 def test_attached_and_has_an_opportunity_are_one_fact() -> None:
     with pytest.raises(psycopg.errors.CheckViolation):

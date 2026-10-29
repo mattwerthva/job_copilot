@@ -1089,6 +1089,9 @@ export const queryKeys = {
   contacts: ["contacts"] as const,
   funnel: ["funnel"] as const,
   inbox: (params?: { include_dismissed?: boolean }) => ["granola-inbox", params ?? {}] as const,
+  /** Unrouted Gmail messages (ingest I3). */
+  triage: ["email-triage"] as const,
+  gmailSync: ["gmail-sync"] as const,
   chatThreads: ["chat-threads"] as const,
   briefs: (opportunityId: number) => ["briefs", opportunityId] as const,
   /** Prefix-matches every suggestions list, so one invalidation reaches the

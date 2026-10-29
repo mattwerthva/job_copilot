@@ -97,11 +97,14 @@ def is_connected(settings: Settings | None = None) -> bool:
 
 def sync(gmail, *, workers: int = 4) -> SyncSummary:
     """One sync. `gmail` is an `app.gmail_client.Gmail` (or a fake with the
-    same five methods). Records its start, and its outcome, in `sync_state`."""
+    same five methods). Records its start, and its outcome, in `sync_state`.
+
+    Starting clears the last error, so a page reading the row can tell a
+    retry that is running from the failure before it."""
     execute(
         """
         INSERT INTO sync_state (source, last_started_at) VALUES (%(s)s, now())
-        ON CONFLICT (source) DO UPDATE SET last_started_at = now()
+        ON CONFLICT (source) DO UPDATE SET last_started_at = now(), last_error = NULL
         """,
         {"s": SOURCE},
     )

@@ -16,12 +16,15 @@ import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ApiError,
+  assignEmail,
   createContact,
   createEmail,
   createNote,
   extractNote,
   getHealth,
   getOpportunity,
+  listOpportunities,
+  markEmailPersonal,
   queryKeys,
   updateCompany,
   updateContact,
@@ -339,6 +342,27 @@ export default function OpportunityDetailPage() {
     },
   });
 
+  // Correcting a synced email the rules placed here (ingest I3b). The move
+  // target list is the same one the Mail page's picker reads, so it is
+  // usually a cache hit.
+  const opportunitiesQuery = useQuery({
+    queryKey: queryKeys.opportunities({ include_reference: true }),
+    queryFn: () => listOpportunities({ include_reference: true }),
+  });
+  const moveEmailMutation = useMutation({
+    mutationFn: ({ emailId, targetId }: { emailId: number; targetId: number }) =>
+      assignEmail(emailId, targetId),
+    onSuccess: (_result, { targetId }) => {
+      // The thread may have moved with it, off this timeline and onto the other.
+      queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(targetId) });
+    },
+  });
+  const personalEmailMutation = useMutation({
+    mutationFn: (emailId: number) => markEmailPersonal(emailId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) }),
+  });
+
   // Every mutation on this page can fail for reasons the 501-fallback does not
   // cover (backend down, 404, validation). Without this, a failed inline edit
   // just reverts to the cached value and reads as a successful save. Same
@@ -351,6 +375,8 @@ export default function OpportunityDetailPage() {
       ["Add note", addNoteMutation] as const,
       ["Add email", addEmailMutation] as const,
       ["Extract", extractMutation] as const,
+      ["Move email", moveEmailMutation] as const,
+      ["Mark personal", personalEmailMutation] as const,
     ] as const
   )
     .filter(([, m]) => m.isError)
@@ -466,6 +492,16 @@ export default function OpportunityDetailPage() {
                 ? "Set ANTHROPIC_API_KEY in backend/.env to extract fields"
                 : null
             }
+            emailActions={{
+              opportunities: opportunitiesQuery.data ?? [],
+              onMove: (emailId, targetId) => moveEmailMutation.mutate({ emailId, targetId }),
+              onPersonal: (emailId) => personalEmailMutation.mutate(emailId),
+              pendingEmailId: moveEmailMutation.isPending
+                ? moveEmailMutation.variables.emailId
+                : personalEmailMutation.isPending
+                  ? personalEmailMutation.variables
+                  : null,
+            }}
           />
         </div>
         <ContactsPanel

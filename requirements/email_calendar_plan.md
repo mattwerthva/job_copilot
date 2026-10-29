@@ -75,6 +75,12 @@ the browser consent once; the sync code only ever refreshes.
   2026-10-28 and the app says to run `make google-auth`. Whether publishing
   the project (unverified, owner only) lifts the expiry for a restricted
   scope is to be recorded here once tried.
+  **Answered in part (2026-10-29): it expires.** The token obtained
+  2026-10-21 21:20 UTC refreshed for the last time on 2026-10-28 21:14; the
+  next sync failed with `GoogleAuthExpired` and recorded the reason in
+  `sync_state.last_error`, which the Mail page shows. So in Testing the cost
+  is a weekly `make google-auth`. Still to try: publishing the project, then
+  re-consenting (a token issued under Testing keeps the Testing expiry).
 - **Sharing.** Three levels, cheapest first: each person creates their own
   client (today); the owner adds them as test users (up to 100, an
   "unverified app" warning, the 7-day expiry); or Google verification, which
@@ -344,6 +350,32 @@ is up 6, which is mail that arrived after the dry run. Triage fell from 388
 to 28 because job-board mail is no longer admitted and unmatched bulk mail is
 filtered. Thread expansion read 6 messages no rule admitted. The worker then
 derived 286 `fetch_email_body` tasks, one per attached message.
+
+## I3b — as built (2026-10-29)
+
+The page side. A **Mail** page (`/mail`, `MailPage.tsx`) and the opportunity
+timeline; no new routes, the I3a API was enough.
+
+- **Sync status is read, not awaited.** "Sync now" only marks a sync owed
+  (`last_started_at = NULL`); the worker runs it. The page polls the
+  `sync_state` row every 3 s while it is queued or running and stops when it is
+  idle or failed. Its phase is derived from the row alone: queued (no start),
+  running (started after the last success), failed (`last_error`), idle. For
+  "failed" to mean the latest run, a sync now clears `last_error` when it
+  starts. Without that, a retry after a failure read as failed until it ended.
+- **Triage list:** sender, subject, snippet, a "bulk" and an "N in thread"
+  tag, and three ways out: attach (the thread follows), personal, ignore
+  sender. The two that erase ask twice, inline, and the ignore button says how
+  many waiting messages it will erase. The list is invalidated after every
+  action, never edited in the cache, because one action can remove several
+  rows and only the server knows which. The nav shows the unrouted count.
+- **Timeline:** a synced email shows its sender's name, Gmail's snippet until
+  the worker has fetched the body ("no text body" after, for a message with
+  none), and, when a rule placed it, which rule. Move and Personal correct a
+  wrong match; Move is an assign, so it also teaches the index the sender.
+  Manual emails render as before.
+- **Open:** the busiest opportunity has 36 synced messages on its timeline,
+  each a full card. If that buries the notes, a thread-collapsed view is next.
 
 ## 3. Measured, to decide Commit 3
 

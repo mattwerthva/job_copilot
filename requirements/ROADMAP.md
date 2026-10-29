@@ -198,15 +198,17 @@ the processing pipeline — reasoning and the task-queue design in
   is in the database ([`email_calendar_ingest.md`](./email_calendar_ingest.md);
   build plan [`email_calendar_plan.md`](./email_calendar_plan.md))
   - ✅ I1 — Google auth: read-only consent flow, `make google-auth` /
-    `google-whoami`, verified live. Open: whether the refresh token expires
-    after 7 days
+    `google-whoami`, verified live. The refresh token does expire after 7
+    days in Testing (2026-10-29); whether publishing the project lifts it is
+    untried
   - ✅ I2 — measured on real headers, nothing stored: 668 admitted, clean
     matches after three precision fixes; job-board admission dropped and
     thread expansion added for I3; D3 stays model-free
-  - 🔶 I3 — Gmail sync, triage lifecycle and page
+  - ✅ I3 — Gmail sync, triage lifecycle and page
     - ✅ I3a — backend: migration 0016, `sync_gmail` + `fetch_email_body`
       task kinds, triage API; re-query instead of a history cursor
-    - ⬜ I3b — triage page, emails on the timeline, sync status
+    - ✅ I3b — Mail page (sync status, triage), synced mail on the timeline
+      with move / personal
   - ⬜ I4 — calendar events
   - ⬜ I5 — agent read tools for mail and upcoming meetings
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the

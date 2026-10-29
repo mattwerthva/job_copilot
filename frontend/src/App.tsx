@@ -1,9 +1,10 @@
 import { NavLink, Route, Routes } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { getHealth, queryKeys } from "./lib/api";
+import { getGmailSync, getHealth, queryKeys } from "./lib/api";
 import PipelinePage from "./pages/PipelinePage";
 import OpportunityDetailPage from "./pages/OpportunityDetailPage";
 import SyncPage from "./pages/SyncPage";
+import MailPage from "./pages/MailPage";
 import ChatPage from "./pages/ChatPage";
 import AgentPage from "./pages/AgentPage";
 
@@ -13,6 +14,7 @@ import AgentPage from "./pages/AgentPage";
 //   /                     PipelinePage           WP2.1  funnel + grid + create
 //   /opportunities/:id    OpportunityDetailPage  WP2.2  the tracker page
 //   /sync                 SyncPage               WP2.3  Granola inbox
+//   /mail                 MailPage               Ingest I3b, Gmail triage
 //   /chat                 ChatPage               Phase C, Commit 3
 //   /agent                AgentPage              Phase E, Commit 1b
 //
@@ -23,6 +25,17 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
   `px-3 py-1.5 rounded-md text-sm font-medium ${
     isActive ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-200"
   }`;
+
+/** Mail waiting in triage. Hidden at zero, and while Gmail isn't connected. */
+function TriageCount() {
+  const { data } = useQuery({ queryKey: queryKeys.gmailSync, queryFn: getGmailSync });
+  if (!data?.connected || data.unrouted === 0) return null;
+  return (
+    <span className="ml-1.5 rounded-full bg-amber-400 px-1.5 text-[11px] font-semibold text-slate-900">
+      {data.unrouted}
+    </span>
+  );
+}
 
 function HealthBadge() {
   const { data } = useQuery({ queryKey: queryKeys.health, queryFn: getHealth });
@@ -53,6 +66,10 @@ export default function App() {
             <NavLink to="/sync" className={navClass}>
               Sync
             </NavLink>
+            <NavLink to="/mail" className={navClass}>
+              Mail
+              <TriageCount />
+            </NavLink>
             <NavLink to="/chat" className={navClass}>
               Chat
             </NavLink>
@@ -70,6 +87,7 @@ export default function App() {
           <Route path="/" element={<PipelinePage />} />
           <Route path="/opportunities/:id" element={<OpportunityDetailPage />} />
           <Route path="/sync" element={<SyncPage />} />
+          <Route path="/mail" element={<MailPage />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/agent" element={<AgentPage />} />
           <Route path="*" element={<p className="text-slate-500">Not found.</p>} />

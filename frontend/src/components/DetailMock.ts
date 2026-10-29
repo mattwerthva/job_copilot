@@ -105,6 +105,14 @@ export function buildMockOpportunityDetail(id: number): OpportunityDetail {
     source: "manual",
     external_id: null,
     created_at: daysAgoIso(3, 11),
+    thread_id: null,
+    from_name: null,
+    to_addrs: [],
+    snippet: null,
+    is_bulk: false,
+    triage_status: "assigned",
+    match_method: "human",
+    body_fetched_at: null,
   };
 
   const statusChange: StatusChange = {

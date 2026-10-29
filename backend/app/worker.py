@@ -39,17 +39,19 @@ from datetime import UTC, datetime, timedelta
 
 from app.config import Settings, get_settings
 from app.enums import TaskKind
+from app.gmail_client import Gmail
 from app.models import Task
-from app.services import chunks, embeddings, proposals, tasks
+from app.services import chunks, embeddings, gmail_sync, proposals, tasks
 
 
 @dataclass(frozen=True)
 class Handler:
     """Everything that is particular to one task kind. The rest is shared.
 
-    `owed` is the kind's "what needs doing?" predicate over `notes n`, owned by
-    the service that owns the work. None for a kind that is enqueued explicitly
-    (`tasks.enqueue`) rather than derived.
+    `owed` is the kind's "what needs doing?" predicate over its `subject`'s
+    table (`notes n`, `emails e`, or nothing), owned by the service that owns
+    the work. None for a kind that is enqueued explicitly (`tasks.enqueue`)
+    rather than derived.
     """
 
     run: Callable[[Task], object]
@@ -66,9 +68,14 @@ class Handler:
     #: Extra cap on a claim beyond free slots — extraction's daily spend
     #: ceiling. None means no cap.
     claim_limit: Callable[[], int] | None = field(default=None)
+    subject: tasks.Subject = field(default=tasks.NOTE)
 
 
 def build_handlers(settings: Settings) -> dict[TaskKind, Handler]:
+    # One client for both Gmail kinds: it holds the access token, and httpx's
+    # client is safe to share across the pool's threads.
+    gmail = Gmail(settings)
+    connected = lambda: gmail_sync.is_connected(settings)  # noqa: E731
     return {
         TaskKind.EMBED_NOTE: Handler(
             run=lambda task: chunks.embed_note(task.note_id),
@@ -98,6 +105,28 @@ def build_handlers(settings: Settings) -> dict[TaskKind, Handler]:
             claim_limit=lambda: max(
                 0, settings.extract_daily_limit - tasks.started_today(TaskKind.EXTRACT_NOTE)
             ),
+        ),
+        # Ingest I3. Free (Gmail's API costs quota, not money). Disabled until
+        # `make google-auth` has written a token.
+        TaskKind.SYNC_GMAIL: Handler(
+            run=lambda task: gmail_sync.sync(gmail),
+            owed=gmail_sync.SYNC_OWED,
+            owed_params={"interval": settings.gmail_sync_interval_seconds},
+            subject=tasks.NONE,
+            lease=timedelta(seconds=settings.gmail_sync_lease_seconds),
+            concurrency=1,
+            max_attempts=settings.task_max_attempts,
+            enabled=connected,
+        ),
+        TaskKind.FETCH_EMAIL_BODY: Handler(
+            run=lambda task: gmail_sync.fetch_body(task.email_id, gmail),
+            owed=gmail_sync.BODY_OWED,
+            owed_params={},
+            subject=tasks.EMAIL,
+            lease=timedelta(seconds=settings.gmail_body_lease_seconds),
+            concurrency=settings.gmail_body_concurrency,
+            max_attempts=settings.task_max_attempts,
+            enabled=connected,
         ),
     }
 
@@ -135,7 +164,9 @@ class Worker:
         created = 0
         for kind, h in self.handlers.items():
             if h.owed is not None and h.enabled():
-                created += tasks.derive(kind, h.owed, h.owed_params, max_attempts=h.max_attempts)
+                created += tasks.derive(
+                    kind, h.owed, h.owed_params, max_attempts=h.max_attempts, subject=h.subject
+                )
         if created:
             self.log(f"derived {created} task(s)")
         return created
@@ -162,7 +193,14 @@ class Worker:
 
     def _run_one(self, handler: Handler, task: Task) -> str:
         """Run one task on a pool thread. Never raises: every outcome is recorded."""
-        label = f"{task.kind.value} #{task.id} note {task.note_id} (attempt {task.attempts})"
+        about = (
+            f" note {task.note_id}"
+            if task.note_id
+            else f" email {task.email_id}"
+            if task.email_id
+            else ""
+        )
+        label = f"{task.kind.value} #{task.id}{about} (attempt {task.attempts})"
         if task.attempts > task.max_attempts:
             # Its worker died holding it on the last attempt.
             tasks.exhaust(task)
@@ -211,7 +249,7 @@ class Worker:
 
     def run_forever(self) -> None:
         names = ", ".join(
-            f"{k.value}{'' if h.enabled() else ' (disabled: no API key)'}"
+            f"{k.value}{'' if h.enabled() else ' (disabled: not configured)'}"
             for k, h in self.handlers.items()
         )
         self.log(f"started — {names}; polling every {self.poll_seconds:g}s")

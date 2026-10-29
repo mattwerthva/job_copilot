@@ -13,6 +13,7 @@ import type {
   BriefStatus,
   ExtractableField,
   Kind,
+  MatchMethod,
   MeetingType,
   OpportunitySource,
   OpportunityKind,
@@ -25,6 +26,7 @@ import type {
   SuggestionKind,
   SuggestionStatus,
   SyncStatus,
+  TriageStatus,
   WorkMode,
 } from "./enums";
 
@@ -335,6 +337,38 @@ export interface Email {
   source: Source;
   external_id: string | null;
   created_at: IsoDateTime;
+  // ── Gmail sync (ingest I3). Manual rows leave these empty.
+  thread_id: string | null;
+  from_name: string | null;
+  /** To and Cc, as sent. */
+  to_addrs: string[];
+  /** Gmail's preview line: all a thin record has until its body is fetched. */
+  snippet: string | null;
+  is_bulk: boolean;
+  triage_status: TriageStatus;
+  match_method: MatchMethod | null;
+  body_fetched_at: IsoDateTime | null;
+}
+
+export interface EmailAssignResult {
+  email: Email;
+  /** Other messages in the thread that moved with it. */
+  thread_moved: number;
+}
+
+export interface IgnoreSenderResult {
+  address: string;
+  /** Unrouted messages from the sender, turned into tombstones now. */
+  tombstoned: number;
+}
+
+export interface GmailSyncStatus {
+  connected: boolean;
+  last_started_at: IsoDateTime | null;
+  last_success_at: IsoDateTime | null;
+  last_error: string | null;
+  last_summary: Record<string, number>;
+  unrouted: number;
 }
 
 export interface EmailCreate {
@@ -682,6 +716,25 @@ export const updateEmail = (id: number, body: EmailUpdate) =>
   patch<Email>(`/emails/${id}`, body);
 
 export const deleteEmail = (id: number) => del<DeleteResult>(`/emails/${id}`);
+
+/** Mail the sync admitted but could not place, newest first (ingest I3). */
+export const listTriage = () => get<Email[]>(`/emails/triage`);
+
+/** Attach a message by hand. Its thread follows, except messages a person placed. */
+export const assignEmail = (id: number, opportunityId: number) =>
+  post<EmailAssignResult>(`/emails/${id}/assign`, { opportunity_id: opportunityId });
+
+/** Not job mail: erases everything but the Gmail id, so the sync skips it for good. */
+export const markEmailPersonal = (id: number) => post<Email>(`/emails/${id}/personal`);
+
+/** Never admit mail from this address again; tombstones what is waiting from it. */
+export const ignoreSender = (address: string) =>
+  post<IgnoreSenderResult>(`/ignored-senders`, { address });
+
+export const getGmailSync = () => get<GmailSyncStatus>(`/gmail/sync`);
+
+/** Ask the worker to sync on its next pass rather than at the interval. */
+export const requestGmailSync = () => post<GmailSyncStatus>(`/gmail/sync`);
 
 // ── Field proposals (Phase B) ───────────────────────────────────────────────
 

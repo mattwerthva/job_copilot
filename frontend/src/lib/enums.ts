@@ -262,3 +262,13 @@ export const SUGGESTION_KIND_LABELS: Record<SuggestionKind, string> = {
 /** `agent_suggestions.status` — mirrors `SuggestionStatus`. */
 export const SUGGESTION_STATUSES = ["pending", "done", "dismissed"] as const;
 export type SuggestionStatus = (typeof SUGGESTION_STATUSES)[number];
+
+/** `emails.triage_status` — mirrors `TriageStatus` (migration 0016, ingest
+ *  I3). Only `matched` and `assigned` rows have an opportunity; `personal`
+ *  and `filtered` are tombstones the API never lists. */
+export const TRIAGE_STATUSES = ["matched", "unrouted", "assigned", "personal", "filtered"] as const;
+export type TriageStatus = (typeof TRIAGE_STATUSES)[number];
+
+/** `emails.match_method` — mirrors `MatchMethod`. Null while unrouted. */
+export const MATCH_METHODS = ["address", "domain", "company_name", "thread", "human"] as const;
+export type MatchMethod = (typeof MATCH_METHODS)[number];

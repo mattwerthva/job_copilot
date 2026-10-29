@@ -203,7 +203,10 @@ the processing pipeline — reasoning and the task-queue design in
   - ✅ I2 — measured on real headers, nothing stored: 668 admitted, clean
     matches after three precision fixes; job-board admission dropped and
     thread expansion added for I3; D3 stays model-free
-  - ⬜ I3 — Gmail sync, triage lifecycle and page
+  - 🔶 I3 — Gmail sync, triage lifecycle and page
+    - ✅ I3a — backend: migration 0016, `sync_gmail` + `fetch_email_body`
+      task kinds, triage API; re-query instead of a history cursor
+    - ⬜ I3b — triage page, emails on the timeline, sync status
   - ⬜ I4 — calendar events
   - ⬜ I5 — agent read tools for mail and upcoming meetings
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the

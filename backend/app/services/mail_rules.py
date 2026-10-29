@@ -110,10 +110,21 @@ def is_platform(domain: str) -> bool:
     company's domain, wherever it was learned. The first dry run found a
     tracked company whose URL was a LinkedIn page, which made every LinkedIn
     notification "match" that opportunity by domain."""
-    return any(
-        domain == d or domain.endswith("." + d)
-        for d in (*CONSUMER_DOMAINS, *ATS_DOMAINS, *JOB_BOARD_DOMAINS)
-    )
+    return _on(domain, (*CONSUMER_DOMAINS, *ATS_DOMAINS, *JOB_BOARD_DOMAINS))
+
+
+def _on(domain: str, platforms: Iterable[str]) -> bool:
+    return any(domain == d or domain.endswith("." + d) for d in platforms)
+
+
+def is_ats(domain: str) -> bool:
+    return _on(domain, ATS_DOMAINS)
+
+
+def is_shared_sender(domain: str) -> bool:
+    """An ATS or a job board: one sending address for every employer. A
+    person's consumer address (a recruiter's gmail.com) is NOT shared."""
+    return _on(domain, (*ATS_DOMAINS, *JOB_BOARD_DOMAINS))
 
 
 #: Gmail accepts long queries, but not unboundedly; keep each one modest.
@@ -191,10 +202,12 @@ def build_index(
 
     for oid, address in attendee_addresses:
         address = address.lower().strip()
-        if not address or address in me:
+        domain = domain_of(address)
+        # `no-reply@greenhouse.io` on one opportunity's mail says nothing about
+        # the next message from it, which is about some other employer.
+        if not address or address in me or is_shared_sender(domain):
             continue
         index.address_opps.setdefault(address, set()).add(oid)
-        domain = domain_of(address)
         if domain and not is_platform(domain):
             index.domain_opps.setdefault(domain, set()).add(oid)
 
@@ -207,7 +220,11 @@ def build_index(
 
 def load_index(self_addresses: Iterable[str]) -> Index:
     """The tracker's side of matching: every pipeline opportunity with its
-    company, and every counterpart address any note, contact or email holds."""
+    company, and every counterpart address any note, contact or email holds.
+
+    Emails count only when a PERSON placed them (`assigned`). Learning from
+    rule-matched rows would let the rules teach themselves: one wrong match
+    becomes an address key, and the next sync repeats the mistake as fact."""
     opportunities = query(
         """
         SELECT o.id, o.status, o.job_title, c.name AS company, c.url AS company_url
@@ -227,7 +244,7 @@ def load_index(self_addresses: Iterable[str]) -> Index:
         UNION
         SELECT e.opportunity_id, e.from_addr
           FROM emails e
-         WHERE e.opportunity_id IS NOT NULL AND e.from_addr LIKE '%%@%%'
+         WHERE e.triage_status = 'assigned' AND e.from_addr LIKE '%%@%%'
         """
     )
     return build_index(
@@ -273,13 +290,24 @@ def _chunks(prefix: str, terms: list[str]) -> list[str]:
     return out
 
 
-def queries(index: Index, since: datetime) -> list[tuple[str, str]]:
+#: Every rule, as the I2 dry run measured them.
+ALL_RULES = ("label", "address", "domain", "company_name", "ats", "job_board")
+#: What the sync admits. `job_board` is out: I2 found it was 286 of the 388
+#: unrouted messages, and the recruiter threads it was there for come in
+#: through thread expansion once the owner replies (`gmail_sync`).
+SYNC_RULES = ("label", "address", "domain", "company_name", "ats")
+
+
+def queries(
+    index: Index, since: datetime, rules: Iterable[str] = ALL_RULES
+) -> list[tuple[str, str]]:
     """(rule, Gmail query) pairs. Each rule's queries are unioned by the caller,
     which remembers every rule that admitted a message."""
+    wanted = set(rules)
     prefix = f"after:{since:%Y/%m/%d}"
     domains = sorted(index.domain_opps)
-    out: list[tuple[str, str]] = [("label", f"{prefix} label:{LABEL}")]
-    rules: list[tuple[str, list[str]]] = [
+    out: list[tuple[str, str]] = [("label", f"{prefix} label:{LABEL}")] if "label" in wanted else []
+    by_rule: list[tuple[str, list[str]]] = [
         ("address", [t for a in sorted(index.address_opps) for t in (f"from:{a}", f"to:{a}")]),
         ("domain", [t for d in domains for t in (f"from:{d}", f"to:{d}")]),
         (
@@ -293,8 +321,9 @@ def queries(index: Index, since: datetime) -> list[tuple[str, str]]:
         ("ats", [f"from:{d}" for d in ATS_DOMAINS]),
         ("job_board", [f"from:{d}" for d in JOB_BOARD_DOMAINS]),
     ]
-    for rule, terms in rules:
-        out += [(rule, q) for q in _chunks(prefix, terms)]
+    for rule, terms in by_rule:
+        if rule in wanted:
+            out += [(rule, q) for q in _chunks(prefix, terms)]
     return out
 
 
@@ -404,8 +433,8 @@ def match(message: Message, index: Index) -> Match:
     # false matches. An ATS's bulk mail is the exception, because naming
     # the employer is all it does; a job board's never is.
     sender = domain_of(message.from_addr)
-    trusted_bulk = any(sender == d or sender.endswith("." + d) for d in ATS_DOMAINS)
-    from_board = any(sender == d or sender.endswith("." + d) for d in JOB_BOARD_DOMAINS)
+    trusted_bulk = is_ats(sender)
+    from_board = _on(sender, JOB_BOARD_DOMAINS)
     names_apply = not from_board and (not message.bulk or trusted_bulk)
     names = _names_in(f"{message.subject}\n{message.from_name}", index) if names_apply else []
     if names:

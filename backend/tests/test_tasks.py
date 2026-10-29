@@ -224,7 +224,7 @@ def test_a_done_task_does_not_block_owed_work():
 
 def test_concurrent_claims_never_take_the_same_task():
     for _ in range(24):
-        tasks.enqueue(EMBED)
+        tasks.enqueue(EMBED, _note())
     barrier = threading.Barrier(8)
     claimed: list[int] = []
     lock = threading.Lock()
@@ -248,7 +248,7 @@ def test_concurrent_claims_never_take_the_same_task():
 def test_a_row_mid_claim_elsewhere_is_skipped_not_waited_on():
     """SKIP LOCKED: without it, this claim would block until the other
     transaction ends."""
-    first, second = tasks.enqueue(EMBED), tasks.enqueue(EMBED)
+    first, second = tasks.enqueue(EMBED, _note()), tasks.enqueue(EMBED)
     assert first and second
     with psycopg.connect(TEST_DATABASE_URL) as other:
         other.execute("SELECT id FROM tasks WHERE id = %s FOR UPDATE", (first.id,))
@@ -259,7 +259,7 @@ def test_a_row_mid_claim_elsewhere_is_skipped_not_waited_on():
 
 
 def test_claiming_arms_the_lease_and_it_doubles_per_attempt():
-    task = tasks.enqueue(EMBED)
+    task = tasks.enqueue(EMBED, _note())
     assert task
     (first,) = tasks.claim(EMBED, 1, LEASE)
     assert first.status == TaskStatus.RUNNING and first.attempts == 1
@@ -276,7 +276,7 @@ def test_claiming_arms_the_lease_and_it_doubles_per_attempt():
 
 
 def test_a_caught_failure_is_one_write_and_keeps_its_armed_retry():
-    task = tasks.enqueue(EMBED, max_attempts=2)
+    task = tasks.enqueue(EMBED, _note(), max_attempts=2)
     assert task
     (claimed,) = tasks.claim(EMBED, 1, LEASE)
 
@@ -296,7 +296,7 @@ def test_a_caught_failure_is_one_write_and_keeps_its_armed_retry():
 def test_a_stale_worker_cannot_finish_a_task_someone_else_reclaimed():
     """`attempts` is a fencing token. Without it, the worker that overran its
     lease would mark done a task another worker is still running."""
-    task = tasks.enqueue(EMBED)
+    task = tasks.enqueue(EMBED, _note())
     assert task
     (mine,) = tasks.claim(EMBED, 1, LEASE)
     _expire(task.id)
@@ -345,7 +345,7 @@ def test_the_worker_drains_everything_due_concurrently():
             peak[0] -= 1
 
     for _ in range(7):
-        tasks.enqueue(EXTRACT)
+        tasks.enqueue(EXTRACT, _note())
     _worker({EXTRACT: _handler(run, concurrency=3)}).drain()
 
     assert sorted(ran) == list(range(1, 8))
@@ -357,7 +357,7 @@ def test_a_handler_that_raises_is_recorded_and_retried_not_fatal():
     def run(_task: Task) -> None:
         raise RuntimeError("rate limited")
 
-    task = tasks.enqueue(EXTRACT)
+    task = tasks.enqueue(EXTRACT, _note())
     assert task
     _worker({EXTRACT: _handler(run)}).drain()
 
@@ -368,7 +368,7 @@ def test_a_handler_that_raises_is_recorded_and_retried_not_fatal():
 
 def test_a_crash_on_the_final_attempt_lands_failed_without_running_again():
     ran: list[int] = []
-    task = tasks.enqueue(EXTRACT, max_attempts=1)
+    task = tasks.enqueue(EXTRACT, _note(), max_attempts=1)
     assert task
     tasks.claim(EXTRACT, 1, LEASE)  # ...and the worker holding it dies
     _expire(task.id)
@@ -406,7 +406,7 @@ def test_the_worker_derives_its_own_work():
 def test_a_disabled_handler_neither_derives_nor_claims():
     """A worker without an API key must not burn every task to `failed`."""
     _note(_opportunity())
-    task = tasks.enqueue(EXTRACT)
+    task = tasks.enqueue(EXTRACT, _note())
     assert task
     _worker(
         {EXTRACT: _handler(lambda _t: None, owed=proposals.EXTRACTION_OWED, enabled=False)}
@@ -420,14 +420,14 @@ def test_over_the_daily_ceiling_nothing_is_claimed_and_work_waits():
     limit = build_handlers(settings)[EXTRACT].claim_limit
     assert limit is not None
 
-    done = tasks.enqueue(EXTRACT)
+    done = tasks.enqueue(EXTRACT, _note())
     assert done
     (claimed,) = tasks.claim(EXTRACT, 1, LEASE)
     tasks.complete(claimed)
-    in_flight = tasks.enqueue(EXTRACT)
+    in_flight = tasks.enqueue(EXTRACT, _note())
     assert in_flight
     tasks.claim(EXTRACT, 1, LEASE)
-    waiting = tasks.enqueue(EXTRACT)
+    waiting = tasks.enqueue(EXTRACT, _note())
     assert waiting
 
     # one done today + one in flight = the ceiling of 2

@@ -93,7 +93,12 @@ def test_enum_values_are_frozen() -> None:
         "already_proposed",
     ]
     # Not mirrored in enums.ts: no endpoint serves tasks yet (models.Task).
-    assert [s.value for s in enums.TaskKind] == ["embed_note", "extract_note"]
+    assert [s.value for s in enums.TaskKind] == [
+        "embed_note",
+        "extract_note",
+        "sync_gmail",
+        "fetch_email_body",
+    ]
     assert [s.value for s in enums.TaskStatus] == ["pending", "running", "done", "failed"]
     assert [s.value for s in enums.AgentRunStatus] == [
         "running",
@@ -112,6 +117,20 @@ def test_enum_values_are_frozen() -> None:
         "already_pending",
         "resolved_recently",
         "matches_current",
+    ]
+    assert [s.value for s in enums.TriageStatus] == [
+        "matched",
+        "unrouted",
+        "assigned",
+        "personal",
+        "filtered",
+    ]
+    assert [s.value for s in enums.MatchMethod] == [
+        "address",
+        "domain",
+        "company_name",
+        "thread",
+        "human",
     ]
     # Every extractable field must know which table and column it writes, or
     # accepting it raises a KeyError at the moment a human clicks the button.

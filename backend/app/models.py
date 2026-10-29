@@ -28,6 +28,7 @@ from app.enums import (
     DropReason,
     ExtractableField,
     Kind,
+    MatchMethod,
     MeetingType,
     OpportunityKind,
     OpportunitySource,
@@ -42,6 +43,7 @@ from app.enums import (
     TaskKind,
     TaskStatus,
     TimelineEventType,
+    TriageStatus,
     WorkMode,
 )
 
@@ -533,6 +535,54 @@ class EmailOut(BaseModel):
     source: Source
     external_id: str | None = None
     created_at: datetime
+    # ── Gmail sync (ingest I3, migration 0016). Manual rows leave these empty.
+    thread_id: str | None = None
+    from_name: str | None = None
+    #: To and Cc, as sent.
+    to_addrs: list[str] = Field(default_factory=list)
+    #: Gmail's preview line: all a thin record has until its body is fetched.
+    snippet: str | None = None
+    is_bulk: bool = False
+    triage_status: TriageStatus = TriageStatus.ASSIGNED
+    match_method: MatchMethod | None = None
+    body_fetched_at: datetime | None = None
+
+
+class EmailAssign(BaseModel):
+    """`POST /api/emails/{id}/assign` — a person attaches a message. The rest of
+    its Gmail thread moves with it, except messages a person placed."""
+
+    opportunity_id: int
+
+
+class EmailAssignResult(BaseModel):
+    email: EmailOut
+    #: Other messages in the thread that moved with it.
+    thread_moved: int
+
+
+class IgnoreSender(BaseModel):
+    """`POST /api/ignored-senders` — never admit mail from this address again."""
+
+    address: str
+
+
+class IgnoreSenderResult(BaseModel):
+    address: str
+    #: Unrouted messages from the sender, turned into tombstones now.
+    tombstoned: int
+
+
+class GmailSyncStatus(BaseModel):
+    """`GET /api/gmail/sync` — the `sync_state` row, and what is waiting."""
+
+    connected: bool
+    last_started_at: datetime | None = None
+    last_success_at: datetime | None = None
+    last_error: str | None = None
+    #: What the last successful sync did (`gmail_sync.SyncSummary`).
+    last_summary: dict = Field(default_factory=dict)
+    unrouted: int = 0
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1059,7 +1109,9 @@ class Task(BaseModel):
 
     id: int
     kind: TaskKind
+    #: The subject: a note, an email, or neither (`sync_gmail`). Migration 0016.
     note_id: int | None
+    email_id: int | None = None
     payload: dict = Field(default_factory=dict)
     status: TaskStatus
     attempts: int

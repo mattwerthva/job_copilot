@@ -8,7 +8,7 @@ part that passes its tests and then double-runs a task under real concurrency.
 
 The lifecycle, one write per step:
 
-    derive    INSERT a pending row for every owed note no task covers
+    derive    INSERT a pending row for every owed subject no task covers
     claim     pending/running + due  ->  running, attempts+1, run_after = lease
     complete  running -> done
     fail      running -> pending (retry already armed) | failed (out of attempts)
@@ -27,6 +27,7 @@ still being the value this worker claimed at: a stale worker's write matches
 nothing, and it is told so.
 """
 
+from dataclasses import dataclass
 from datetime import timedelta
 
 from psycopg.types.json import Jsonb
@@ -40,43 +41,88 @@ from app.models import Task
 #: `updated_at`, which moves on every write — including our own stamps.
 TEXT_CHANGED_AT = "coalesce(n.source_updated_at, n.created_at)"
 
-#: A task COVERS a note when the work is in hand, or when that version of the
-#: note's text has already had its attempts. A `done` task covers nothing: its
+#: A task COVERS its subject when the work is in hand, or when that version of
+#: the subject has already had its attempts. A `done` task covers nothing: its
 #: effect is the stamp it left, which already makes the predicate false — and if
 #: the predicate is true again, the work is genuinely owed again.
-_COVERED = f"""
+_COVERED = """
     EXISTS (
       SELECT 1 FROM tasks t
-      WHERE t.kind = %(kind)s AND t.note_id = n.id
+      WHERE t.kind = %(kind)s AND t.{column} = {row_id}
         AND (
           t.status IN ('pending', 'running')
-          OR (t.status = 'failed' AND t.created_at >= {TEXT_CHANGED_AT})
+          OR (t.status = 'failed' AND t.created_at >= {changed_at})
         )
     )
 """
 
 
-def derive(kind: TaskKind, owed: str, params: dict, *, max_attempts: int) -> int:
-    """Create a pending task for every note `owed` selects that no task covers.
+@dataclass(frozen=True)
+class Subject:
+    """What a kind's tasks are ABOUT, for `derive` (migration 0016).
 
-    THIS IS THE RECONCILER, run every pass. Work is derived from `notes`, so
-    nothing that writes a note has to remember to enqueue, and a worker that was
-    down for a day loses nothing — the next pass finds all of it.
+    Until ingest I3 every task was about a note. A subject names the table the
+    `owed` predicate is written over (with its alias), the `tasks` column that
+    points at the row, and when the row last changed, which is what a failed
+    task stops covering after.
 
-    `owed` is a SQL predicate over `notes n`, owned by the service that owns
-    the kind (`chunks.STALE_PREDICATE`, `proposals.EXTRACTION_OWED`). Returns
-    how many tasks were created.
+    `column=None` is a kind about no row at all, like `sync_gmail`: at most one
+    live task, and a failed one covers nothing, because the predicate itself
+    says when it is owed again.
+    """
+
+    table: str | None
+    column: str | None
+    row_id: str | None
+    changed_at: str | None
+
+
+NOTE = Subject("notes n", "note_id", "n.id", TEXT_CHANGED_AT)
+#: An email changes, for this purpose, when a person or the rules re-place it.
+EMAIL = Subject("emails e", "email_id", "e.id", "coalesce(e.triaged_at, e.created_at)")
+NONE = Subject(None, None, None, None)
+
+
+def derive(
+    kind: TaskKind, owed: str, params: dict, *, max_attempts: int, subject: Subject = NOTE
+) -> int:
+    """Create a pending task for every row `owed` selects that no task covers.
+
+    THIS IS THE RECONCILER, run every pass. Work is derived from the data, so
+    nothing that writes a note or an email has to remember to enqueue, and a
+    worker that was down for a day loses nothing — the next pass finds it all.
+
+    `owed` is a SQL predicate over the subject's table (`notes n`, `emails e`),
+    owned by the service that owns the kind (`chunks.STALE_PREDICATE`,
+    `proposals.EXTRACTION_OWED`, `gmail_sync.BODY_OWED`). For a subject-less
+    kind it stands alone (`gmail_sync.SYNC_OWED`). Returns how many tasks were
+    created.
 
     `ON CONFLICT DO NOTHING` against the partial unique index is what makes two
     concurrent derives safe: the same gap found twice is inserted once.
     """
-    sql = f"""
-        INSERT INTO tasks (kind, note_id, max_attempts)
-        SELECT %(kind)s, n.id, %(max_attempts)s
-        FROM notes n
-        WHERE ({owed}) AND NOT {_COVERED}
-        ON CONFLICT DO NOTHING
-    """
+    if subject.column is None:
+        sql = f"""
+            INSERT INTO tasks (kind, max_attempts)
+            SELECT %(kind)s, %(max_attempts)s
+            WHERE ({owed})
+              AND NOT EXISTS (
+                SELECT 1 FROM tasks t
+                WHERE t.kind = %(kind)s AND t.status IN ('pending', 'running')
+              )
+            ON CONFLICT DO NOTHING
+        """
+    else:
+        covered = _COVERED.format(
+            column=subject.column, row_id=subject.row_id, changed_at=subject.changed_at
+        )
+        sql = f"""
+            INSERT INTO tasks (kind, {subject.column}, max_attempts)
+            SELECT %(kind)s, {subject.row_id}, %(max_attempts)s
+            FROM {subject.table}
+            WHERE ({owed}) AND NOT {covered}
+            ON CONFLICT DO NOTHING
+        """
     with get_conn() as conn:
         cur = conn.execute(sql, {**params, "kind": kind.value, "max_attempts": max_attempts})
         return cur.rowcount

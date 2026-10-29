@@ -27,7 +27,7 @@ from app.google_auth import GoogleAuthExpired, GoogleAuthFailed, GoogleAuthMissi
 from app.services import mail_rules
 from app.services.mail_rules import Index, Match, Message
 
-RULE_ORDER = ("label", "address", "domain", "company_name", "ats", "job_board")
+RULE_ORDER = mail_rules.ALL_RULES
 
 
 @dataclass

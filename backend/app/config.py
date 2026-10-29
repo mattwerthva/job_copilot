@@ -47,6 +47,15 @@ class Settings(BaseSettings):
     # so a shared client file is a config change (plan D1, sharing).
     google_client_secret_path: str = ".google/client_secret.json"
     google_token_path: str = ".google/token.json"
+    # ── Gmail sync (ingest I3, worker task kinds) ───────────────────────────
+    # A sync is owed this long after the last one STARTED. Each one re-lists
+    # the whole window (cheap: ids only) and reads headers only for new ids.
+    gmail_sync_interval_seconds: int = 900
+    # The first sync reads every header in the window: ~700 at I2's count, a
+    # few minutes with Gmail's per-minute quota backoff. MUST EXCEED IT.
+    gmail_sync_lease_seconds: int = 1800
+    gmail_body_lease_seconds: int = 120
+    gmail_body_concurrency: int = 2
 
     # --- Anthropic (extraction; Phase B) ---
     # Optional on purpose, same as the Granola key: the app boots and every

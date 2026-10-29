@@ -353,7 +353,10 @@ def render(ctx: AssembledContext) -> RenderedBrief:
 
     if ctx.emails:
         mail = "\n\n".join(
-            f"### [email {e.id}] {e.subject or '(no subject)'}\n{e.body or ''}" for e in ctx.emails
+            # A synced message's body arrives a task after its match; until
+            # then Gmail's snippet is all there is (ingest I3).
+            f"### [email {e.id}] {e.subject or '(no subject)'}\n{e.body or e.snippet or ''}"
+            for e in ctx.emails
         )
         sections.append(f"## Emails\n\n{mail}")
 

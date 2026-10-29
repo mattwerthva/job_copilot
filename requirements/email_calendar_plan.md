@@ -288,6 +288,63 @@ LinkedIn notifications around it.
 - **The label rule admitted nothing:** the `job-search` label does not exist
   yet. It is the override for anything above, once the owner creates it.
 
+## I3a — as built (2026-10-22)
+
+Backend only; the page is I3b. Migration 0016, `services/gmail_sync.py`, the
+triage operations in `services/emails.py`, two task kinds.
+
+**Changed from D5: no `history.list` cursor.** Every sync re-runs the D2
+queries over the whole D6 window and reads headers only for ids not already
+stored. Listing ids is cheap (no headers, 500 a page), and re-asking catches
+what a mailbox cursor cannot: mail that became job mail because the TRACKER
+changed (a company or contact added today, a label applied to an old
+message). `sync_state` keeps no cursor, only when a sync last started (which
+decides when the next is owed), its last success, error and counts. If the
+window grows enough that listing is slow, a cursor for new mail plus a
+re-query on tracker change is the fallback.
+
+**The rules keep routing.** Each sync runs the ladder over new messages and
+every stored `matched`/`unrouted` row, so a message unrouted last week is
+routed this week once its sender is known. Rows a person placed (`assigned`)
+or erased (`personal`) are never touched. A thread a person placed pulls its
+rule-owned messages with it, even against an address match.
+
+**A feedback loop, closed before it opened.** `load_index` learns counterpart
+addresses from stored emails. Learning from rule-matched rows would let one
+wrong match become an address key and repeat itself as fact, and an ATS
+no-reply address attached to one opportunity would route every later receipt
+there. So the index learns only from `assigned` rows, and never treats an ATS
+or job-board address as a person.
+
+**Thread expansion** (`threads.get`, metadata) runs for threads in which a NEW
+message matched by rule. A thread message that is still unmatched becomes a
+`filtered` tombstone: it never passed D2, so it gets no triage row.
+
+**Tombstones** (`personal`, `filtered`) keep `source`, `external_id` and the
+status; every other column is erased. A CHECK makes "matched or assigned"
+and "has an opportunity" one fact, so neither the sync nor a PATCH can leave
+them disagreeing.
+
+**The queue grew a second subject.** `tasks.email_id` joins `note_id`, and the
+one-live-task index is `(kind, note_id, email_id) NULLS NOT DISTINCT`: one
+live task per note, per email, and one per subject-less kind (`sync_gmail`).
+`derive` takes a `Subject` naming the table its predicate is written over.
+
+**First real sync (2026-10-22), on the worker, 144 s:**
+
+| | I2 run 3 (dry run) | I3 first sync (stored) |
+|---|---|---|
+| matched: address / domain / company_name / thread | 101 / 80 / 76 / 23 | 107 / 80 / 76 / 23 |
+| unrouted (the triage list) | 388 | 28 |
+| filtered tombstones | — | 101 |
+| open opportunities with matched mail | 19 of 35 | 19 of 35 |
+
+The ladder routes the same when it stores as when it only counted; address
+is up 6, which is mail that arrived after the dry run. Triage fell from 388
+to 28 because job-board mail is no longer admitted and unmatched bulk mail is
+filtered. Thread expansion read 6 messages no rule admitted. The worker then
+derived 286 `fetch_email_body` tasks, one per attached message.
+
 ## 3. Measured, to decide Commit 3
 
 - **Match coverage**, per `match_method`, and the unrouted share. That decides

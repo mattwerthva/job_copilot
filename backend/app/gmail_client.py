@@ -7,6 +7,11 @@ an SDK.
     GET /users/me/messages?q=…            ids and thread ids, 500 a page
     GET /users/me/messages/{id}?format=metadata&metadataHeaders=…
                                           headers, labels, snippet — no body
+    GET /users/me/threads/{id}?format=metadata&metadataHeaders=…
+                                          the same, for every message in a thread
+    GET /users/me/messages/{id}?format=full
+                                          the body — only for a message already
+                                          attached to an opportunity (I3)
 
 `format=metadata` is the point for I2 and for I3's thin records: the body is
 not in the response at all, so it cannot be stored by accident.
@@ -107,6 +112,16 @@ class Gmail:
     def metadata(self, message_id: str) -> dict:
         params = [("format", "metadata")] + [("metadataHeaders", h) for h in METADATA_HEADERS]
         return self._get(f"/messages/{message_id}", params)
+
+    def thread(self, thread_id: str) -> list[dict]:
+        """Every message in a thread, as `metadata` returns each one."""
+        params = [("format", "metadata")] + [("metadataHeaders", h) for h in METADATA_HEADERS]
+        return self._get(f"/threads/{thread_id}", params).get("messages", [])
+
+    def full(self, message_id: str) -> dict:
+        """The whole message, body included. The sync never calls this: only
+        `fetch_email_body`, for a message a rule or a person attached."""
+        return self._get(f"/messages/{message_id}", {"format": "full"})
 
     def profile(self) -> dict:
         return self._get("/profile", {})

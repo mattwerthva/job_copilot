@@ -409,6 +409,50 @@ class TaskKind(StrEnum):
 
     EMBED_NOTE = "embed_note"
     EXTRACT_NOTE = "extract_note"
+    #: Ingest I3. One live task at a time (no subject row); derived when the
+    #: last sync started longer ago than `gmail_sync_interval_seconds`.
+    SYNC_GMAIL = "sync_gmail"
+    #: Ingest I3. Per email: attached to an opportunity, body not yet read.
+    FETCH_EMAIL_BODY = "fetch_email_body"
+
+
+class TriageStatus(StrEnum):
+    """`emails.triage_status` — where a message is in the triage lifecycle
+    (`email_calendar_plan.md` D3; migration 0016).
+
+    * MATCHED  — the rules attached it to an opportunity. The rules may move it
+                 again on a later sync, as the tracker learns more.
+    * UNROUTED — admitted, but no rule could pick one opportunity. Waits in the
+                 triage list. Invisible to the timeline, the activity rule and
+                 the agent, which all read only attached rows.
+    * ASSIGNED — a person attached it. The rules never move it.
+    * PERSONAL — a person said it is not job mail. A TOMBSTONE: everything but
+                 the Gmail id is erased, so the sync skips it for good.
+    * FILTERED — the rules said it is not worth a row (unmatched bulk mail).
+                 Also a tombstone, for the same reason.
+    """
+
+    MATCHED = "matched"
+    UNROUTED = "unrouted"
+    ASSIGNED = "assigned"
+    PERSONAL = "personal"
+    FILTERED = "filtered"
+
+
+#: Statuses a sync may still change. The others are a person's decision, or
+#: a tombstone.
+RULE_OWNED = frozenset({TriageStatus.MATCHED, TriageStatus.UNROUTED})
+
+
+class MatchMethod(StrEnum):
+    """`emails.match_method` — which D3 rung attached a message, or HUMAN.
+    NULL while unrouted. Stored so coverage is measured from data."""
+
+    ADDRESS = "address"
+    DOMAIN = "domain"
+    COMPANY_NAME = "company_name"
+    THREAD = "thread"
+    HUMAN = "human"
 
 
 class TaskStatus(StrEnum):

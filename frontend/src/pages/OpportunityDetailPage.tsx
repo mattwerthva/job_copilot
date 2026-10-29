@@ -302,6 +302,14 @@ export default function OpportunityDetailPage() {
             source: "manual",
             external_id: null,
             created_at: now,
+            thread_id: null,
+            from_name: null,
+            to_addrs: [],
+            snippet: null,
+            is_bulk: false,
+            triage_status: "assigned",
+            match_method: "human",
+            body_fetched_at: null,
           };
           const event: TimelineEvent = {
             type: "email",

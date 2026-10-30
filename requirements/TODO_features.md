@@ -34,7 +34,8 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 
 ## Usability — small, high friction
 
-- [ ] **sync opportunity dropdown: typing should filter the list (or sort it)
+- [ ] **sync opportunity dropdown: typing should filter the list — sorting
+      alphabetically, with closed roles in their own group, done in I3c
 - [ ] **pipeline grid: sort by column header
 - [ ] JD text on the opportunity page is too large — collapse/accordion or a
       scrollable popup. Should JD text render markdown?
@@ -79,6 +80,14 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] calibrate selectivity against timeline pressure
 
 ## AI — features
+
+- [ ] **prefill "Attach new" from the email body** — company, role, location,
+      onsite/hybrid/remote and pay read off a recruiter's message, and a hint
+      when it fails the owner's criteria (onsite, low pay) that "Pass" fits.
+      The same propose-don't-write pattern as field extraction. Not routing:
+      the I3c misroutes were missing data and one wrong rule, not ambiguity a
+      model resolves, and the triage queue is minutes of clicking
+      (`email_calendar_plan.md` "I3c").
 
 - [ ] **LLM field extraction** over note content → company, title, salary, work mode,
       JD url. Fill when empty, propose when the stored value is `TBD`, never silently

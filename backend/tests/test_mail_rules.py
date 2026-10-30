@@ -73,11 +73,12 @@ ATTENDEES = [
     (5, "riley@talentagency.example"),
     (6, "riley@talentagency.example"),
 ]
+CONTACTS = [(3, "Alex Moreau"), (1, "Sam Ortiz"), (2, "Jordan")]
 
 
 @pytest.fixture
 def index() -> Index:
-    return mail_rules.build_index([ME], OPPS, ATTENDEES)
+    return mail_rules.build_index([ME], OPPS, ATTENDEES, CONTACTS)
 
 
 def _raw(
@@ -117,7 +118,8 @@ def test_the_index_drops_the_owner_consumer_domains_and_short_names(index: Index
     assert ME not in index.address_opps
     assert "gmail.com" not in index.domain_opps
     assert index.domain_opps["acme.example"] == {1}, "from the company URL and an attendee"
-    assert index.domain_opps["talentagency.example"] == {5, 6}
+    assert "talentagency.example" not in index.domain_opps, "an agency is not Northwind"
+    assert index.address_opps["riley@talentagency.example"] == {5, 6}
     names = {c.name: c for c in index.companies}
     assert {"Helix Systems", "Contoso"} <= names.keys(), "an agency/client name is split"
     assert names["IBX"].case_sensitive and not names["Acme"].case_sensitive
@@ -152,6 +154,45 @@ def test_a_short_name_matches_only_as_written(index: Index) -> None:
     assert _match(index, sender="x@news.example", subject="ibx weekly").opportunity_id is None
 
 
+@pytest.mark.parametrize(
+    ("domain", "company", "resembles"),
+    [
+        ("acme.example", "Acme", True),
+        ("acme.example", "Acme Corp", True),  # the name starts with the label
+        ("helixsystems.example", "Helix Systems", True),
+        ("careers.northwind.example", "Northwind", True),
+        ("talentagency.example", "Northwind", False),
+        ("talentagency.example", "Talent Agency/Northwind", False),  # the agency half
+        ("northwind.example", "Talent Agency/Northwind", True),  # the client half
+        ("ibx.example", "IBX", True),
+        ("ibxglobal.example", "IBX", False),  # short names must be equal
+        ("acme.example", "", False),  # employer unknown
+    ],
+)
+def test_a_domain_resembles_only_its_employer(domain: str, company: str, resembles: bool) -> None:
+    assert mail_rules.domain_resembles(domain, company) is resembles
+
+
+def test_an_agency_address_teaches_its_address_but_not_its_domain() -> None:
+    """One staffing-agency recruiter on a meeting used to route every other
+    recruiter at the agency, on unrelated roles, to that opportunity."""
+    opps = [
+        {
+            "id": 1,
+            "status": "interviewing",
+            "company": "Talent Agency/Contoso",
+            "company_url": None,
+            "job_title": None,
+        }
+    ]
+    index = mail_rules.build_index([ME], opps, [(1, "riley@staffingco.example")])
+    assert index.domain_opps == {}
+    assert _match(index, sender="riley@staffingco.example") == Match(1, "address")
+    assert _match(index, sender="other.recruiter@staffingco.example").opportunity_id is None
+    employer = mail_rules.build_index([ME], opps, [(1, "dana@contoso.example")])
+    assert employer.domain_opps == {"contoso.example": {1}}
+
+
 # ── D3: the ladder ────────────────────────────────────────────────────────────
 
 
@@ -174,6 +215,29 @@ def test_mail_i_sent_matches_on_its_recipient(index: Index) -> None:
     found = _match(
         index, sender=ME, to="Sam Ortiz <sam.ortiz@acme.example>", subject="Following up"
     )
+    assert found == Match(1, "address")
+
+
+def test_a_contacts_name_matches_their_mail_from_a_new_address(index: Index) -> None:
+    found = _match(index, sender='"Alex Moreau" <alex.m@recruiting.example>', subject="Hi")
+    assert found == Match(3, "contact_name")
+    found = _match(index, sender="alex  MOREAU <a@x.example>")
+    assert found == Match(3, "contact_name"), "case and spacing do not matter"
+
+
+def test_a_first_name_alone_matches_no_one(index: Index) -> None:
+    assert "jordan" not in index.contact_names
+    assert _match(index, sender="Jordan <j@x.example>").opportunity_id is None
+
+
+def test_the_owners_own_mail_is_not_matched_by_its_name(index: Index) -> None:
+    index.contact_names["owner person"] = {1}
+    found = _match(index, sender=f"Owner Person <{ME}>", to="x@nowhere.example")
+    assert found.method != "contact_name"
+
+
+def test_a_known_address_outranks_a_contact_name(index: Index) -> None:
+    found = _match(index, sender="Alex Moreau <sam.ortiz@acme.example>")
     assert found == Match(1, "address")
 
 
@@ -221,6 +285,8 @@ def test_queries_cover_every_rule_and_stay_short(index: Index) -> None:
     assert all(len(q) <= mail_rules.MAX_QUERY_CHARS for _, q in qs)
     names = " ".join(q for rule, q in qs if rule == "company_name")
     assert 'subject:"Helix Systems"' in names and 'subject:"IBX"' in names
+    people = " ".join(q for rule, q in qs if rule == "contact_name")
+    assert 'from:"alex moreau"' in people and "jordan" not in people
 
 
 def test_a_long_rule_is_split_into_several_queries(index: Index) -> None:

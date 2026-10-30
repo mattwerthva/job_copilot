@@ -350,10 +350,19 @@ export interface Email {
   body_fetched_at: IsoDateTime | null;
 }
 
+/** Exactly one of the two: an existing opportunity, or one to create from the
+ * message ("Attach new"; "Pass" is the same with status `not_interested`). */
+export type EmailAssign =
+  | { opportunity_id: number; new_opportunity?: never }
+  | { opportunity_id?: never; new_opportunity: OpportunityCreate };
+
 export interface EmailAssignResult {
   email: Email;
   /** Other messages in the thread that moved with it. */
   thread_moved: number;
+  created_opportunity: boolean;
+  /** Contacts given the sender's address because their name matched. */
+  contacts_learned: number;
 }
 
 export interface IgnoreSenderResult {
@@ -721,8 +730,8 @@ export const deleteEmail = (id: number) => del<DeleteResult>(`/emails/${id}`);
 export const listTriage = () => get<Email[]>(`/emails/triage`);
 
 /** Attach a message by hand. Its thread follows, except messages a person placed. */
-export const assignEmail = (id: number, opportunityId: number) =>
-  post<EmailAssignResult>(`/emails/${id}/assign`, { opportunity_id: opportunityId });
+export const assignEmail = (id: number, body: EmailAssign) =>
+  post<EmailAssignResult>(`/emails/${id}/assign`, body);
 
 /** Not job mail: erases everything but the Gmail id, so the sync skips it for good. */
 export const markEmailPersonal = (id: number) => post<Email>(`/emails/${id}/personal`);

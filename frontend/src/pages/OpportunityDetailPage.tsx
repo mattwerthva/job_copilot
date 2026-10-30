@@ -12,7 +12,7 @@
 // time a WP lands (no code change needed here).
 
 import { useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ApiError,
@@ -20,6 +20,7 @@ import {
   createContact,
   createEmail,
   createNote,
+  deleteOpportunity,
   extractNote,
   getHealth,
   getOpportunity,
@@ -34,6 +35,7 @@ import {
   type ContactCreate,
   type ContactUpdate,
   type Email,
+  type EmailAssign,
   type EmailCreate,
   type Note,
   type NoteCreate,
@@ -43,12 +45,14 @@ import {
   type TimelineEvent,
 } from "../lib/api";
 import { opportunitySlug } from "../lib/display";
+import { ALL_OPPORTUNITIES, assignNotice } from "../lib/mail";
 import { PROPOSAL_SKIP_REASON_LABELS } from "../lib/enums";
 import { buildMockOpportunityDetail } from "../components/DetailMock";
 import DetailHeader from "../components/DetailHeader";
 import JdPanel from "../components/JdPanel";
 import ContactsPanel from "../components/ContactsPanel";
 import ActivityTimeline from "../components/ActivityTimeline";
+import ConfirmButton from "../components/ConfirmButton";
 import BriefPanel from "../components/BriefPanel";
 import ProposalsPanel from "../components/ProposalsPanel";
 import SuggestionsPanel from "../components/SuggestionsPanel";
@@ -346,16 +350,39 @@ export default function OpportunityDetailPage() {
   // target list is the same one the Mail page's picker reads, so it is
   // usually a cache hit.
   const opportunitiesQuery = useQuery({
-    queryKey: queryKeys.opportunities({ include_reference: true }),
-    queryFn: () => listOpportunities({ include_reference: true }),
+    queryKey: queryKeys.opportunities(ALL_OPPORTUNITIES),
+    queryFn: () => listOpportunities(ALL_OPPORTUNITIES),
+  });
+  const [emailNotice, setEmailNotice] = useState<string | null>(null);
+
+  // A real delete: notes, emails, contacts links and status history go with
+  // it (schema cascades). Synced Gmail rows come back on the next sync and are
+  // routed again, since nothing remembers them; Granola notes do not.
+  const navigate = useNavigate();
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteOpportunity(oppId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["opportunities"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.funnel });
+      queryClient.removeQueries({ queryKey: queryKeys.opportunity(oppId) });
+      navigate("/");
+    },
   });
   const moveEmailMutation = useMutation({
-    mutationFn: ({ emailId, targetId }: { emailId: number; targetId: number }) =>
-      assignEmail(emailId, targetId),
-    onSuccess: (_result, { targetId }) => {
+    mutationFn: ({ emailId, body }: { emailId: number; body: EmailAssign }) =>
+      assignEmail(emailId, body),
+    onSuccess: (result) => {
+      setEmailNotice(assignNotice(result));
       // The thread may have moved with it, off this timeline and onto the other.
       queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(targetId) });
+      if (result.email.opportunity_id !== null) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(result.email.opportunity_id) });
+      }
+      if (result.created_opportunity) {
+        queryClient.invalidateQueries({ queryKey: ["opportunities"] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.funnel });
+        queryClient.invalidateQueries({ queryKey: queryKeys.contacts });
+      }
     },
   });
   const personalEmailMutation = useMutation({
@@ -377,6 +404,7 @@ export default function OpportunityDetailPage() {
       ["Extract", extractMutation] as const,
       ["Move email", moveEmailMutation] as const,
       ["Mark personal", personalEmailMutation] as const,
+      ["Delete", deleteMutation] as const,
     ] as const
   )
     .filter(([, m]) => m.isError)
@@ -409,8 +437,18 @@ export default function OpportunityDetailPage() {
         {/* Read-only label. Company stays editable in DetailHeader and the POC
             in ContactsPanel — this line is composed from both, never edited. */}
         <h1 className="text-xl font-semibold">{opportunitySlug(opportunity)}</h1>
-        <div />
+        <ConfirmButton
+          label="Delete"
+          confirmLabel={deleteLabel(opportunity.timeline)}
+          title="Delete this opportunity, e.g. a duplicate"
+          pending={deleteMutation.isPending}
+          onConfirm={() => deleteMutation.mutate()}
+        />
       </div>
+
+      {emailNotice && (
+        <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{emailNotice}</p>
+      )}
 
       {mutationErrors.length > 0 && (
         <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">
@@ -494,7 +532,7 @@ export default function OpportunityDetailPage() {
             }
             emailActions={{
               opportunities: opportunitiesQuery.data ?? [],
-              onMove: (emailId, targetId) => moveEmailMutation.mutate({ emailId, targetId }),
+              onMove: (emailId, body) => moveEmailMutation.mutate({ emailId, body }),
               onPersonal: (emailId) => personalEmailMutation.mutate(emailId),
               pendingEmailId: moveEmailMutation.isPending
                 ? moveEmailMutation.variables.emailId
@@ -514,4 +552,13 @@ export default function OpportunityDetailPage() {
       </div>
     </section>
   );
+}
+
+/** The armed Delete button says what goes with the opportunity. */
+function deleteLabel(timeline: TimelineEvent[]): string {
+  const notes = timeline.filter((e) => e.type === "note" || e.type === "meeting").length;
+  const emails = timeline.filter((e) => e.type === "email").length;
+  if (notes + emails === 0) return "Delete — nothing attached";
+  const parts = [notes && `${notes} note${notes === 1 ? "" : "s"}`, emails && `${emails} email${emails === 1 ? "" : "s"}`];
+  return `Delete with ${parts.filter(Boolean).join(" and ")}`;
 }

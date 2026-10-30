@@ -11,6 +11,7 @@ import { useState, type ReactNode } from "react";
 import type {
   Contact,
   Email,
+  EmailAssign,
   EmailCreate,
   NoteCreate,
   OpportunityListItem,
@@ -19,7 +20,7 @@ import type {
 import { MEETING_TYPES, MEETING_TYPE_LABELS, type Kind, type MeetingType } from "../lib/enums";
 import Markdown from "./Markdown";
 import { ClampedText, Disclosure } from "./CollapsedText";
-import AttachOpportunityPicker from "./AttachOpportunityPicker";
+import EmailAttachControls from "./EmailAttachControls";
 import ConfirmButton from "./ConfirmButton";
 
 interface ActivityTimelineProps {
@@ -43,11 +44,12 @@ interface ActivityTimelineProps {
   emailActions?: EmailActions;
 }
 
-/** Undoing a wrong match: move the email to another opportunity, or say it
- * isn't job mail. Moving is an assign, so it also teaches the rules. */
+/** Undoing a wrong match: move the email to another opportunity (existing,
+ * new, or a passed one), or say it isn't job mail. Moving is an assign, so it
+ * also teaches the rules. */
 export interface EmailActions {
   opportunities: OpportunityListItem[];
-  onMove: (emailId: number, opportunityId: number) => void;
+  onMove: (emailId: number, body: EmailAssign) => void;
   onPersonal: (emailId: number) => void;
   pendingEmailId?: number | null;
 }
@@ -287,6 +289,7 @@ function TimelineRow({
  * being able to see; a person's placement is not. */
 const MATCH_LABELS: Record<string, string> = {
   address: "matched by address",
+  contact_name: "matched by contact name",
   domain: "matched by domain",
   company_name: "matched by company name",
   thread: "matched by thread",
@@ -340,11 +343,12 @@ function EmailCard({ email, date, actions }: { email: Email; date: string; actio
       {email.notes && <p className="mt-1 text-xs text-slate-500">Note: {email.notes}</p>}
       {synced && actions && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <AttachOpportunityPicker
-            opportunities={actions.opportunities.filter((o) => o.id !== email.opportunity_id)}
+          <EmailAttachControls
+            email={email}
+            opportunities={actions.opportunities}
             disabled={busy}
             pending={busy}
-            onAttach={(opportunityId) => actions.onMove(email.id, opportunityId)}
+            onAssign={(body) => actions.onMove(email.id, body)}
           />
           <ConfirmButton
             label="Personal"

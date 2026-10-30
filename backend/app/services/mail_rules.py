@@ -11,6 +11,7 @@ even its headers. A personal message never leaves Google. The rules:
 
   label        — the owner's hand-applied label, the override
   address      — a counterpart address seen on an opportunity's notes
+  contact_name — a contact's full name as a sender's display name
   domain       — a company domain (company URL, counterpart addresses)
   company_name — a tracked company's name in the subject or sender name
   ats          — an applicant-tracking-system sender
@@ -19,7 +20,7 @@ even its headers. A personal message never leaves Google. The rules:
                  application receipt) with alerts nobody asked a person about
 
 ── D3, the ladder, first unambiguous hit wins ───────────────────────────────
-address → domain → company_name, then a thread pass: an unmatched message
+address → contact_name → domain → company_name, then a thread pass: an unmatched message
 joins its thread's opportunity when the thread's matched messages agree on
 one. A rule that finds two or more opportunities does not decide; the next
 rule may. Nothing found anywhere is UNROUTED, for a person.
@@ -149,6 +150,8 @@ class Index:
     self_addresses: frozenset[str]
     address_opps: dict[str, set[int]] = field(default_factory=dict)
     domain_opps: dict[str, set[int]] = field(default_factory=dict)
+    #: a contact's full name, normalised (`person_name`) → opportunities.
+    contact_names: dict[str, set[int]] = field(default_factory=dict)
     companies: list[CompanyName] = field(default_factory=list)
     #: opportunity id → status, for the open/closed choice and the report.
     status: dict[int, str] = field(default_factory=dict)
@@ -165,6 +168,46 @@ def company_names(raw: str) -> list[str]:
     return [part.strip() for part in raw.split("/") if part.strip()]
 
 
+def person_name(raw: str) -> str:
+    """A display name as a lookup key: lower case, quotes dropped, single
+    spaces. Empty unless it has two or more words, because a first name alone
+    ("Sam") names too many people to route anyone's mail."""
+    words = raw.replace('"', "").replace("'", "").lower().split()
+    return " ".join(words) if len(words) >= 2 else ""
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def employer_names(raw: str) -> list[str]:
+    """The names in a tracker company that can be an EMPLOYER: the client in
+    `"Agency/Client"`, or the whole name when there is no slash."""
+    names = company_names(raw)
+    return names[1:] if len(names) > 1 else names
+
+
+def domain_resembles(domain: str, company: str) -> bool:
+    """Whether `domain` reads as the employer's own: `helixsystems.example`
+    for "Helix Systems", `acme.example` for "Acme Corp", `mail.contoso.example`
+    for "Contoso".
+
+    A label equal to the squashed name, or, for names of four or more
+    characters, one being a prefix of the other. Shorter names must be
+    equal: "SEI" is a prefix of too many words."""
+    labels = [lbl for lbl in domain.split(".")[:-1] if lbl]
+    for name in employer_names(company):
+        n = _squash(name)
+        for label in labels:
+            if label == n:
+                return True
+            if len(n) >= SHORT_NAME_LENGTH and len(label) >= SHORT_NAME_LENGTH and (
+                label.startswith(n) or n.startswith(label)
+            ):
+                return True
+    return False
+
+
 def host_of(url: str | None) -> str:
     if not url:
         return ""
@@ -176,18 +219,21 @@ def build_index(
     self_addresses: Iterable[str],
     opportunities: Iterable[dict],
     attendee_addresses: Iterable[tuple[int, str]],
+    contact_names: Iterable[tuple[int, str]] = (),
 ) -> Index:
     """Pure: the rows `load_index` reads, turned into lookup tables.
 
     `opportunities`: dicts with id, status, company, company_url, job_title.
     `attendee_addresses`: (opportunity_id, address) pairs from notes, contacts
-    and stored emails.
+    and stored emails. `contact_names`: (opportunity_id, name) pairs.
     """
     me = frozenset(a.lower() for a in self_addresses)
     index = Index(self_addresses=me)
     by_name: dict[str, tuple[str, set[int], set[int]]] = {}
+    company_of: dict[int, str] = {}
 
     for opp in opportunities:
+        company_of[opp["id"]] = opp.get("company") or ""
         oid = opp["id"]
         index.status[oid] = opp["status"]
         index.label[oid] = " — ".join(x for x in (opp.get("company"), opp.get("job_title")) if x)
@@ -208,8 +254,18 @@ def build_index(
         if not address or address in me or is_shared_sender(domain):
             continue
         index.address_opps.setdefault(address, set()).add(oid)
-        if domain and not is_platform(domain):
+        # A person's address names a domain, but not always the employer's.
+        # A staffing agency is one domain with dozens of recruiters on
+        # unrelated roles: learned from one of them, it routed every other
+        # one's mail to that opportunity. So an address teaches its domain
+        # only when the domain reads as the employer's own (the client, not
+        # the agency, in "Agency/Client"). The person's address still matches.
+        if domain and not is_platform(domain) and domain_resembles(domain, company_of.get(oid, "")):
             index.domain_opps.setdefault(domain, set()).add(oid)
+
+    for oid, name in contact_names:
+        if key := person_name(name):
+            index.contact_names.setdefault(key, set()).add(oid)
 
     index.companies = [
         CompanyName(name, frozenset(ids), frozenset(open_ids), len(name) < SHORT_NAME_LENGTH)
@@ -247,10 +303,19 @@ def load_index(self_addresses: Iterable[str]) -> Index:
          WHERE e.triage_status = 'assigned' AND e.from_addr LIKE '%%@%%'
         """
     )
+    names = query(
+        """
+        SELECT oc.opportunity_id AS opp, c.name
+          FROM opportunity_contacts oc JOIN contacts c ON c.id = oc.contact_id
+          JOIN opportunities o ON o.id = oc.opportunity_id
+         WHERE o.kind = 'pipeline'
+        """
+    )
     return build_index(
         self_addresses,
         opportunities,
         [(row["opp"], parseaddr(row["address"])[1]) for row in addresses],
+        [(row["opp"], row["name"]) for row in names],
     )
 
 
@@ -291,11 +356,11 @@ def _chunks(prefix: str, terms: list[str]) -> list[str]:
 
 
 #: Every rule, as the I2 dry run measured them.
-ALL_RULES = ("label", "address", "domain", "company_name", "ats", "job_board")
+ALL_RULES = ("label", "address", "contact_name", "domain", "company_name", "ats", "job_board")
 #: What the sync admits. `job_board` is out: I2 found it was 286 of the 388
 #: unrouted messages, and the recruiter threads it was there for come in
 #: through thread expansion once the owner replies (`gmail_sync`).
-SYNC_RULES = ("label", "address", "domain", "company_name", "ats")
+SYNC_RULES = ("label", "address", "contact_name", "domain", "company_name", "ats")
 
 
 def queries(
@@ -309,6 +374,8 @@ def queries(
     out: list[tuple[str, str]] = [("label", f"{prefix} label:{LABEL}")] if "label" in wanted else []
     by_rule: list[tuple[str, list[str]]] = [
         ("address", [t for a in sorted(index.address_opps) for t in (f"from:{a}", f"to:{a}")]),
+        # Gmail's from: matches a sender's display name as well as the address.
+        ("contact_name", [f"from:{_quoted(n)}" for n in sorted(index.contact_names)]),
         ("domain", [t for d in domains for t in (f"from:{d}", f"to:{d}")]),
         (
             "company_name",
@@ -381,7 +448,7 @@ def parse_message(raw: dict, self_addresses: frozenset[str]) -> Message:
 @dataclass(frozen=True)
 class Match:
     opportunity_id: int | None
-    #: address | domain | company_name | thread, or None when unrouted.
+    #: address | contact_name | domain | company_name | thread, or None when unrouted.
     method: str | None
     #: For an unrouted message: "ambiguous" (a rule found several) or "no_match".
     why_unrouted: str | None = None
@@ -414,6 +481,15 @@ def match(message: Message, index: Index) -> Match:
         if (oid := _one(by_address, index)) is not None:
             return Match(oid, "address")
         ambiguous = True
+
+    # A person the tracker knows by name, writing from an address it has not
+    # seen: a recruiter's work address when only a calendar alias was on the
+    # meeting. Only the sender: a stored message keeps To/Cc addresses, not names.
+    if not message.sent_by_me and (key := person_name(message.from_name)):
+        if by_name := index.contact_names.get(key):
+            if (oid := _one(by_name, index)) is not None:
+                return Match(oid, "contact_name")
+            ambiguous = True
 
     by_domain: set[int] = set()
     for address in message.counterparts:

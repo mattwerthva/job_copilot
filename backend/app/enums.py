@@ -449,6 +449,7 @@ class MatchMethod(StrEnum):
     NULL while unrouted. Stored so coverage is measured from data."""
 
     ADDRESS = "address"
+    CONTACT_NAME = "contact_name"
     DOMAIN = "domain"
     COMPANY_NAME = "company_name"
     THREAD = "thread"

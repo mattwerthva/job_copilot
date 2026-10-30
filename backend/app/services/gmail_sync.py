@@ -84,6 +84,7 @@ class SyncSummary:
     personal: int = 0  # new tombstones: ignored senders
     via_thread: int = 0  # messages read because a thread matched
     rerouted: int = 0  # stored rule-owned rows the rules moved
+    contacts_learned: int = 0  # contacts given the address their mail comes from
 
 
 def is_connected(settings: Settings | None = None) -> bool:
@@ -211,7 +212,57 @@ def _sync(gmail, workers: int) -> SyncSummary:
                     },
                 )
                 summary.rerouted += 1
+    summary.contacts_learned = learn_contact_emails(me=index.self_addresses)
     return summary
+
+
+def learn_contact_emails(
+    email_ids: list[int] | None = None, me: frozenset[str] = frozenset()
+) -> int:
+    """Give a contact with no email the address their mail comes from. A
+    message on an opportunity whose sender's display name is a contact of
+    that opportunity, by full name, teaches that contact the sender's address.
+    Then the next sync matches them by address, the strongest rung.
+
+    Only fills an empty email, never replaces one. Skips shared senders: an
+    ATS sends as "Sam Ortiz" <no-reply@…>, and that address is not Sam's.
+    Contacts are otherwise written only from the UI; this is the one field
+    the sync may fill, and only from a name match on the same opportunity,
+    which is evidence the rules did not produce. `email_ids` narrows it to
+    some messages (an assign); None looks at every attached message."""
+    rows = query(
+        """
+        SELECT c.id AS contact_id, c.name, e.from_addr, e.from_name
+        FROM emails e
+        JOIN opportunity_contacts oc ON oc.opportunity_id = e.opportunity_id
+        JOIN contacts c ON c.id = oc.contact_id
+        WHERE e.triage_status IN ('matched', 'assigned')
+          AND e.from_addr LIKE '%%@%%' AND e.from_name IS NOT NULL
+          AND c.email IS NULL
+          AND (%(ids)s::int[] IS NULL OR e.id = ANY(%(ids)s::int[]))
+        ORDER BY c.id, e.occurred_at DESC NULLS LAST
+        """,
+        {"ids": email_ids},
+    )
+    learned: set[int] = set()
+    for r in rows:  # newest first per contact, so the address in use now wins
+        if r["contact_id"] in learned:
+            continue
+        address = r["from_addr"].lower()
+        key = mail_rules.person_name(r["from_name"])
+        if (
+            not key
+            or key != mail_rules.person_name(r["name"])
+            or address in me
+            or mail_rules.is_shared_sender(mail_rules.domain_of(address))
+        ):
+            continue
+        if execute(
+            "UPDATE contacts SET email = %(a)s WHERE id = %(id)s AND email IS NULL RETURNING id",
+            {"a": address, "id": r["contact_id"]},
+        ):
+            learned.add(r["contact_id"])
+    return len(learned)
 
 
 def _stored_rule_owned(me: frozenset[str]) -> dict[str, tuple[Message, dict]]:

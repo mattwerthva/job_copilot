@@ -39,6 +39,7 @@ import {
 } from "../lib/api";
 import { SYNC_LOOKBACKS, SYNC_LOOKBACK_LABELS, type SyncLookback } from "../lib/enums";
 import SyncInboxList from "../components/SyncInboxList";
+import { ALL_OPPORTUNITIES } from "../lib/mail";
 import { MOCK_INBOX_ITEMS, MOCK_OPPORTUNITIES } from "../components/SyncMockData";
 
 interface FetchResult<T> {
@@ -75,13 +76,14 @@ export default function SyncPage() {
   });
 
   const opportunitiesQuery = useQuery({
-    queryKey: queryKeys.opportunities(),
+    queryKey: queryKeys.opportunities(ALL_OPPORTUNITIES),
     queryFn: async (): Promise<FetchResult<OpportunityListItem>> => {
       try {
         // include_reference: profile notes get filed under the `_Matt Data`
         // reference opportunity, so the picker must offer it even though the
         // pipeline grid and funnel hide it.
-        return { items: await listOpportunities({ include_reference: true }), mocked: false };
+        // include_terminal: notes keep arriving about a role after it ends.
+        return { items: await listOpportunities(ALL_OPPORTUNITIES), mocked: false };
       } catch (err) {
         if (err instanceof ApiError && err.notImplemented) {
           return { items: MOCK_OPPORTUNITIES, mocked: true };

@@ -377,6 +377,82 @@ timeline; no new routes, the I3a API was enough.
 - **Open:** the busiest opportunity has 36 synced messages on its timeline,
   each a full card. If that buries the notes, a thread-collapsed view is next.
 
+## I3c — matching fixes and the tools to finish triage by hand (2026-10-29)
+
+Found by using I3b on the real pipeline. The owner fixes the data by hand
+(no scripts); this makes the rules stop causing it and the page able to fix it.
+
+**What was wrong, measured on the dev database:**
+
+- **The domain rule learned an agency's domain.** An opportunity with no
+  company URL took its domain key from a meeting attendee at a staffing
+  agency. Every other recruiter at that agency, pitching unrelated roles,
+  then matched it by domain: 32 of its 36 messages, from 13 senders. A domain
+  identifies an employer; an agency is one domain with dozens of recruiters.
+- **A duplicate opportunity hid a whole thread.** Fourteen messages named
+  their company in the subject, but two (closed) opportunities carried that
+  name, and `_one` wants exactly one, or exactly one open. Not a rule fault:
+  deleting the duplicate fixes it, and the next sync routes the rows (stored
+  rule-owned rows are re-laddered every sync).
+- **Contacts had no email,** so a recruiter known by name on the opportunity
+  but never by address could only be matched by the weaker rungs.
+- **The picker** listed by last update and left out closed opportunities, so
+  the role a "not selected" email belonged to could not be picked.
+
+**Changes:**
+
+- **An address teaches its domain only if the domain reads as the
+  employer's** (`mail_rules.domain_resembles`): a label equal to the squashed
+  company name, or for names of four or more characters one a prefix of the
+  other. In `"Agency/Client"` only the client counts. The address itself is
+  still learned. Domains from a company URL are unchanged.
+- **A new rung, `contact_name`, after `address`:** a sender's display name
+  equal to a contact's full name (two or more words, case and spacing
+  ignored) routes to that contact's opportunity. Never for mail the owner
+  sent. Admitted by `from:"First Last"`, which Gmail matches against display
+  names.
+- **The sync saves the sender's address on a contact whose full name it
+  carries,** on the same opportunity, when the contact has no email
+  (`gmail_sync.learn_contact_emails`). Never replaces an email; never an ATS
+  or job-board address, since an ATS sends as the recruiter's name. This is
+  the one contact field the sync writes. It is safe from the rules teaching
+  themselves because the name match is evidence they did not produce. After
+  it, the next sync matches that person by address.
+- **Attach new and Pass,** on the triage list and on the timeline: create an
+  opportunity from the message and attach it, the POC prefilled from the
+  sender (whose address is then saved by the name match). Pass is the same
+  with status `not_interested` and the subject in its notes: a role never
+  pursued is on record, and the recruiter's next message about it lands there
+  instead of in triage. `EmailAssign` takes `new_opportunity`, as
+  `NoteAttachRequest` does; the router checks the email is placeable before
+  creating anything.
+- **The picker** is alphabetical, shows the job title, and lists every
+  opportunity, active first and parked or closed in their own group.
+- **Delete** on the opportunity page, for a duplicate; the armed button says
+  how many notes and emails go with it. Merge is not built.
+
+**Replayed over the stored rows (read-only, the sync's own routing):**
+
+| | before | domain fix | + contact_name |
+|---|---|---|---|
+| address | 108 | 108 | 108 |
+| contact_name | — | — | 54 |
+| domain | 81 | 42 | 34 |
+| company_name | 97 | 97 | 83 |
+| thread | 23 | 23 | 12 |
+| unrouted | 14 | 53 | 32 |
+
+`contact_name` mostly takes rows the weaker rungs already had right. Moves:
+the agency case loses its 16 other recruiters' messages and keeps its own
+recruiter's thread; two more agency domains lose 7; 5 unrouted messages from
+a contact writing from a new address are now routed. The next live sync will
+also save 19 contacts' addresses, each a contact's own name on their own
+opportunity's mail.
+
+**Not a model.** None of these were ambiguity a model resolves; they were
+missing data and one wrong assumption in a rule. A model's place is
+prefilling Attach new from the body (`TODO_features.md`).
+
 ## 3. Measured, to decide Commit 3
 
 - **Match coverage**, per `match_method`, and the unrouted share. That decides

@@ -557,3 +557,96 @@ def test_the_gmail_kinds_wait_for_a_sign_in(tmp_path) -> None:
     signed_in = build_handlers(Settings(google_token_path=str(tmp_path / "token.json")))
     assert signed_in[TaskKind.SYNC_GMAIL].subject == tasks.NONE
     assert signed_in[TaskKind.FETCH_EMAIL_BODY].enabled()
+
+
+# ── I3c: contact names, learned addresses, attach new ───────────────────────
+
+
+def _contact_email(name: str) -> str | None:
+    return db.query_one("SELECT email FROM contacts WHERE name = %s", (name,))["email"]
+
+
+def test_a_contacts_name_routes_their_mail_and_teaches_their_address() -> None:
+    globex = _opportunity("Globex")
+    opp_svc.create_contact(globex, ContactCreate(name="Dana Whitfield"))
+    gmail = FakeGmail(
+        {'"dana whitfield"': ["d1"]},
+        {"d1": _raw("d1", sender="Dana Whitfield <dana@recruiting.example>", subject="Hi")},
+    )
+    summary = gmail_sync.sync(gmail)
+    row = _rows()["d1"]
+    assert (row["opportunity_id"], row["match_method"]) == (globex, "contact_name")
+    assert summary.contacts_learned == 1
+    assert _contact_email("Dana Whitfield") == "dana@recruiting.example"
+
+    gmail_sync.sync(gmail)
+    assert _rows()["d1"]["match_method"] == "address", "the learned address outranks the name"
+
+
+def test_an_ats_sending_as_a_person_teaches_nothing() -> None:
+    globex = _opportunity("Globex")
+    opp_svc.create_contact(globex, ContactCreate(name="Dana Whitfield"))
+    gmail = FakeGmail(
+        {'"dana whitfield"': ["d1"]},
+        {"d1": _raw("d1", sender="Dana Whitfield <no-reply@greenhouse.io>", subject="Update")},
+    )
+    gmail_sync.sync(gmail)
+    assert _rows()["d1"]["opportunity_id"] == globex
+    assert _contact_email("Dana Whitfield") is None, "that address is the ATS's, not Dana's"
+
+
+def test_a_learned_address_never_replaces_one() -> None:
+    globex = _opportunity("Globex")
+    opp_svc.create_contact(
+        globex, ContactCreate(name="Dana Whitfield", email="dana@globex.example")
+    )
+    gmail = FakeGmail(
+        {'"dana whitfield"': ["d1"]},
+        {"d1": _raw("d1", sender="Dana Whitfield <dana.w@other.example>")},
+    )
+    assert gmail_sync.sync(gmail).contacts_learned == 0
+    assert _contact_email("Dana Whitfield") == "dana@globex.example"
+
+
+def _waiting(mid: str, sender: str, subject: str = "A role") -> FakeGmail:
+    """One message the label admits and no rule routes: it waits in triage."""
+    return FakeGmail({"label:": [mid]}, {mid: _raw(mid, sender=sender, subject=subject)})
+
+
+def test_attach_new_creates_the_opportunity_and_learns_the_poc(acme: int) -> None:
+    gmail_sync.sync(_waiting("r1", "Riley Chen <riley@staffing.example>", "Backend role, onsite"))
+    email_id = _rows()["r1"]["id"]
+    done = client.post(
+        f"/api/emails/{email_id}/assign",
+        json={"new_opportunity": {"status": "not_interested", "poc_name": "Riley Chen"}},
+    )
+    assert done.status_code == 200
+    body = done.json()
+    assert body["created_opportunity"] and body["contacts_learned"] == 1
+    passed = body["email"]["opportunity_id"]
+    assert passed != acme
+    opp = client.get(f"/api/opportunities/{passed}").json()
+    assert opp["status"] == "not_interested"
+    assert opp["primary_contact"]["email"] == "riley@staffing.example"
+
+    # Riley's next pitch about it is matched there, not left in triage.
+    gmail_sync.sync(_waiting("r2", "Riley Chen <riley@staffing.example>", "Re: Backend role"))
+    row = _rows()["r2"]
+    assert (row["opportunity_id"], row["match_method"]) == (passed, "address")
+
+
+def test_attach_new_refuses_before_creating_anything(acme: int) -> None:
+    gmail_sync.sync(_waiting("p1", "someone@personal.example"))
+    email_id = _rows()["p1"]["id"]
+    client.post(f"/api/emails/{email_id}/personal")
+    count = lambda: db.query_one("SELECT count(*) AS n FROM opportunities")["n"]  # noqa: E731
+    before = count()
+    refused = client.post(
+        f"/api/emails/{email_id}/assign", json={"new_opportunity": {"poc_name": "X Y"}}
+    )
+    assert refused.status_code == 409 and count() == before
+    both = client.post(
+        f"/api/emails/{email_id}/assign",
+        json={"opportunity_id": acme, "new_opportunity": {}},
+    )
+    assert both.status_code == 422

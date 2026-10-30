@@ -1,9 +1,10 @@
 // The triage list: mail the Gmail sync admitted but could not place
-// (`triage_status = 'unrouted'`, ingest I3b). Three ways out of it:
+// (`triage_status = 'unrouted'`, ingest I3b). The ways out of it:
 //
-//   Attach         → assigned. The rest of the Gmail thread follows (the rules
-//                    own only matched/unrouted rows), and the attach teaches the
-//                    rules this sender's address for every later sync.
+//   Attach / New / Pass → assigned (`EmailAttachControls`). The rest of the
+//                    Gmail thread follows (the rules own only matched/unrouted
+//                    rows), and the attach teaches the rules this sender's
+//                    address for every later sync.
 //   Personal       → a tombstone: everything but the Gmail id is erased, so it
 //                    never comes back. Not undoable, so it asks twice.
 //   Ignore sender  → every waiting message from the address is tombstoned, and
@@ -12,14 +13,14 @@
 // Rows a sync could still route on its own are here too. Leaving one alone is
 // a valid choice: once its sender is on an opportunity, the next sync moves it.
 
-import type { Email, OpportunityListItem } from "../lib/api";
-import AttachOpportunityPicker from "./AttachOpportunityPicker";
+import type { Email, EmailAssign, OpportunityListItem } from "../lib/api";
+import EmailAttachControls from "./EmailAttachControls";
 import ConfirmButton from "./ConfirmButton";
 
 interface TriageListProps {
   emails: Email[];
   opportunities: OpportunityListItem[];
-  onAssign: (email: Email, opportunityId: number) => void;
+  onAssign: (email: Email, body: EmailAssign) => void;
   onPersonal: (email: Email) => void;
   onIgnoreSender: (address: string) => void;
   /** The one email (or sender) an action is in flight for. */
@@ -86,11 +87,12 @@ export default function TriageList({
                 </span>
               )}
               <div className="ml-auto flex flex-wrap items-center gap-2">
-                <AttachOpportunityPicker
+                <EmailAttachControls
+                  email={email}
                   opportunities={opportunities}
                   disabled={busy}
                   pending={pendingId === email.id}
-                  onAttach={(opportunityId) => onAssign(email, opportunityId)}
+                  onAssign={(body) => onAssign(email, body)}
                 />
                 <ConfirmButton
                   label="Personal"

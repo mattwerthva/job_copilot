@@ -127,6 +127,7 @@ def test_enum_values_are_frozen() -> None:
     ]
     assert [s.value for s in enums.MatchMethod] == [
         "address",
+        "contact_name",
         "domain",
         "company_name",
         "thread",

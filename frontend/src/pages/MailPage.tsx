@@ -19,7 +19,9 @@ import {
   markEmailPersonal,
   queryKeys,
   type Email,
+  type EmailAssign,
 } from "../lib/api";
+import { ALL_OPPORTUNITIES, assignNotice } from "../lib/mail";
 import GmailSyncBar from "../components/GmailSyncBar";
 import TriageList from "../components/TriageList";
 
@@ -39,8 +41,8 @@ export default function MailPage() {
 
   const triageQuery = useQuery({ queryKey: queryKeys.triage, queryFn: listTriage });
   const opportunitiesQuery = useQuery({
-    queryKey: queryKeys.opportunities({ include_reference: true }),
-    queryFn: () => listOpportunities({ include_reference: true }),
+    queryKey: queryKeys.opportunities(ALL_OPPORTUNITIES),
+    queryFn: () => listOpportunities(ALL_OPPORTUNITIES),
   });
 
   /** What changed for the triage count, the nav badge, and (on attach) a timeline. */
@@ -53,17 +55,16 @@ export default function MailPage() {
   }
 
   const assignMutation = useMutation({
-    mutationFn: ({ email, opportunityId }: { email: Email; opportunityId: number }) =>
-      assignEmail(email.id, opportunityId),
+    mutationFn: ({ email, body }: { email: Email; body: EmailAssign }) =>
+      assignEmail(email.id, body),
     onSuccess: (result) => {
-      setNotice({
-        ok: true,
-        text:
-          result.thread_moved > 0
-            ? `Attached, with ${result.thread_moved} more from the thread.`
-            : "Attached.",
-      });
+      setNotice({ ok: true, text: assignNotice(result) });
       refresh(result.email.opportunity_id ?? undefined);
+      if (result.created_opportunity) {
+        queryClient.invalidateQueries({ queryKey: ["opportunities"] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.funnel });
+        queryClient.invalidateQueries({ queryKey: queryKeys.contacts });
+      }
     },
     onError,
   });
@@ -131,7 +132,7 @@ export default function MailPage() {
         <TriageList
           emails={emails}
           opportunities={opportunitiesQuery.data ?? []}
-          onAssign={(email, opportunityId) => assignMutation.mutate({ email, opportunityId })}
+          onAssign={(email, body) => assignMutation.mutate({ email, body })}
           onPersonal={(email) => personalMutation.mutate(email)}
           onIgnoreSender={(address) => ignoreMutation.mutate(address)}
           pendingId={

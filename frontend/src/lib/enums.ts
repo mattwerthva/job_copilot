@@ -270,5 +270,12 @@ export const TRIAGE_STATUSES = ["matched", "unrouted", "assigned", "personal", "
 export type TriageStatus = (typeof TRIAGE_STATUSES)[number];
 
 /** `emails.match_method` — mirrors `MatchMethod`. Null while unrouted. */
-export const MATCH_METHODS = ["address", "domain", "company_name", "thread", "human"] as const;
+export const MATCH_METHODS = [
+  "address",
+  "contact_name",
+  "domain",
+  "company_name",
+  "thread",
+  "human",
+] as const;
 export type MatchMethod = (typeof MATCH_METHODS)[number];

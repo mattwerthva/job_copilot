@@ -116,6 +116,7 @@ def render(report: Report, index: Index, *, show: int = 10) -> str:
     methods = Counter(m.method or f"unrouted: {m.why_unrouted}" for m in report.matches.values())
     for key in (
         "address",
+        "contact_name",
         "domain",
         "company_name",
         "thread",
@@ -129,7 +130,7 @@ def render(report: Report, index: Index, *, show: int = 10) -> str:
     # promotions from one sender is matching a newsletter, not a recruiter.
     by_id = {m.id: m for m in report.messages}
     w("\n── who each method matched (top sender domains · Gmail category) ──")
-    for key in ("address", "domain", "company_name", "thread"):
+    for key in ("address", "contact_name", "domain", "company_name", "thread"):
         picked = [by_id[i] for i, f in report.matches.items() if f.method == key]
         if not picked:
             continue

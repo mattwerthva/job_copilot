@@ -209,6 +209,9 @@ the processing pipeline — reasoning and the task-queue design in
       task kinds, triage API; re-query instead of a history cursor
     - ✅ I3b — Mail page (sync status, triage), synced mail on the timeline
       with move / personal
+    - 🔶 I3c — domain learned only from an employer's own domain, a
+      `contact_name` rung, contact addresses learned by name; Attach new,
+      Pass (`not_interested`), sorted picker with closed roles, Delete
   - ⬜ I4 — calendar events
   - ⬜ I5 — agent read tools for mail and upcoming meetings
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the

@@ -550,15 +550,33 @@ class EmailOut(BaseModel):
 
 class EmailAssign(BaseModel):
     """`POST /api/emails/{id}/assign` — a person attaches a message. The rest of
-    its Gmail thread moves with it, except messages a person placed."""
+    its Gmail thread moves with it, except messages a person placed.
 
-    opportunity_id: int
+    Exactly ONE of the two, as for a Granola note (`NoteAttachRequest`):
+      * `opportunity_id`  → attach to an existing opportunity.
+      * `new_opportunity` → create one from this message first ("Attach new"),
+        which is also how a role you are passing on is recorded: created with
+        status `not_interested`, so the recruiter's next message about it is
+        matched there instead of waiting in triage.
+    """
+
+    opportunity_id: int | None = None
+    new_opportunity: OpportunityCreate | None = None
+
+    @model_validator(mode="after")
+    def exactly_one(self) -> "EmailAssign":
+        if (self.opportunity_id is None) == (self.new_opportunity is None):
+            raise ValueError("provide exactly one of opportunity_id or new_opportunity")
+        return self
 
 
 class EmailAssignResult(BaseModel):
     email: EmailOut
     #: Other messages in the thread that moved with it.
     thread_moved: int
+    created_opportunity: bool = False
+    #: Contacts of the opportunity given the sender's address by a name match.
+    contacts_learned: int = 0
 
 
 class IgnoreSender(BaseModel):

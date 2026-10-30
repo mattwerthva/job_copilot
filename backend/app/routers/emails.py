@@ -9,6 +9,7 @@ import psycopg
 from fastapi import APIRouter, HTTPException
 from fastapi import status as http_status
 
+from app.enums import TriageStatus
 from app.models import (
     DeleteResult,
     EmailAssign,
@@ -20,7 +21,7 @@ from app.models import (
     IgnoreSender,
     IgnoreSenderResult,
 )
-from app.services import emails, gmail_sync
+from app.services import emails, gmail_sync, opportunities
 
 router = APIRouter(prefix="/api", tags=["emails"])
 
@@ -72,9 +73,23 @@ def list_triage() -> list[EmailOut]:
 
 @router.post("/emails/{email_id}/assign", response_model=EmailAssignResult)
 def assign_email(email_id: int, payload: EmailAssign) -> EmailAssignResult:
-    """→ `services.emails.assign_email`. The thread follows."""
+    """→ `services.emails.assign_email`. The thread follows. With
+    `new_opportunity`, the opportunity is created first; then the sender's
+    address is saved on a contact whose name it carries (usually the POC the
+    form was prefilled with)."""
+    target = payload.opportunity_id
+    if payload.new_opportunity is not None:
+        # Checked before creating, so a refused assign leaves no orphan row.
+        current = emails.get_email(email_id)
+        if current is None:
+            raise HTTPException(http_status.HTTP_404_NOT_FOUND, "email not found")
+        if current.triage_status in (TriageStatus.PERSONAL, TriageStatus.FILTERED):
+            raise HTTPException(
+                http_status.HTTP_409_CONFLICT, "email was marked personal; nothing left to assign"
+            )
+        target = opportunities.create_opportunity(payload.new_opportunity).id
     try:
-        result = emails.assign_email(email_id, payload.opportunity_id)
+        result = emails.assign_email(email_id, target)
     except psycopg.errors.ForeignKeyViolation as exc:
         raise HTTPException(http_status.HTTP_404_NOT_FOUND, "opportunity not found") from exc
     except emails.Tombstoned as exc:
@@ -84,7 +99,12 @@ def assign_email(email_id: int, payload: EmailAssign) -> EmailAssignResult:
     if result is None:
         raise HTTPException(http_status.HTTP_404_NOT_FOUND, "email not found")
     email, moved = result
-    return EmailAssignResult(email=email, thread_moved=moved)
+    return EmailAssignResult(
+        email=email,
+        thread_moved=moved,
+        created_opportunity=payload.new_opportunity is not None,
+        contacts_learned=gmail_sync.learn_contact_emails([email.id]),
+    )
 
 
 @router.post("/emails/{email_id}/personal", response_model=EmailOut)

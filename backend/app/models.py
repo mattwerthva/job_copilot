@@ -113,6 +113,15 @@ class ContactOut(BaseModel):
     notes: str | None = None
 
 
+class LinkedContactOut(ContactOut):
+    """A contact as listed on one opportunity: the person plus how many
+    opportunities they are linked to. A contact is shared, so editing one edits
+    it on every one of them; the count lets the page say so before it happens.
+    """
+
+    opportunity_count: int
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Companies
 # ═══════════════════════════════════════════════════════════════════════════
@@ -693,7 +702,7 @@ class OpportunityDetail(OpportunityOut):
     fully merged activity timeline, newest first.
     """
 
-    contacts: list[ContactOut] = Field(default_factory=list)
+    contacts: list[LinkedContactOut] = Field(default_factory=list)
     primary_contact: ContactOut | None = None
     timeline: list[TimelineEvent] = Field(default_factory=list)
 

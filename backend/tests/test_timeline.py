@@ -109,16 +109,19 @@ def _fake_get_opportunity(opportunity_id: int) -> models.OpportunityOut | None:
     return models.OpportunityOut(**row, company=company)
 
 
-def _fake_list_contacts(opportunity_id: int) -> list[models.ContactOut]:
+def _fake_list_contacts(opportunity_id: int) -> list[models.LinkedContactOut]:
     rows = db.query(
         """
-        SELECT c.* FROM contacts c
+        SELECT c.*,
+               (SELECT count(*) FROM opportunity_contacts x WHERE x.contact_id = c.id)
+                 AS opportunity_count
+        FROM contacts c
         JOIN opportunity_contacts oc ON oc.contact_id = c.id
         WHERE oc.opportunity_id = %s ORDER BY c.id
         """,
         (opportunity_id,),
     )
-    return [models.ContactOut(**row) for row in rows]
+    return [models.LinkedContactOut(**row) for row in rows]
 
 
 def _fake_get_contact(contact_id: int) -> models.ContactOut | None:

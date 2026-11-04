@@ -9,8 +9,8 @@
 // status_change.
 
 import type {
-  Contact,
   Email,
+  LinkedContact,
   Note,
   OpportunityDetail,
   StatusChange,
@@ -25,7 +25,7 @@ function daysAgoIso(daysAgo: number, hour = 10): string {
 }
 
 export function buildMockOpportunityDetail(id: number): OpportunityDetail {
-  const primaryContact: Contact = {
+  const primaryContact: LinkedContact = {
     id: -1,
     name: "Rasha Kim",
     title: "Recruiter",
@@ -33,8 +33,9 @@ export function buildMockOpportunityDetail(id: number): OpportunityDetail {
     phone: "555-0100",
     company: "Acme Staffing",
     notes: "Sourced via LinkedIn.",
+    opportunity_count: 1,
   };
-  const secondaryContact: Contact = {
+  const secondaryContact: LinkedContact = {
     id: -2,
     name: "Riley Chen",
     title: "Hiring manager",
@@ -42,6 +43,7 @@ export function buildMockOpportunityDetail(id: number): OpportunityDetail {
     phone: null,
     company: "Acme Corp",
     notes: null,
+    opportunity_count: 1,
   };
 
   const meetingNote: Note = {

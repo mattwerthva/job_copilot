@@ -1,17 +1,26 @@
-// Contacts panel — primary + others, add/edit (PRD §7B).
+// Contacts panel — primary + others, add/edit/remove (PRD §7B).
+//
+// A contact is a shared person, not a field of this opportunity: Edit changes
+// them on every opportunity they are linked to, so the edit form says how many
+// when it is more than this one. Remove takes them off this opportunity only.
 //
 // OWNER: WP2.2 — do not edit from other screens.
 
 import { useState } from "react";
-import type { Contact, ContactCreate, ContactUpdate } from "../lib/api";
+import type { ContactCreate, ContactUpdate, LinkedContact } from "../lib/api";
+import ConfirmButton from "./ConfirmButton";
 
 interface ContactsPanelProps {
-  contacts: Contact[];
+  contacts: LinkedContact[];
   primaryContactId: number | null;
   onAddContact: (body: ContactCreate) => void;
   onUpdateContact: (id: number, body: ContactUpdate) => void;
   /** Set this contact as the opportunity's primary POC (opportunity-scoped). */
   onMakePrimary: (contactId: number) => void;
+  /** Unlink from this opportunity; the person is kept. */
+  onRemoveContact: (contactId: number) => void;
+  /** The contact a removal is in flight for. */
+  removingId: number | null;
 }
 
 const EMPTY_DRAFT = { name: "", title: "", email: "", phone: "", company: "" };
@@ -22,6 +31,8 @@ export default function ContactsPanel({
   onAddContact,
   onUpdateContact,
   onMakePrimary,
+  onRemoveContact,
+  removingId,
 }: ContactsPanelProps) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState(EMPTY_DRAFT);
@@ -110,6 +121,8 @@ export default function ContactsPanel({
             isPrimary={c.id === primaryContactId}
             onUpdate={(body) => onUpdateContact(c.id, body)}
             onMakePrimary={() => onMakePrimary(c.id)}
+            onRemove={() => onRemoveContact(c.id)}
+            removing={removingId === c.id}
           />
         ))}
       </div>
@@ -122,12 +135,17 @@ function ContactRow({
   isPrimary,
   onUpdate,
   onMakePrimary,
+  onRemove,
+  removing,
 }: {
-  contact: Contact;
+  contact: LinkedContact;
   isPrimary: boolean;
   onUpdate: (body: ContactUpdate) => void;
   onMakePrimary: () => void;
+  onRemove: () => void;
+  removing: boolean;
 }) {
+  const others = contact.opportunity_count - 1;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({
     name: contact.name,
@@ -187,6 +205,17 @@ function ContactRow({
             <button type="button" onClick={startEdit} className="text-xs text-slate-500 hover:underline">
               Edit
             </button>
+            <ConfirmButton
+              label="Remove"
+              confirmLabel={isPrimary ? "Remove — leaves no primary" : "Remove from this opportunity"}
+              title={
+                others > 0
+                  ? `Takes ${contact.name} off this opportunity; they stay on ${others} other(s)`
+                  : `Takes ${contact.name} off this opportunity; they stay in the address book`
+              }
+              pending={removing}
+              onConfirm={onRemove}
+            />
           </div>
         </div>
         <p className="text-xs text-slate-500">
@@ -202,6 +231,13 @@ function ContactRow({
 
   return (
     <div className="rounded border border-slate-300 p-2">
+      {others > 0 && (
+        <p className="mb-2 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+          Shared with {others} other {others === 1 ? "opportunity" : "opportunities"}. Changes here
+          change all {contact.opportunity_count}. If this is the wrong person for this role, Remove
+          them and add the right one instead.
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <input
           className="rounded border border-slate-300 px-2 py-1 text-sm"

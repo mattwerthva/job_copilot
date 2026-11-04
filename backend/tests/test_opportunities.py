@@ -333,6 +333,53 @@ def test_delete_contact_sets_primary_contact_id_null():
     assert svc.delete_contact(contact.id) is False
 
 
+def test_list_contacts_counts_every_opportunity_a_person_is_on():
+    """A contact is shared: the count is what lets Edit warn before a rename
+    lands on every opportunity at once."""
+    first = svc.create_opportunity(OpportunityCreate(company_name="Acme", poc_name="Sam Ortiz"))
+    svc.create_opportunity(OpportunityCreate(company_name="Globex", poc_name="Sam Ortiz"))
+    svc.create_contact(first.id, ContactCreate(name="Riley Chen"))
+    counts = {c.name: c.opportunity_count for c in svc.list_contacts(first.id)}
+    assert counts == {"Sam Ortiz": 2, "Riley Chen": 1}
+
+
+def test_unlink_contact_removes_one_link_and_keeps_the_person():
+    first = svc.create_opportunity(OpportunityCreate(company_name="Acme", poc_name="Sam Ortiz"))
+    second = svc.create_opportunity(OpportunityCreate(company_name="Globex", poc_name="Sam Ortiz"))
+    sam = first.primary_contact_id
+
+    assert svc.unlink_contact(first.id, sam) is True
+    assert svc.list_contacts(first.id) == []
+    # Was primary here, so this opportunity has none now; nobody is promoted.
+    assert svc.get_opportunity(first.id).primary_contact_id is None
+    # Still the person, still on the other opportunity, still its primary.
+    assert svc.get_contact(sam) is not None
+    assert [c.id for c in svc.list_contacts(second.id)] == [sam]
+    assert svc.get_opportunity(second.id).primary_contact_id == sam
+    # Not linked any more: nothing to remove.
+    assert svc.unlink_contact(first.id, sam) is False
+
+
+def test_unlink_a_secondary_contact_keeps_the_primary():
+    opp = svc.create_opportunity(
+        OpportunityCreate(company_name="Initech", poc_name="Dana Whitfield")
+    )
+    other = svc.create_contact(opp.id, ContactCreate(name="Jordan Ellis"))
+    assert svc.unlink_contact(opp.id, other.id) is True
+    assert svc.get_opportunity(opp.id).primary_contact_id == opp.primary_contact_id
+
+
+def test_router_unlink_contact():
+    opp = svc.create_opportunity(
+        OpportunityCreate(company_name="Northwind", poc_name="Alex Moreau")
+    )
+    cid = opp.primary_contact_id
+    url = f"/api/opportunities/{opp.id}/contacts/{cid}"
+    assert client.delete(url).json() == {"deleted": True, "id": cid}
+    assert client.delete(url).status_code == 404
+    assert client.get(f"/api/opportunities/{opp.id}").json()["contacts"] == []
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Service-level: POC on opportunity create (PRD Amendment A)
 # ═══════════════════════════════════════════════════════════════════════════

@@ -22,6 +22,7 @@ from app.models import (
     ContactUpdate,
     FunnelBucket,
     FunnelOut,
+    LinkedContactOut,
     OpportunityCreate,
     OpportunityListItem,
     OpportunityOut,
@@ -493,11 +494,14 @@ def find_or_create_company(conn, name: str | None) -> dict | None:
 # ── contacts ────────────────────────────────────────────────────────────────
 
 
-def list_contacts(opportunity_id: int) -> list[ContactOut]:
-    """All contacts linked to an opportunity (via the join table), `id ASC`."""
+def list_contacts(opportunity_id: int) -> list[LinkedContactOut]:
+    """All contacts linked to an opportunity (via the join table), `id ASC`,
+    each with the number of opportunities that person is linked to."""
     rows = query(
         """
-        SELECT c.*
+        SELECT c.*,
+               (SELECT count(*) FROM opportunity_contacts x WHERE x.contact_id = c.id)
+                 AS opportunity_count
         FROM contacts c
         JOIN opportunity_contacts oc ON oc.contact_id = c.id
         WHERE oc.opportunity_id = %(id)s
@@ -505,7 +509,7 @@ def list_contacts(opportunity_id: int) -> list[ContactOut]:
         """,
         {"id": opportunity_id},
     )
-    return [ContactOut(**row) for row in rows]
+    return [LinkedContactOut(**row) for row in rows]
 
 
 def list_all_contacts() -> list[ContactOut]:
@@ -626,6 +630,38 @@ def create_contact(opportunity_id: int, payload: ContactCreate) -> ContactOut | 
             )
 
     return ContactOut(**row)
+
+
+def unlink_contact(opportunity_id: int, contact_id: int) -> bool:
+    """Remove a person from one opportunity. True if they were linked.
+
+    The person stays in the address book and on their other opportunities;
+    deleting them everywhere is `delete_contact`. If they were this
+    opportunity's primary POC, it is left with none rather than promoting
+    someone: who fronts a role is the owner's call. Notes and emails that
+    name them keep the reference, since they record who was actually there.
+    The mail rules read the link table, so the person's address and name stop
+    routing mail here on the next sync.
+    """
+    with transaction() as conn:
+        removed = conn.execute(
+            """
+            DELETE FROM opportunity_contacts
+            WHERE opportunity_id = %(oid)s AND contact_id = %(cid)s
+            RETURNING contact_id
+            """,
+            {"oid": opportunity_id, "cid": contact_id},
+        ).fetchone()
+        if removed is None:
+            return False
+        conn.execute(
+            """
+            UPDATE opportunities SET primary_contact_id = NULL
+            WHERE id = %(oid)s AND primary_contact_id = %(cid)s
+            """,
+            {"oid": opportunity_id, "cid": contact_id},
+        )
+    return True
 
 
 def update_contact(contact_id: int, payload: ContactUpdate) -> ContactOut | None:

@@ -59,6 +59,14 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
       company. **Decide before extraction writes anything** (next_steps.md §4d)
 - [ ] company blurb / website summary — lands on the company, not the role
 - [ ] email integration — read email, auto-associate to an opportunity, still editable
+- [ ] "direct apply" is a lead source, not a person. A folder like
+      `{company} - direct apply` prefills it as the POC, the Granola Sync
+      create form requires one, and contacts are found by name, so every such
+      opportunity shares one placeholder contact (renaming it once renamed it
+      on 21). Fix: the folder parser treats `direct apply` / `direct` as no POC
+      and sets `source` (`job_board`, or a new `direct` member: decide
+      then), and the Sync form allows an empty POC (the Add form's
+      rule can stay). Already-created placeholders stay until removed by hand.
 - [ ] bootstrap/reconcile opportunities from Granola folders
       *(47 Granola folders vs 43 pipeline rows — the folder tree is a near-complete list)*
 

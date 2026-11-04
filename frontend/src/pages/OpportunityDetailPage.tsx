@@ -28,15 +28,16 @@ import {
   markEmailPersonal,
   queryKeys,
   updateCompany,
+  unlinkContact,
   updateContact,
   updateOpportunity,
   type CompanyUpdate,
-  type Contact,
   type ContactCreate,
   type ContactUpdate,
   type Email,
   type EmailAssign,
   type EmailCreate,
+  type LinkedContact,
   type Note,
   type NoteCreate,
   type NoteExtractRun,
@@ -189,7 +190,7 @@ export default function OpportunityDetailPage() {
         markMock("contacts");
         queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) => {
           if (!old) return old;
-          const contact: Contact = {
+          const contact: LinkedContact = {
             id: nextMockId(),
             name: body.name,
             title: body.title ?? null,
@@ -197,6 +198,7 @@ export default function OpportunityDetailPage() {
             phone: body.phone ?? null,
             company: body.company ?? null,
             notes: body.notes ?? null,
+            opportunity_count: 1,
           };
           const isPrimary = body.is_primary === true;
           return {
@@ -234,6 +236,17 @@ export default function OpportunityDetailPage() {
           };
         });
       }
+    },
+  });
+
+  // No mock fallback: the endpoint exists, and a removal faked locally would
+  // reappear on the next fetch.
+  const removeContactMutation = useMutation({
+    mutationFn: (contactId: number) => unlinkContact(oppId, contactId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
+      // The grid shows the primary POC, which this may have cleared.
+      queryClient.invalidateQueries({ queryKey: ["opportunities"] });
     },
   });
 
@@ -399,6 +412,7 @@ export default function OpportunityDetailPage() {
       ["Save", patchMutation] as const,
       ["Add contact", addContactMutation] as const,
       ["Update contact", updateContactMutation] as const,
+      ["Remove contact", removeContactMutation] as const,
       ["Add note", addNoteMutation] as const,
       ["Add email", addEmailMutation] as const,
       ["Extract", extractMutation] as const,
@@ -548,6 +562,8 @@ export default function OpportunityDetailPage() {
           onAddContact={(body) => addContactMutation.mutate(body)}
           onUpdateContact={(id, body) => updateContactMutation.mutate({ id, body })}
           onMakePrimary={(contactId) => patchMutation.mutate({ primary_contact_id: contactId })}
+          onRemoveContact={(contactId) => removeContactMutation.mutate(contactId)}
+          removingId={removeContactMutation.isPending ? removeContactMutation.variables : null}
         />
       </div>
     </section>

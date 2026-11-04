@@ -177,6 +177,19 @@ def create_contact(opportunity_id: int, payload: ContactCreate) -> ContactOut:
     return contact
 
 
+@router.delete(
+    "/opportunities/{opportunity_id}/contacts/{contact_id}",
+    response_model=DeleteResult,
+    tags=["contacts"],
+)
+def unlink_contact(opportunity_id: int, contact_id: int) -> DeleteResult:
+    """Remove a contact from this opportunity only; the person is kept.
+    → `services.opportunities.unlink_contact`"""
+    if not opportunities_service.unlink_contact(opportunity_id, contact_id):
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "contact not linked to opportunity")
+    return DeleteResult(deleted=True, id=contact_id)
+
+
 @router.patch("/contacts/{contact_id}", response_model=ContactOut, tags=["contacts"])
 def update_contact(contact_id: int, payload: ContactUpdate) -> ContactOut:
     """→ `services.opportunities.update_contact`"""

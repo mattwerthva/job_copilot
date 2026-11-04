@@ -62,6 +62,13 @@ export interface Contact {
   notes: string | null;
 }
 
+/** A contact as listed on one opportunity (`OpportunityDetail.contacts`).
+ * Contacts are shared people: editing one edits it on all
+ * `opportunity_count` opportunities. Mirrors `LinkedContactOut`. */
+export interface LinkedContact extends Contact {
+  opportunity_count: number;
+}
+
 export interface ContactCreate {
   name: string;
   title?: string | null;
@@ -178,7 +185,7 @@ export interface OpportunityListItem extends Opportunity {
 
 /** `GET /api/opportunities/{id}` — the whole tracker page in one payload. */
 export interface OpportunityDetail extends Opportunity {
-  contacts: Contact[];
+  contacts: LinkedContact[];
   primary_contact: Contact | null;
   /** Newest first. */
   timeline: TimelineEvent[];
@@ -698,6 +705,10 @@ export const updateContact = (id: number, body: ContactUpdate) =>
   patch<Contact>(`/contacts/${id}`, body);
 
 export const deleteContact = (id: number) => del<DeleteResult>(`/contacts/${id}`);
+
+/** Take a contact off one opportunity; the person and their other links stay. */
+export const unlinkContact = (opportunityId: number, contactId: number) =>
+  del<DeleteResult>(`/opportunities/${opportunityId}/contacts/${contactId}`);
 
 // ── Notes & meetings ────────────────────────────────────────────────────────
 

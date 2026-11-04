@@ -276,6 +276,7 @@ def test_service_modules_expose_the_frozen_signatures() -> None:
             "create_contact",
             "update_contact",
             "delete_contact",
+            "unlink_contact",
             "log_status_change",
             "list_status_changes",
             "funnel_counts",

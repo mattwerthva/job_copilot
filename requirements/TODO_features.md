@@ -37,6 +37,18 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] **sync opportunity dropdown: typing should filter the list — sorting
       alphabetically, with closed roles in their own group, done in I3c
 - [ ] **pipeline grid: sort by column header
+- [ ] **Mail triage: read the whole message before deciding** — a triage row
+      shows the sender, subject and a two-line snippet, which often isn't
+      enough to tell which role (or whether it's a pass). Expand a row, or open
+      a popup, to the full body. Bodies are fetched lazily (`fetch_email_body`)
+      and may not be there yet for an unrouted row; the timeline's "(fetching
+      the full message…)" state is the precedent.
+- [ ] **opportunity history: summaries in the list, detail in a popup**
+      *(med-high)* — the timeline is an accordion of full cards, so a busy
+      opportunity (dozens of emails, long meeting notes) is a long scroll. Show
+      one line per event (who, what, when; a summary for meetings and threads)
+      and open the full content in a popup. Related: the JD text item below,
+      and a collapsed-per-thread view for mail.
 - [ ] JD text on the opportunity page is too large — collapse/accordion or a
       scrollable popup. Should JD text render markdown?
 - [ ] handle long URLs in the UI (overflow/truncate)
@@ -119,6 +131,13 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
       which is the per-opportunity assembly parked in `next_steps.md` §7 and
       built for Phase C's prep brief. Do it after that machinery exists, not
       before — and keep the human gate: merge produces a *proposal*, not a write.
+- [ ] **proposal review: keep both, not just replace** *(med-high)* — when an
+      extraction proposes a value for a field that already has one, the choice
+      is accept (replace) or reject. Often both are true and useful (two
+      salary figures from two conversations, a location plus a remote note), so
+      add "combine": concatenate, or edit the merged text before accepting.
+      Human-composed, so none of the same-entity risk of the automatic blurb
+      merge above; still one accepted write through the same gate.
 - [ ] **source authority as a precedence rule** — a value read from a pasted JD or
       a JD URL is stronger evidence than one heard in conversation, and a stronger
       source should win over a weaker one already in the column instead of asking
@@ -164,7 +183,13 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 - [ ] ongoing cumulative skill-gap assessment
 - [ ] follow-up email drafting, aware of what was already sent
 - [ ] email monitoring — auto-assign, detect needed follow-ups, draft responses
-- [ ] AI chat history per opportunity and global
+- [ ] **chat at every level, with history and "new" on each page** — a chat
+      thread scoped to the whole pipeline (top), to one opportunity, or to one
+      note / email / calendar event. Each of those detail pages lists its own
+      past threads and starts a new one already scoped to what you are
+      looking at. `chat_threads` already carries `scope_opportunity_ids` and
+      `scope_note_ids`; email and calendar scopes are new, and calendar waits
+      for I4.
 - [ ] AI chatbot to ask questions about opps.  streaming, history,etc
 - [ ] automatic meeting prep, not stored anywhere, just sorta popup prep - not sure where or when though
 

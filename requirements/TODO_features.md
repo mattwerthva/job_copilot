@@ -79,6 +79,42 @@ placeholder for them so much as the half that can be scripted.
       alternative and it is worse: a pointer still costs the prefix on every
       call while carrying nothing the newer document does not.
 
+- [ ] **Profile notes are rendered twice — but it is cheaper than it looks, and
+      dropping the summary is not safe yet.** *(medium, not urgent)* Each
+      `kind='reference'` note renders both `summary` and `typed_notes`, and for
+      a profile document the summary is Granola's condensation of the very text
+      already present verbatim. Measured 2026-11-06: 12,467 of 38,991 prefix
+      chars, ~32%. `build_context` already has the mechanism — it blanks
+      `transcript` the same way for the retrieval arm — so the change is small.
+      Four reasons it was NOT done on sight:
+      → **Those are cached tokens.** The profile sits inside the `stable` system
+      block, which carries `cache_control: ephemeral` (`anthropic_client.py`),
+      so after the first turn they read at a fraction of base input. Only the
+      retrieval arm pays full price, because a per-question context is a
+      per-question prefix — the same structural reason retrieval cost more
+      despite sending 85% less. Retrieval is chosen per question, not globally,
+      so this is a cost on some turns rather than all.
+      → **The summary is not a copy, it is a condensation — and right now it is
+      the CLEANER copy.** Content pasted into an upstream note arrives
+      markdown-escaped (`\-` for list items, `**## Heading**`, bold doubled to
+      `**\*\*4.57x\*\***`), while the generated summary is well-formed
+      markdown. Dropping it today trades quality for cached tokens. Fix the
+      escaping first; it is the precondition, not a separate nicety.
+      → **A blanket drop silently empties a thin document.** Note 111's typed
+      body is 18 characters — the string `matt_tech_projects`, a pointer left
+      after its content moved — with a 3,426-char summary still carrying the
+      real text. A rule keyed only on `kind` would delete that document from
+      the prefix and report nothing. `AssembledNote.transcript_dropped` exists
+      because *"an answer built on a silently shortened context looks exactly
+      like a correct answer"*; any rule here needs the same reporting.
+      → **It changes the prefix of every brief and chat turn**, which is the
+      one change this project does not make without running the harness that
+      scores it. Groundedness and blind scoring already exist; use them.
+      → Trigger: the escaping is fixed AND a measured turn shows the uncached
+      retrieval path paying for it. Then the rule is "prefer typed over summary
+      when typed is substantive", with a reported fallback — not "skip summary
+      for reference notes".
+
 - [ ] Editing a profile document in the UI is deliberately NOT on this list.
       These documents originate as markdown in `ai_learning/` (git-versioned)
       and are pasted into Granola on purpose, so that Granola's own assistant

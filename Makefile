@@ -50,6 +50,8 @@ help:
 	@echo "  make google-auth    sign in to Google once (read-only Gmail + Calendar)"
 	@echo "  make google-whoami  check the stored Google token; reads the profile only"
 	@echo "  make mail-dryrun    measure the mail rules on real headers; stores nothing"
+	@echo "  make profile        the candidate's own docs, as the model sees them"
+	@echo "                      ARGS=\"--full\" prints the text; ARGS=\"dismiss 99\" retires one"
 	@echo ""
 	@echo "  backend   http://localhost:$(BACKEND_PORT)/docs"
 	@echo "  frontend  http://localhost:$(FRONTEND_PORT)"
@@ -114,6 +116,13 @@ google-whoami:
 ## Ingest I2: the mail rules run on real headers, printed, never stored.
 mail-dryrun: db
 	@cd backend && uv run python -m app.mail_dryrun $(ARGS)
+
+## The `kind='reference'` notes that sit in the prefix of every brief and chat
+## turn. Read-only by default; `ARGS="dismiss <id>..."` retires a superseded
+## document, which is reversible by re-attaching the note. See app/profile.py on
+## why this is a CLI rather than a page.
+profile: db
+	@cd backend && uv run python -m app.profile $(ARGS)
 
 ## Stop the containers, keep the volume. Postgres holds the real pipeline data,
 ## so there is deliberately no `make clean` that would take the volume with it —

@@ -32,6 +32,61 @@ Working list. Grouped by what it is, ordered roughly by value within each group.
 
 ---
 
+## Profile documents — no UI at all
+
+The `kind='reference'` notes (resume, skills, projects) go into the stable
+prefix of EVERY brief and EVERY chat turn via `services.brief.load_profile`.
+Two things were missing, and `app/profile.py` + `make profile` now covers both
+from the terminal. The UI equivalents are worth having; the CLI is not a
+placeholder for them so much as the half that can be scripted.
+
+- [ ] **A profile page: show what the model is reading about the candidate.**
+      Nothing in the UI lists the reference notes, so the prefix was unobservable
+      — and it drifts silently, because every document in it is maintained
+      somewhere else (a local markdown file, pasted into Granola, synced here).
+      Measured 2026-11-06: five documents, **~16,465 tokens on every call** —
+      76% past the ~9,333 `load_profile`'s docstring records, which was the last
+      time anyone looked. Three were resume variants last touched 2026-08-18
+      while the current resume was two revisions newer, so the model held four
+      documents disagreeing about the same person with no signal which was
+      current. They also disagreed on a biographical figure the short and
+      detailed resumes state differently on purpose, so the model would emit
+      whichever one it reached for.
+      → Show per-document char/token cost and the running total, because the
+      cost is per-call and invisible: the page's job is to make growth in the
+      prefix noticeable before a bill or a contradiction does it.
+      → `make profile` prints exactly this, and `--full` prints the rendered
+      text. The page should render the same `_render_notes` output, not the rows
+      — a profile document's content usually lives in `typed_notes` (pasted into
+      Granola) while `summary` is Granola's rewrite of it and `transcript` is a
+      few seconds of incidental audio.
+
+- [ ] **Dismiss a note after it has synced.** `POST /api/notes/{id}/dismiss`
+      exists and the inbox uses it pre-attach, but once a note is attached there
+      is no way to retire it from the UI — which is the case that actually
+      arises, since a resume is superseded *after* it has been in the profile
+      for weeks. Needed on the profile page above, and on the opportunity
+      timeline for the same reason.
+      → Dismissal is the right mechanism rather than delete: `granola.sync`
+      cannot clear `dismissed_at` ("re-fetching cannot un-attach or un-dismiss"),
+      so it survives every later sync without editing the Granola note, and
+      `attach_note` clears it, so undo already exists. Rows, bodies and chunks
+      all stay.
+      → Needs an **undo affordance**, which the CLI has only as "re-attach it":
+      show dismissed documents collapsed on the page with a restore button,
+      rather than making a mistake unrecoverable from the UI that made it.
+      → Rewriting the upstream Granola note to point at a newer one is the
+      alternative and it is worse: a pointer still costs the prefix on every
+      call while carrying nothing the newer document does not.
+
+- [ ] Editing a profile document in the UI is deliberately NOT on this list.
+      These documents originate as markdown in `ai_learning/` (git-versioned)
+      and are pasted into Granola on purpose, so that Granola's own assistant
+      sees them too — one origin, two consumers. An edit form here would make a
+      third copy that can disagree with both. If this ever needs tooling, the
+      useful tool is a **drift check** — does the synced note still match the
+      file it came from — not an editor.
+
 ## Usability — small, high friction
 
 - [ ] **sync opportunity dropdown: typing should filter the list — sorting

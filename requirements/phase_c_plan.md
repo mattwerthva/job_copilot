@@ -1330,17 +1330,15 @@ CONSTRAINTS
 - No real company or human names in the plan or in commit messages — the
   repo is shared. The real question set lives in the gitignored
   evals/questions.local.json and stays there.
-- Docs here are engineering decision records for maintainers. Anything
-  written for another audience goes in the sibling job_copilot_learning
-  folder — which now has a per-phase walkthrough
-  (WHAT_I_LEARNED_phase_c.md); Phase D should get one too.
+- Docs here are engineering decision records for maintainers. Notes
+  written for any other audience live outside this repo.
 - Update requirements/ROADMAP.md in the same commit that changes a
   status. It holds status only — no reasoning.
 - Commit locally after each step with an approved message; never push.
 
 STILL OPEN FROM PHASE C, and it affects D's write-up
-Blind correctness scoring has not been done. The sheet is generated at
-job_copilot_learning/phase_c_scoring_sheet.md — 40 answers, arms hidden.
+Blind correctness scoring has not been done. The sheet is generated
+outside this repo, because it holds real answers — 40 answers, arms hidden.
 Until it is scored, Phase C has cost, latency and groundedness but no
 quality dimension, so "retrieval wins on latency" is not yet safe to
 state as a recommendation. D can proceed regardless; the comparison write

@@ -201,8 +201,10 @@ def domain_resembles(domain: str, company: str) -> bool:
         for label in labels:
             if label == n:
                 return True
-            if len(n) >= SHORT_NAME_LENGTH and len(label) >= SHORT_NAME_LENGTH and (
-                label.startswith(n) or n.startswith(label)
+            if (
+                len(n) >= SHORT_NAME_LENGTH
+                and len(label) >= SHORT_NAME_LENGTH
+                and (label.startswith(n) or n.startswith(label))
             ):
                 return True
     return False

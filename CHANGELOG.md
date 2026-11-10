@@ -14,7 +14,34 @@ a framework that abstracts it (`requirements/next_steps.md` §6).
 
 *Phase E (agents) is in progress; its status is in
 [`requirements/ROADMAP.md`](requirements/ROADMAP.md). Phase D is deferred.*
+Plan: [`requirements/phase_e_plan.md`](requirements/phase_e_plan.md)
 
+- **Extraction sees typed notes and JDs.** `build_source_text` now includes the
+  note `body`, where pasted job descriptions and links live, and extraction
+  gained `jd_url` / `jd_text` fields. Migration `0010` replaces a btree that a
+  long `jd_text` exceeded.
+- **The task worker (migration `0011`).** Per-note `embed_note` /
+  `extract_note` tasks in a Postgres `tasks` table, drained by a polling worker
+  started by `make dev`. Tasks are derived from data state rather than enqueued;
+  a lease is armed at claim time and doubles per attempt; `attempts` fences a
+  worker whose lease expired; extraction is capped per day. Design:
+  [`processing_pipeline.md`](requirements/processing_pipeline.md) §7.
+- **The agent tool loop (migrations `0012`, `0013`).** A hand-written loop over
+  six read tools (list → detail → search), with a per-run allowlist and an
+  iteration cap whose last turn is forced to answer with tools off. Every model
+  call and tool result is stored in `agent_runs` / `agent_steps`; `/agent`
+  streams the run over SSE and replays past runs. Prep briefs are stored with a
+  fingerprint of what they read, so a brief and an agent run on the same
+  opportunity can be compared.
+- **Agent writes behind the human gate (migration `0015`).**
+  `propose_field_change` files into the Phase B proposals table;
+  `suggest_action` files into `agent_suggestions`. Neither tool can change
+  pipeline state; a person accepts or dismisses each item.
+- **Gmail ingest, read-only (migration `0016`).** OAuth with `gmail.readonly`
+  (`make google-auth`); `sync_gmail` and `fetch_email_body` task kinds; rules
+  that admit job-related threads and match them to opportunities by employer
+  domain, contact address, then contact name; a Mail page for triage (attach,
+  pass, mark personal) and synced mail on the timeline.
 - **Stage rename (migration 0014).** `applying` → `applied`, `applied` →
   `screening`. **Reading older material:** in docs, commit messages and the
   Phase C/D eval sheets from before 2026-10-15, `applied` means today's
@@ -198,12 +225,13 @@ Plan: [`requirements/phase_a_plan.md`](requirements/phase_a_plan.md)
 
 ## Planned
 
-Each of these is one concept, and the order is the point — the mechanism is
-learned before the abstraction over it.
+Sequence and status live in [`requirements/ROADMAP.md`](requirements/ROADMAP.md).
+Each capability is built on the raw SDK first, then re-implemented on a
+framework and scored against the raw version on the same harness, so the
+comparison is a measurement rather than an opinion.
 
-| Version | Phase | Concept being learned |
-|---|---|---|
-| `v0.4.0` | **B — LLM extraction** | Structured output: a schema-constrained model call, proposals a human approves |
-| `v0.5.0` | **C — retrieval + chat** | Embeddings, chunking, vector search — built raw, and measured against just stuffing the context |
-| `v0.6.0` | **D — the framework pass** | The same retrieval feature re-implemented in LangChain / LlamaIndex, so the abstraction can be compared against the thing it abstracts |
-| `v0.7.0` | **E — agents** | Tool use, then a loop the model drives |
+| Phase | Scope |
+|---|---|
+| **E — agents** *(in progress)* | Calendar ingest, agent read tools for mail and meetings, drafted replies behind approval, then an autonomous sweep on the worker that files suggestions |
+| **D — retrieval framework pass** *(deferred, with triggers)* | Phase C's retrieval re-implemented on LangChain behind the existing `Retriever` seam, scored as a third arm |
+| **F — agent framework pass** | The Phase E sweep re-implemented on LangGraph over the same tools |

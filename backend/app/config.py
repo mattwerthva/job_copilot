@@ -14,7 +14,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    app_name: str = "job-copilot2"
+    app_name: str = "job-copilot"
     environment: str = "development"
 
     # Frontend dev server runs on 5175 (chosen to coexist with the sibling POCs).

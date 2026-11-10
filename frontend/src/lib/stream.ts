@@ -1,4 +1,4 @@
-// Server-Sent Events, read by hand.  OWNER: Phase C, Commit 2.
+// Server-Sent Events, read by hand.  Design: requirements/phase_c_plan.md Commit 2.
 //
 // WHY NOT `EventSource`. The browser ships an SSE client and it looks like
 // exactly the right tool. It is GET-only: it cannot send a request body and
@@ -7,9 +7,9 @@
 // ourselves. That is the ~40 lines below.
 //
 // The alternative is a dependency (`@microsoft/fetch-event-source`) which
-// exists *because* EventSource is GET-only. Not taken: the parsing IS the
-// mechanism this phase is here to learn, and 40 lines we understand beats a
-// dependency adopted before feeling the problem. Revisit if
+// exists *because* EventSource is GET-only. Not taken: the parsing is 40 lines
+// with no edge we don't understand, and a dependency adopted before feeling the
+// problem it solves is one we can't evaluate. Revisit if
 // reconnect-with-resume is ever wanted — that is what the library actually buys
 // and it is genuinely fiddly.
 //

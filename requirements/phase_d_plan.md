@@ -519,7 +519,7 @@ migrating labels afterwards means re-scoring forty answers by hand.
 - `evals/score.py`: stable label derivation; `_label_map` follows.
 - Tests: labels are stable when a third arm's rows are added; a score file
   written against two arms still joins correctly against three.
-- ~~Regenerate `job_copilot_learning/phase_c_scoring_sheet.md`~~ — dropped
+- ~~Regenerate the Phase C scoring sheet (kept outside the repo: real answers)~~ — dropped
   2026-09-17 with the decision not to score C's sheet (see the amendment). The
   fix still lands first: D's own sheet is generated with three arms present,
   which is the case positional labels get wrong.
@@ -654,8 +654,6 @@ report it as a framework finding.
 - The comparison written into this file as a measured section.
 - `CHANGELOG.md` release entry; tag `v0.6.0`.
 - `ROADMAP.md` statuses, **in this commit**.
-- `job_copilot_learning/WHAT_I_LEARNED_phase_d.md` — outside this repo, per the
-  workspace rule.
 
 **This commit cannot close without Phase C's blind correctness scores.** Until
 the 40 answers are scored, the phase has cost, latency and groundedness but no

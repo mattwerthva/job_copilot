@@ -29,7 +29,8 @@ services:
     ports:
       # host:container. Host port 5435 so this DB coexists with:
       #   property_maintenance (5432) and a native Postgres (5433).
-      - "5435:5432"
+      # Loopback only: this database holds real mail and meeting data.
+      - "127.0.0.1:5435:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -52,7 +53,7 @@ services:
       POSTGRES_PASSWORD: testpass
       POSTGRES_DB: job_copilot_test
     ports:
-      - "5436:5432"
+      - "127.0.0.1:5436:5432"
     # NO named volume: this data is meant to be disposable. `docker compose down`
     # takes it with the container, which is the correct behaviour for a database
     # the suite rebuilds from migrations on every run anyway.

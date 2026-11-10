@@ -43,8 +43,7 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        "CREATE INDEX opportunity_contacts_contact_id_idx "
-        "ON opportunity_contacts (contact_id)"
+        "CREATE INDEX opportunity_contacts_contact_id_idx ON opportunity_contacts (contact_id)"
     )
 
     # 2. Backfill one link per existing contact, preserving current associations.
@@ -79,7 +78,5 @@ def downgrade() -> None:
         "ADD CONSTRAINT contacts_opportunity_id_fkey "
         "FOREIGN KEY (opportunity_id) REFERENCES opportunities(id) ON DELETE CASCADE"
     )
-    op.execute(
-        "CREATE INDEX contacts_opportunity_id_idx ON contacts (opportunity_id)"
-    )
+    op.execute("CREATE INDEX contacts_opportunity_id_idx ON contacts (opportunity_id)")
     op.execute("DROP TABLE opportunity_contacts")

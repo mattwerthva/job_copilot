@@ -6,8 +6,9 @@
 > are a progression of smarter writers into the same tables. AI copilot features
 > come in a later phase (by merging in the sibling `job_copilot` POC).
 
-- **Status:** MVP requirements, ready for build.
-- **Audience:** a team of coding agents (see `agent_work_packages.md` for the parallelizable breakdown).
+- **Status:** historical — the MVP spec as written before the build (shipped as
+  `v0.1.0`). Current state: [`ROADMAP.md`](./ROADMAP.md).
+- **Audience:** a team of coding agents, working from a parallelizable breakdown into work packages (WP numbers below).
 - **Author:** Matt Werth.
 
 ---

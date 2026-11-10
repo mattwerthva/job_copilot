@@ -1,42 +1,87 @@
-# job_copilot — Job Search Tracker
+# job_copilot
 
-A personal job-search pipeline tracker: a Teal-quality opportunity database with a
-Granola-fed meeting/notes timeline. The app DB is the source of truth; the UI is the
-baseline writer and ingest tools (Granola now; email + LLM later) are progressive
-writers into the same tables through one service layer.
+A personal job-search copilot. It starts as a pipeline tracker (opportunities,
+contacts, a unified activity timeline) and grows LLM features on top of the
+data it already holds: extraction with a human approval gate, a streamed
+interview-prep brief, chat over every meeting with measured retrieval, and a
+tool-using agent whose writes are suggestions a person approves.
 
-**Status: MVP complete.** All work packages merged; the PRD §8 core loop passes end
-to end against the live Granola API. 124 backend tests, `ruff check` + `ruff format`
-clean, `tsc -b` clean.
+Meetings come in from **Granola** and mail from **Gmail**, both read-only. The
+app database is the source of truth; every writer (the UI, the ingest jobs, the
+LLM, the agent) goes through one service layer.
 
-Spec: [`requirements/PRD.md`](requirements/PRD.md) ·
-Work breakdown: [`requirements/agent_work_packages.md`](requirements/agent_work_packages.md) ·
-Interview notes: [`WHAT_I_LEARNED.md`](WHAT_I_LEARNED.md)
+**Status:** in daily use, single-user and local. Phases A–C are tagged
+(`v0.3.0`–`v0.5.0`); Phase E (agents) is in progress. Where things stand:
+[`requirements/ROADMAP.md`](requirements/ROADMAP.md) · what shipped:
+[`CHANGELOG.md`](CHANGELOG.md).
 
-## What it demos
+## What it does
 
-* **Pipeline home** — funnel bar with per-status counts and click-to-filter, an
-  opportunities grid (terminal statuses hidden by default), inline status changes
-  that auto-log to history, and create-with-only-a-company-name.
-* **Opportunity detail ("the tracker")** — every field inline-editable, a JD panel,
-  contacts, and a unified **activity timeline** merging notes, meetings, emails and
-  status changes into one date-ordered feed.
-* **Sync (Granola)** — one-click read-only pull of recorded meetings into an
-  unassigned inbox, badged New / Update available / Up to date, with attach-to-
-  opportunity, create-new-opportunity-from-meeting, and dismiss.
+| | |
+|---|---|
+| **Pipeline + tracker** | Funnel by stage, an opportunity grid, inline-editable detail pages, contacts, JD capture, and one timeline merging meetings, notes, mail and status changes. |
+| **Granola ingest** | Read-only sync of meetings, transcripts and typed notes. Folder names (`{company} - {contact}`) auto-match to opportunities or propose new ones. Human-owned columns are never overwritten by a re-sync. |
+| **Gmail ingest** | Read-only OAuth. Job-related threads are admitted by rules, matched to opportunities by domain and contact, and land in a triage queue (attach, pass, mark personal). |
+| **Extract → approve** (Phase B) | The model reads notes and proposes field values (salary, work mode, JD URL, company blurb…), each with an evidence quote. Nothing is written until a person accepts it, field by field. |
+| **Prep brief** (Phase C) | A streamed (SSE) brief for one opportunity, built from every note and transcript behind a cached prompt prefix. Stored with a fingerprint of what it read. |
+| **Corpus chat** (Phase C) | Ask across the whole pipeline. Per question: send the full scoped context, or retrieve the top-k chunks (Voyage embeddings in pgvector). |
+| **Agent** (Phase E) | A hand-written tool-use loop over read tools (list → detail → search) plus two write tools that only file **proposals and suggestions** for a person to accept. Iteration cap, per-run tool allowlist, every step traced and replayable. |
+| **Background worker** | A Postgres-backed task table and a polling worker for embedding, extraction and mail sync. Tasks are derived from data state, retried with backoff, and capped by a daily spend limit. |
+
+## Measured, not assumed
+
+Every LLM feature shipped with a measurement against the real corpus.
+
+| | result |
+|---|---|
+| Extraction, retroactive pass | 93 notes for **$1.98** (Batch API); **193 accepted / 4 rejected** at the approval gate |
+| Retrieval recall | **92% @5** on a fixed question set; `@10` bought nothing, so `k=5` |
+| Retrieval vs. full context | **85% less context, but higher cost** ($8.91 vs $8.61): unique prefixes defeat prompt caching. It **halves time to first token** (12.4s vs 26.1s). Groundedness is a wash (0.73 vs 0.74) |
+| Agent vs. one-shot brief, same opportunity | agent $0.27 / 7 calls / 42s from summaries; brief $0.42 / 1 call / 53s from every transcript. Both useful, with different emphasis |
+
+The eval harness (`backend/evals/`) existed before retrieval did, so the
+baseline was recorded before there was anything to compare it with. Results
+are keyed by `(run_id, question_id, arm)` so a later implementation can be
+scored against the same numbers. Detail: [`phase_c_plan.md`](requirements/phase_c_plan.md),
+[`phase_e_plan.md`](requirements/phase_e_plan.md).
+
+## Design rules
+
+- **LLMs propose, people decide.** Extraction and the agent's field changes
+  become proposals; the agent's other actions become suggestions. No model
+  path can change pipeline state on its own. This
+  is enforced by which tables the code can reach, not by the prompt.
+- **One service layer.** SQL lives only in `backend/app/services/`; routers
+  call services. Closed sets are app-layer enums, not database enums.
+- **One contract, mirrored by hand.** Alembic migrations ↔ `models.py` ↔
+  `frontend/src/lib/api.ts` change in the same commit. The endpoint surface is
+  asserted by `tests/test_contracts.py`.
+- **Tests never call a paid or external API.** Granola, Gmail, Anthropic and
+  Voyage are all exercised against stored fixtures.
+- **Raw SDK first.** The Anthropic SDK is used directly: no agent or RAG
+  framework. Framework re-implementations are planned as separate,
+  measured passes (Phase D for retrieval, Phase F for agents). Their
+  deferral and triggers are recorded in the ROADMAP.
+- **Decisions are written down.** `requirements/` holds a plan per phase, with
+  rejected alternatives and the measurements that settled them.
 
 ## Stack & ports
 
 | | |
 |---|---|
-| Backend | FastAPI, Python 3.13, `uv`, `psycopg` 3 — **:8002** |
+| Backend | FastAPI, Python 3.13, `uv`, `psycopg` 3, Alembic (raw SQL, no ORM) — **:8002** |
 | Frontend | Vite + React 19 + TypeScript + Tailwind v4 + TanStack Query, Node 22 — **:5175** |
-| DB | Postgres 17 (`pgvector/pgvector:pg17`) in Docker — host port **5435** |
+| DB | Postgres 17 + pgvector in Docker — dev **:5435**, test **:5436** |
+| LLM | Anthropic Messages API (structured output, streaming, prompt caching, Batch API, tool use) |
+| Embeddings | Voyage (`vector(1024)`) |
 
-No AI/LLM dependencies in MVP. The pgvector image is used now so the AI-merge phase
-(PRD §10, Phase 4) needs no DB swap.
+## Running it
 
-## Run it
+This is a single-user tool built against real accounts, so a fresh clone runs
+with an empty pipeline. Every integration is optional and the app boots without
+any keys (`/api/health` reports which ones are configured). Sample data comes
+from `python -m app.seed`, which only runs against a database whose name ends
+in `_test`.
 
 Docker Desktop must be running in every mode below — Postgres is a container,
 and the backend, frontend and worker run natively.
@@ -65,7 +110,7 @@ installs frontend dependencies on the first run, then starts:
 |---|---|
 | backend | <http://localhost:8002/docs> |
 | frontend | <http://localhost:5175> |
-| worker | no port — embeds and extracts new notes. `cd backend && uv run python -m app.worker --status` shows its queue |
+| worker | no port — embeds and extracts new notes, syncs mail. `cd backend && uv run python -m app.worker --status` shows its queue |
 
 **The worker spends money.** It extracts new notes with the Anthropic key in
 `backend/.env`, bounded by `extract_daily_limit` and only for text changed after
@@ -76,8 +121,6 @@ extraction.
 
 ### `make dev` in tmux — keep it running without a terminal open
 
-The same command, inside a tmux session you can detach from and come back to:
-
 ```bash
 tmux new -s job_copilot          # from the repo root
 make dev
@@ -87,43 +130,29 @@ tmux attach -t job_copilot       # come back to the interleaved output
 ```
 
 Start it interactively, as above, rather than `tmux new -d … 'make dev'`: if a
-step fails the session closes with the window, and the error goes with it.
-
-A tmux session does **not** survive a reboot. Afterwards, start Docker Desktop
-and run the two commands again; `make dev` re-runs migrations, which no-op when
-the schema is already current. A detached session also keeps the worker running
-— and spending — until you stop it.
+step fails the session closes with the window, and the error goes with it. A
+tmux session does not survive a reboot, and a detached session keeps the worker
+running — and spending — until you stop it.
 
 ### By hand, one piece at a time
 
-What `make dev` does, for when you want one process on its own:
-
 ```bash
-# 1. database  — ALWAYS pass -p job_copilot              (= make db)
-docker compose -p job_copilot up -d
-
-# 2. schema — idempotent; safe to re-run after every pull  (= make migrate)
-cd backend && uv run alembic upgrade head
-
-# 3. backend  → http://localhost:8002   (docs at /docs)
-cd backend && uv run uvicorn app.main:app --reload --port 8002
-
-# 4. frontend → http://localhost:5175   (new terminal)
-cd frontend && npm install && npm run dev
-
-# 5. worker   (new terminal; --once drains what's due and exits)
-cd backend && uv run python -m app.worker
+docker compose -p job_copilot up -d                              # = make db  (always pass -p)
+cd backend && uv run alembic upgrade head                        # = make migrate
+cd backend && uv run uvicorn app.main:app --reload --port 8002   # backend
+cd frontend && npm install && npm run dev                        # frontend
+cd backend && uv run python -m app.worker                        # worker (--once drains and exits)
 ```
 
-`python -m app.seed` is deliberately **not** in any of the above. It refuses any
-database whose name does not end in `_test` (`app/dbsafety.py`), because the
-local `job_copilot` database holds the real pipeline. Run it by hand, against a
-disposable database.
+Verify: `curl http://localhost:8002/api/health`
 
-Verify: `curl http://localhost:8002/api/health` →
-`{"status":"ok", ..., "db_connected":true, "granola_configured":false}`
+## Tests
 
-Tests: `cd backend && uv run pytest` · Types: `cd frontend && npm run lint`
+```bash
+cd backend && uv run pytest                                # ~540 tests
+cd backend && uv run ruff check && uv run ruff format --check
+cd frontend && npm run build                               # tsc + vite
+```
 
 **Tests run against a separate Postgres container**, never the dev one:
 
@@ -133,232 +162,96 @@ Tests: `cd backend && uv run pytest` · Types: `cd frontend && npm run lint`
 | test | `job_copilot_pg_test` | 5436 | `job_copilot_test` | `test` / `testpass` |
 
 Both start with `docker compose -p job_copilot up -d`. The suite **drops every
-table** on each run, so the isolation is deliberate and layered: a different port,
-different credentials (dev's password is rejected outright), and a guard in
-`tests/conftest.py` that refuses any database whose name doesn't end in `_test` —
-a `raise`, not an `assert`, so `python -O` can't strip it.
-
-`conftest.py` builds the test DB by running the real migrations (0001 → head), so a
-fresh clone needs nothing but the compose stack up, and a broken migration fails the
-suite instead of hiding. Override the target with `JOB_COPILOT_TEST_DATABASE_URL`
-(that's the hook CI uses to point at a service container).
-
-The test container has **no named volume** — its data is meant to be disposable and
-goes away with `docker compose down`. Only dev data persists.
-
-Lint note: `ruff check` and `ruff format --check` catch different things — run both.
-
-Stop the DB: `docker compose -p job_copilot down` (add `-v` to delete the volume).
+table** on each run, so the isolation is layered: a different port, different
+credentials, and a guard in `tests/conftest.py` that refuses any database whose
+name doesn't end in `_test` — a `raise`, not an `assert`, so `python -O` can't
+strip it. The test database is built by running the real migrations, so a
+broken migration fails the suite. Override the target with
+`JOB_COPILOT_TEST_DATABASE_URL`.
 
 ## Database migrations
 
-**Every schema change is an Alembic revision. There is no other path.**
+Every schema change is an Alembic revision, hand-written as raw SQL through
+`op.execute` with both `upgrade()` and `downgrade()`. There is no ORM, so
+`--autogenerate` cannot work (`target_metadata = None`). `app/schema.sql` is
+frozen as the revision-0001 baseline; editing it changes nothing about an
+existing database.
 
 ```bash
 cd backend
-uv run alembic upgrade head                       # apply outstanding migrations
-uv run alembic current                            # what this DB is at
-uv run alembic revision -m "add notes.folder_id"  # new (empty) revision to fill in
+uv run alembic upgrade head
+uv run alembic revision -m "add notes.folder_id"
 ```
-
-There is **no SQLAlchemy ORM here**, so `--autogenerate` cannot work: `env.py` sets
-`target_metadata = None` and there is no model layer for Alembic to diff a database
-against. Migrations are hand-written raw SQL through `op.execute` — write both
-`upgrade()` and `downgrade()` yourself.
-
-`app/schema.sql` is **frozen** as the revision-0001 baseline: it's the snapshot 0001
-replays for a brand-new database, not a live description of the schema. Editing it
-changes nothing about any existing database and silently desynchronizes the baseline
-from the migration chain. To change the schema, add a revision.
-
-The old `python -m app.apply_schema` entry point has been **deleted**. It applied the
-baseline `schema.sql` directly, which produced a database missing every migration
-after 0001 *and* carrying no `alembic_version` row — so the next `alembic upgrade
-head` would try to replay the baseline over existing tables. Use `alembic upgrade
-head`, or `python -m app.seed --reset` for a clean dev rebuild.
 
 ## Secrets
 
-`backend/.env` is gitignored and must never be committed — it holds the Granola
-workspace key (`grn_…`). `backend/.env.example` documents every variable.
-The app boots fine without the key: `/api/health` reports
-`granola_configured:false` and sync returns a 200 with `skipped_reason`.
+`backend/.env` (gitignored) holds the keys; `backend/.env.example` documents
+every variable. All are optional:
+
+| key | enables |
+|---|---|
+| `GRANOLA_API_KEY` | meeting sync |
+| `ANTHROPIC_API_KEY` | extraction, brief, chat, agent |
+| `VOYAGE_API_KEY` | embeddings and the retrieval arm of chat |
+| Google OAuth (below) | Gmail sync |
 
 ### Google (Gmail + Calendar, read-only)
 
-Needed only for email and calendar ingest
-([`requirements/email_calendar_plan.md`](requirements/email_calendar_plan.md)).
-Everything else runs without it. One-time setup, in the Google Cloud console,
-signed in as the account the job search runs through:
+One-time setup in the Google Cloud console, signed in as the account the job
+search runs through:
 
-1. Create a project. Under **APIs & Services → Library**, enable the
-   **Gmail API** and the **Google Calendar API**.
-2. **OAuth consent screen:** user type External; add the scopes
-   `gmail.readonly` and `calendar.readonly`; add yourself as a test user.
-3. **Credentials → Create credentials → OAuth client ID**, application type
-   **Desktop app**. Download the JSON to `backend/.google/client_secret.json`.
-4. `make google-auth` opens the browser for consent and stores a refresh token
-   at `backend/.google/token.json` (owner-only). `make google-whoami` checks it.
+1. Create a project; enable the **Gmail API** and the **Google Calendar API**.
+2. **OAuth consent screen:** user type External; scopes `gmail.readonly` and
+   `calendar.readonly`; add yourself as a test user.
+3. **Credentials → OAuth client ID**, type **Desktop app**. Download the JSON
+   to `backend/.google/client_secret.json`.
+4. `make google-auth` runs the consent flow and stores a refresh token at
+   `backend/.google/token.json` (owner-only). `make google-whoami` checks it.
 
-`backend/.google/` is gitignored. The token can read the whole mailbox, so
-treat it like the API keys in `.env`. A project left in **Testing** status
-issues refresh tokens that expire after 7 days; the app then says to run
-`make google-auth` again rather than reporting no new mail.
+`backend/.google/` is gitignored; the token can read the whole mailbox. A
+project left in **Testing** status issues refresh tokens that expire after 7
+days; the app then says to run `make google-auth` again rather than reporting
+no new mail.
 
 ## Layout
 
 ```
 backend/app/
-  config.py           settings (pydantic-settings) — the only place secrets are read
-  db.py               psycopg helpers: query / query_one / execute / transaction
-  enums.py            FROZEN shared enums  ← mirrored by frontend/src/lib/enums.ts
-  models.py           FROZEN Pydantic request/response shapes + the timeline union
-  schema.sql          the revision-0001 baseline snapshot — DO NOT edit (see below)
-  db_migrate.py       programmatic Alembic runner (used by seed.py + the tests)
-  seed.py             `python -m app.seed [--reset]` — dev fixture data
-backend/alembic/
-  versions/           ONE FILE PER SCHEMA CHANGE — hand-written raw SQL
-  granola_client.py   read-only Granola HTTP client (WP1.4)
-  routers/            one file per work package; no SQL, no business logic
-  services/           THE service layer — the only place SQL lives, split per domain
+  routers/            HTTP only — no SQL, no business logic
+  services/           the service layer: all SQL, per domain
+    extract.py        structured extraction → proposals.py (the approval gate)
+    brief.py chat.py  streamed brief and corpus chat (SSE, cached prefixes)
+    chunking.py embeddings.py retrieval.py   the RAG arm, behind a Retriever seam
+    agent.py agent_tools.py suggestions.py   the tool loop, its tools, its write target
+    tasks.py          the task table the worker drains
+    granola.py gmail_sync.py mail_rules.py   ingest and matching
+  worker.py           polling worker: derives due tasks from data state
+  anthropic_client.py the single place the SDK is configured
+  enums.py models.py  closed sets and Pydantic shapes (mirrored in frontend/src/lib)
+  config.py           settings; the only place secrets are read
+backend/alembic/versions/   one hand-written revision per schema change
+backend/evals/              question set, arms, scoring (results gitignored)
+backend/tests/              pytest, fixture-driven
 frontend/src/
-  lib/enums.ts        FROZEN mirror of enums.py
-  lib/api.ts          FROZEN TS types + one typed fn per endpoint + query keys
-  App.tsx             FROZEN app shell: route table + nav
-  pages/              one file per screen (WP2.1 / 2.2 / 2.3)
+  lib/api.ts          typed client, one function per endpoint
+  lib/stream.ts       SSE frame parsing
+  pages/              Pipeline, Opportunity detail, Sync, Mail, Chat, Agent
+requirements/         ROADMAP, per-phase plans, decision records
 ```
 
-## Contracts (frozen in Wave 0)
+## Further reading
 
-Downstream work builds against these; changing one means telling every other agent.
-
-* **Tables** — `opportunities`, `contacts`, `notes` (notes *and* meetings, single-table
-  inheritance), `emails`, `status_changes`, plus `sync_state` (the Granola cursor).
-  Closed sets are stored as TEXT and validated in the app layer, never as DB enums.
-* **Service split** — `services/opportunities.py` (WP1.1), `services/notes.py` (WP1.2),
-  `services/emails.py` (WP1.3), `services/timeline.py` (WP1.2),
-  `services/granola.py` (WP1.4). Import DAG is documented in `services/__init__.py`
-  and must stay acyclic.
-* **Timeline** — an API-computed merge of notes + emails + status changes returned as
-  a discriminated union on `type`: `note | meeting | email | status_change`, each with
-  `{type, id: "<type>:<row id>", occurred_at}` plus one payload field. Newest first.
-* **Endpoints** — exactly PRD §6; asserted by
-  `backend/tests/test_contracts.py::test_frozen_endpoint_surface`.
-
-Two corrections were made to the freeze after it was set, both surfaced rather than
-diverged silently (see [`requirements/spike_findings_granola.md`](requirements/spike_findings_granola.md)):
-`notes.sync_status` gained a persisted column (the model defined the field but the
-schema gave it nowhere to live, so inbox badges reset on every reload), and the
-Granola client's endpoints were corrected — the real resource is `GET /notes`, not
-`/documents`, which 404s.
-
-## Granola integration notes
-
-Read-only, GET only, never writes back. Verified against the live API:
-
-| | |
+| you want | read |
 |---|---|
-| Endpoints | `GET /notes`, `GET /notes/{id}`, `GET /folders` |
-| Page size | `page_size` (max 30) — `limit`/`per_page` are **silently ignored** |
-| Cursor | `updated_after=<iso8601, ms precision>` — `since` is **silently ignored** |
-| Dedup key | note `id` → `notes.external_id` with `source='granola'` |
-| Folders | `folder_membership` → the **leaf** only, as `external_folder_id` + cached `_name`. Array order is **not** leaf-first — derive it structurally |
-| Transcripts | `GET /notes/{id}?include=transcript` — inline, one request. The dedicated `/transcript` endpoint pages at **50 segments** |
-| Summaries | `summary_markdown` (preferred, keeps structure) and `summary_text` (same content, markup stripped) |
-| Raw typed notes | **not exposed** as of 2026-08-15 — the API returns only Granola's AI output, so `notes.body` stays NULL |
+| status, what's next | [`requirements/ROADMAP.md`](requirements/ROADMAP.md) |
+| why the phases are in this order | [`requirements/next_steps.md`](requirements/next_steps.md) |
+| how a note becomes chunks and proposals | [`requirements/processing_pipeline.md`](requirements/processing_pipeline.md) |
+| the agent's tool set | [`requirements/agent_goals_and_tools.md`](requirements/agent_goals_and_tools.md) |
+| Granola sync behaviour and limits | [`requirements/granola_integration.md`](requirements/granola_integration.md) |
+| the original product spec | [`requirements/PRD.md`](requirements/PRD.md) |
 
-Hand-typed notes (no calendar event) come back with full summaries, so they ingest
-identically to recorded meetings.
+## Non-goals
 
-**Re-sync applies updates, split by ownership.** When Granola's `updated_at` beats
-the stored `source_updated_at`, the columns Granola produced — `title`,
-`ai_summary`, `occurred_at`, `attendees`, `transcript` — are refreshed in place.
-The columns a human owns — `opportunity_id`, `dismissed_at`, `contact_id`, `kind` —
-are never written, so attaching or dismissing a note survives every future sync.
-Still idempotent: no duplicate rows, and a run that finds nothing newer writes
-nothing at all.
-
-The `Updated` badge marks a row that was just refreshed, and clears itself on the
-next sync (the write advances the stored stamp, so the comparison stops firing).
-It used to be permanently stuck on, because the stamp was never advanced.
-
-**The sync cursor.** `sync_state.last_synced_at` is derived from the newest
-`updated_at` we actually received, minus a small overlap
-(`granola_cursor_overlap_minutes`, default 5) — never from the local clock, and
-never advanced by a run that came back empty. Comparing a local wall clock against
-Granola's server-side `updated_at` made the cursor a one-way ratchet: anything
-behind it (clock skew, a note edited mid-run, a cursor planted before we had ever
-read the workspace) was unreachable forever, since the cursor only moved forward.
-Seeding therefore plants **no** cursor — an empty `sync_state` is what makes the
-first sync a real first sync.
-
-**The lookback dial.** "Sync now" takes a `lookback` — `since_last_sync` (default,
-the stored cursor), `7d`, `90d`, or `everything` (no filter). A fixed lookback and
-a high-water-mark cursor are the same mechanism at different settings, so the
-overlap is simply the knob. `everything` is the recovery setting: reaching further
-back is always safe because the upsert is idempotent and can't un-attach or
-un-dismiss anything.
-
-**`force_refresh`.** The lookback dial controls *which notes we fetch*;
-`force_refresh=true` controls *whether we rewrite what we already hold*. It exists
-because the stamp gate can't see **our own** schema changing: when we start
-ingesting a field we used to drop (transcripts, folders), every stored row is stale
-in a way `source_updated_at` cannot express — Granola's copy never changed, ours
-just never had the data. A normal re-sync reports `up_to_date` and writes nothing.
-
-```bash
-# full re-ingest, e.g. after adding a new ingested field
-curl -X POST 'localhost:8002/api/granola/sync?lookback=everything&force_refresh=true'
-```
-
-Human-owned columns are still never written, so this is safe to run at any time.
-
-**Folders are a hint, never an attachment.** Granola files notes under leaf folders
-named `{company} - {POC}` — the same shape as the Add-Opportunity form — beneath
-funnel-ish parents (`Jobs Active`, `Applied`, `Jobs Not Selected`). Sync caches the
-**leaf** as `external_folder_id` (identity) plus `external_folder_name` (a display
-cache refreshed each sync). The parent is deliberately ignored: `opportunities.status`
-owns pipeline stage, and a second source of truth for it would only drift.
-
-Keying on the id rather than the name means renaming a folder in Granola — which is
-exactly what happens as `tbd - Sam Ortiz` becomes a real company — is a non-event.
-Not every note has a folder, and attaching stays a human decision.
-
-**Transcripts** are stored as readable turns, not raw segments:
-
-```
-Them: Hey Matt, how are you?
-
-Me: Good thanks. Shall we start?
-```
-
-Consecutive same-speaker segments are merged (Granola emits utterance-level
-fragments — 185 for a 45-minute call, many of them a single word), and timestamps
-are dropped. Both choices target the Phase 4 RAG source: an embedding of `"Yeah."`
-carries no signal, and `occurred_at` already anchors the meeting in time. Speaker
-labels are only `Me` / `Them` — the API's `speaker` object carries attribution, not
-names.
-
-## Known limitations (deferred to Phase 2)
-
-* **A refresh beats a hand-edit.** Granola owns `title` / `ai_summary` /
-  `occurred_at` / `attendees` / `transcript` on a `source='granola'` row, so if you
-  rename one of those meetings in the UI and Granola later bumps that note, your
-  edit is replaced. Per-field dirty tracking would fix it; it isn't worth the
-  machinery yet. `body` and `meeting_type` are never touched.
-* **A wide lookback is slow — ~20s for 57 notes.** Granola's list envelope is thin,
-  so every row needs its own `GET /notes/{id}`, and that loop is sequential (~3
-  req/s). Parallelising it would blow the documented 25-req/5s burst limit
-  immediately; the 429 backoff in `granola_client` exists so that change is
-  survivable, but it hasn't been made.
-* **A re-sync resets untriaged `new` badges** to `up_to_date`: the badge records
-  what the last sync did, not what you've triaged. Widening the dial re-reads notes
-  you already have and clears their `new` flag.
-* **`attach → new_opportunity` isn't transactional** across service modules, since
-  connections are per-call. Ordered safely (the opportunity is created first), but a
-  failure mid-way can leave an empty opportunity.
-
-## Non-goals (MVP)
-
-Writing back to Granola (its public API is read-only), Gmail sync, LLM features,
-Teal CSV import, automated bookmark triage. See PRD §1.
+Writing back to Granola or Gmail (both integrations are read-only; sending mail
+is planned only as an approved suggestion on a separate send-capable token).
+Multi-user, hosting and deployment: nothing in the app needs them yet.

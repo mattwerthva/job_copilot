@@ -7,7 +7,7 @@ definitions live in `.claude/agents/` and are deliberately project-agnostic;
 ## What this app is
 A personal job-search pipeline tracker: a Teal-quality opportunity database with a
 Granola-fed meeting/notes timeline. The app DB is the source of truth; the UI is the
-baseline manual writer, and ingest tools (Granola now; email + LLM later) are a
+baseline manual writer, and ingest tools (Granola, Gmail) and LLM features are a
 progression of smarter writers into the same tables through one service layer. See
 [requirements/PRD.md](requirements/PRD.md) for the full product spec.
 
@@ -19,7 +19,8 @@ progression of smarter writers into the same tables through one service layer. S
 - **Ports:** backend **8002**, frontend **5175**, Postgres **5435** dev / **5436** test
   (both container 5432). Two Postgres instances on purpose — see Testing below.
 - **Docker compose project:** `job_copilot` (`docker compose -p job_copilot ...`).
-- No AI/LLM dependencies in the MVP (they arrive in a later phase — PRD §10).
+- **LLM:** the Anthropic SDK directly, no agent/RAG framework (those are deliberate later
+  passes — Phase D, Phase F). Embeddings: Voyage into pgvector.
 
 ## How to run
 ```bash

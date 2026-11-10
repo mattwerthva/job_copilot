@@ -1,6 +1,6 @@
 // Sync (Granola) — "Sync now" + the unassigned-meeting inbox (WP2.3, PRD §7C).
 //
-// Sync semantics are contractual (see agent_work_packages.md WP2.3 + PRD §8):
+// Sync semantics are contractual (see PRD §8):
 //  - `update_available` (shown as "Updated") means sync APPLIED a newer upstream
 //    version to the Granola-owned columns — title, summary, occurred_at,
 //    attendees, transcript. There is no "pull update" action because there is

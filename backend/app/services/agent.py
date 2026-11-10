@@ -3,8 +3,7 @@
 The first place in this app where the MODEL decides what happens next. Phase B
 and C made one call and took back text or fields; here the model is handed a
 menu of tools and a loop, and each turn it either asks for tools or says it is
-done. Mechanics, at more length: `job_copilot_learning/LEARNING_TOOL_USE_LOOP.md`
-in the parent workspace; design: `requirements/phase_e_plan.md` Commit 1.
+done. Design: `requirements/phase_e_plan.md` Commit 1.
 
 ── the loop, and the four rules that make it valid ──────────────────────────
     for each iteration up to the cap:

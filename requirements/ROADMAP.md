@@ -11,6 +11,7 @@ long document that disagrees with the other three.
 | how to build the current phase | `phase_<n>_plan.md` |
 | what we might do, unsequenced | [`TODO_features.md`](./TODO_features.md) |
 | how a note becomes chunks and proposals | [`processing_pipeline.md`](./processing_pipeline.md) |
+| how Granola sync behaves | [`granola_integration.md`](./granola_integration.md) |
 | open app-flow questions, with answers | [`possible_app_flow.md`](./possible_app_flow.md) |
 | what shipped | [`../CHANGELOG.md`](../CHANGELOG.md) |
 
@@ -267,14 +268,9 @@ this is only the index.
 
 ## Known loose ends
 
-- ⬜ **README sweep.** "Run it" was rewritten 2026-10-15 (`make dev`, tmux, by
-  hand); the rest still describes the MVP. Stale: the status line ("MVP
-  complete", 124 tests, "no AI/LLM dependencies"), the link to a
-  `WHAT_I_LEARNED.md` that is no longer in the repo, Secrets (Granola only — no
-  Anthropic or Voyage key), Layout (no worker, `anthropic_client`,
-  `services/tasks`), "raw typed notes not exposed … `body` stays NULL" (0a
-  ingests `body`), and Non-goals ("LLM features"). Point "What it demos" at the
-  phases that shipped rather than restating them
+- ✅ **README sweep** (2026-11-09) — rewritten around what shipped; the
+  Granola integration notes moved to
+  [`granola_integration.md`](./granola_integration.md)
 
 - `backup/pre-scrub` branch still holds pre-rewrite history with a scrubbed
   company name. `git branch -D backup/pre-scrub` finishes the job.

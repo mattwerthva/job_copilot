@@ -293,6 +293,25 @@ def test_a_caught_failure_is_one_write_and_keeps_its_armed_retry():
     assert _row(task.id)["status"] == TaskStatus.FAILED
 
 
+def test_the_spend_meter_counts_failed_attempts_not_just_finished_tasks():
+    """Every claim is a paid call. A failure that goes back to pending, or ends
+    in `failed`, still spent money today and must count against the ceiling."""
+    retried = tasks.enqueue(EXTRACT, _note(_opportunity()), max_attempts=3)
+    exhausted = tasks.enqueue(EXTRACT, _note(_opportunity()), max_attempts=1)
+    assert retried and exhausted
+
+    for claimed in tasks.claim(EXTRACT, 2, LEASE):
+        tasks.fail(claimed, "APIStatusError: overloaded")
+    assert _row(retried.id)["status"] == TaskStatus.PENDING
+    assert _row(exhausted.id)["status"] == TaskStatus.FAILED
+    assert tasks.started_today(EXTRACT) == 2  # two paid calls, nothing done
+
+    _expire(retried.id)
+    (again,) = tasks.claim(EXTRACT, 1, LEASE)
+    assert tasks.complete(again)
+    assert tasks.started_today(EXTRACT) == 3  # the retry is a third paid call
+
+
 def test_a_stale_worker_cannot_finish_a_task_someone_else_reclaimed():
     """`attempts` is a fencing token. Without it, the worker that overran its
     lease would mark done a task another worker is still running."""

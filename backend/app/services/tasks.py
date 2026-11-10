@@ -243,17 +243,23 @@ def _finish(task: Task, assignments: str, **params) -> bool:
 
 
 def started_today(kind: TaskKind) -> int:
-    """Tasks of this kind done today, plus those in flight. The spend meter.
+    """Attempts of this kind made today, in flight included. The spend meter.
+
+    ATTEMPTS, NOT TASKS: every claim is a paid call whether it then succeeds or
+    fails, so a meter that counts finished tasks lets failures through free and
+    the real ceiling becomes the limit times `max_attempts`. Summing `attempts`
+    over rows touched today counts each paid call; a task retried across
+    midnight also counts its earlier-day attempts. That over-count is the safe
+    direction for a spend cap, and exact per-day attempts would need a claim log.
 
     In flight counts because a ceiling that only sees completions lets a full
     pool overshoot it by the pool size. Day boundary is the database's.
     """
     row = query_one(
         """
-        SELECT count(*) AS n FROM tasks
+        SELECT coalesce(sum(attempts), 0) AS n FROM tasks
         WHERE kind = %(kind)s
-          AND (status = 'running'
-               OR (status = 'done' AND updated_at >= date_trunc('day', now())))
+          AND (status = 'running' OR updated_at >= date_trunc('day', now()))
         """,
         {"kind": kind.value},
     )

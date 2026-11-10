@@ -91,13 +91,13 @@ def seed() -> None:
             ),
         ).fetchone()["id"]
 
-        rasha = conn.execute(
+        jordan = conn.execute(
             """INSERT INTO contacts (name, title, email, phone, company, notes)
                VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
             (
-                "Rasha Nadir",
+                "Jordan Ellis",
                 "recruiter",
-                "rasha@acme.example.com",
+                "jordan@acme.example.com",
                 "+1-617-555-0134",
                 "Acme Robotics",
                 "Found me on LinkedIn.",
@@ -108,12 +108,12 @@ def seed() -> None:
                VALUES (%s,%s,%s,%s) RETURNING id""",
             ("Dev Kapoor", "hiring_manager", "dev@acme.example.com", "Acme Robotics"),
         ).fetchone()["id"]
-        # Link both people to Acme (many-to-many), and mark Rasha primary.
+        # Link both people to Acme (many-to-many), and mark Jordan primary.
         conn.execute(
             "INSERT INTO opportunity_contacts (opportunity_id, contact_id) VALUES (%s,%s),(%s,%s)",
-            (acme, rasha, acme, dev),
+            (acme, jordan, acme, dev),
         )
-        conn.execute("UPDATE opportunities SET primary_contact_id=%s WHERE id=%s", (rasha, acme))
+        conn.execute("UPDATE opportunities SET primary_contact_id=%s WHERE id=%s", (jordan, acme))
 
         for frm, to, when in [
             (None, "bookmark", _days_ago(21)),
@@ -133,9 +133,9 @@ def seed() -> None:
                VALUES (%s,'note',%s,%s,%s,%s,'manual')""",
             (
                 acme,
-                rasha,
+                jordan,
                 "Recruiter ping",
-                "Rasha reached out on LinkedIn about a staff backend role. Asked for "
+                "Jordan reached out on LinkedIn about a staff backend role. Asked for "
                 "comp range before scheduling.",
                 _days_ago(21),
             ),
@@ -147,7 +147,7 @@ def seed() -> None:
                VALUES (%s,'meeting',%s,%s,%s,%s,%s,'zoom',%s,%s,'granola',%s,%s)""",
             (
                 acme,
-                rasha,
+                jordan,
                 "Acme — recruiter screen",
                 "Screen went well. Team is 8 engineers, platform-focused. Next step is "
                 "a system-design loop.",
@@ -155,11 +155,11 @@ def seed() -> None:
                 _days_ago(14),
                 json.dumps(
                     [
-                        {"name": "Rasha Nadir", "email": "rasha@acme.example.com"},
+                        {"name": "Jordan Ellis", "email": "jordan@acme.example.com"},
                         {"name": "Matt Werth", "email": "matt@example.com"},
                     ]
                 ),
-                "Rasha: thanks for making time...\nMatt: happy to be here...",
+                "Jordan: thanks for making time...\nMatt: happy to be here...",
                 "granola-doc-acme-screen-001",
                 _days_ago(14),
             ),
@@ -171,8 +171,8 @@ def seed() -> None:
                VALUES (%s,%s,%s,%s,%s,%s,%s,'manual')""",
             (
                 acme,
-                rasha,
-                "rasha@acme.example.com",
+                jordan,
+                "jordan@acme.example.com",
                 "Next steps — system design loop",
                 "Great feedback from the screen. Proposing three slots next week.",
                 "Replied same day with Tue/Thu availability.",
@@ -183,13 +183,13 @@ def seed() -> None:
         # ── 2. Create-with-nothing placeholder (PRD §2.4) ───────────────────
         # An unknown employer is `company_id IS NULL` — NOT a company named
         # "TBD" (migration 0005). The POC is what identifies the row, and the UI
-        # renders it "TBD - Rasha Nadir".
+        # renders it "TBD - Jordan Ellis".
         tbd = conn.execute(
             """INSERT INTO opportunities (company_id, status, source, created_at)
                VALUES (NULL,'bookmark','inbound',%s) RETURNING id""",
             (_days_ago(2),),
         ).fetchone()["id"]
-        conn.execute("UPDATE opportunities SET primary_contact_id=%s WHERE id=%s", (rasha, tbd))
+        conn.execute("UPDATE opportunities SET primary_contact_id=%s WHERE id=%s", (jordan, tbd))
         conn.execute(
             """INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at)
                VALUES (%s,NULL,'bookmark',%s)""",

@@ -40,7 +40,7 @@ $$ LANGUAGE plpgsql;
 CREATE TABLE IF NOT EXISTS opportunities (
     id                  SERIAL PRIMARY KEY,
     company             TEXT NOT NULL,          -- the one required field; may be a
-                                                -- placeholder e.g. "TBD — Rasha @ LinkedIn"
+                                                -- placeholder e.g. "TBD — Jordan @ LinkedIn"
     company_url         TEXT,
     job_title           TEXT,
     jd_url              TEXT,                   -- link to the posting

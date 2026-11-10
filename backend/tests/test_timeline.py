@@ -225,7 +225,7 @@ def test_get_opportunity_detail_unknown_returns_none() -> None:
 
 def test_get_opportunity_detail_composes_contacts_and_timeline() -> None:
     opp_id = _insert_opportunity("Helix")
-    contact_row = db.execute("INSERT INTO contacts (name) VALUES (%s) RETURNING id", ("Rasha",))
+    contact_row = db.execute("INSERT INTO contacts (name) VALUES (%s) RETURNING id", ("Jordan",))
     assert contact_row is not None
     contact_id = contact_row["id"]
     db.execute(

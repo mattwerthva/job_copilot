@@ -95,14 +95,14 @@ def test_create_meeting_with_attendees_and_transcript() -> None:
             kind=enums.Kind.MEETING,
             title="Screen",
             meeting_type=enums.MeetingType.ZOOM,
-            attendees=[models.Attendee(name="Rasha", email="rasha@example.com")],
+            attendees=[models.Attendee(name="Jordan", email="jordan@example.com")],
             transcript="...",
             occurred_at=datetime(2026, 8, 1, tzinfo=UTC),
         ),
     )
     assert note.kind is enums.Kind.MEETING
     assert note.meeting_type is enums.MeetingType.ZOOM
-    assert note.attendees == [models.Attendee(name="Rasha", email="rasha@example.com")]
+    assert note.attendees == [models.Attendee(name="Jordan", email="jordan@example.com")]
     assert note.transcript == "..."
 
 

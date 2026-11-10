@@ -27,9 +27,9 @@ function daysAgoIso(daysAgo: number, hour = 10): string {
 export function buildMockOpportunityDetail(id: number): OpportunityDetail {
   const primaryContact: LinkedContact = {
     id: -1,
-    name: "Rasha Kim",
+    name: "Jordan Ellis",
     title: "Recruiter",
-    email: "rasha.kim@example.com",
+    email: "jordan.ellis@example.com",
     phone: "555-0100",
     company: "Acme Staffing",
     notes: "Sourced via LinkedIn.",
@@ -57,7 +57,7 @@ export function buildMockOpportunityDetail(id: number): OpportunityDetail {
     occurred_at: daysAgoIso(1, 15),
     meeting_type: "zoom",
     attendees: [
-      { name: "Rasha Kim", email: "rasha.kim@example.com" },
+      { name: "Jordan Ellis", email: "jordan.ellis@example.com" },
       { name: "Matt Werth", email: "matt@example.com" },
     ],
     transcript: "…(mock transcript would go here)…",
@@ -99,7 +99,7 @@ export function buildMockOpportunityDetail(id: number): OpportunityDetail {
     id: -1,
     opportunity_id: id,
     contact_id: primaryContact.id,
-    from_addr: "rasha.kim@example.com",
+    from_addr: "jordan.ellis@example.com",
     subject: "Next steps",
     body: "Thanks for the call today — sending over the take-home assignment next.",
     notes: null,

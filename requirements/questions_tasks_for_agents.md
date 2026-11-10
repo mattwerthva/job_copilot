@@ -22,7 +22,9 @@
   - allow Agents to review past emails and meetings, and have visability of upcoming meetings
 - when adding new JD or Opp, cross check against required skills gap and add new items to gap list.  Maybe gap list should keep score of how often it comes up
 
+- Agent task, go back and look at roles not-selected and maybe no-response and see if the role is still open or if there are new roles at the company.  Contoso and Helix Systems still have the role active and new roles posted.  I guess the agent could suggues follow up and draft an email.
 
+- track a list of company websites to monitor for new relivant roles
 
 ### Claude ideas:
 - Worked through in [`agent_goals_and_tools.md`](./agent_goals_and_tools.md):

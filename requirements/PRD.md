@@ -101,7 +101,7 @@ The pipeline row. Almost everything nullable to support create-with-nothing.
 | column | type | notes |
 |---|---|---|
 | id | SERIAL PK | |
-| company | TEXT NOT NULL | the one required field; may be a placeholder e.g. "TBD — Rasha @ LinkedIn" |
+| company | TEXT NOT NULL | the one required field; may be a placeholder e.g. "TBD — Jordan @ LinkedIn" |
 | company_url | TEXT null | |
 | job_title | TEXT null | |
 | jd_url | TEXT null | link to the posting |

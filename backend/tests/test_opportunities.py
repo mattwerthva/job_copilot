@@ -387,10 +387,10 @@ def test_router_unlink_contact():
 
 def test_create_opportunity_with_poc_creates_and_links_primary():
     opp = svc.create_opportunity(
-        OpportunityCreate(company_name="TBD — via Rasha", poc_name="Rasha Nadir")
+        OpportunityCreate(company_name="TBD — via Jordan", poc_name="Jordan Ellis")
     )
     contacts = svc.list_contacts(opp.id)
-    assert [c.name for c in contacts] == ["Rasha Nadir"]
+    assert [c.name for c in contacts] == ["Jordan Ellis"]
     assert opp.primary_contact_id == contacts[0].id
 
 

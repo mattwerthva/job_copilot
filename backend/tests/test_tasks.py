@@ -453,3 +453,76 @@ def test_over_the_daily_ceiling_nothing_is_claimed_and_work_waits():
     assert limit() == 0
     assert _worker({EXTRACT: _handler(lambda _t: None, claim_limit=limit)}).fill() == 0
     assert _row(waiting.id)["status"] == TaskStatus.PENDING
+
+
+# ── the loop survives an outage (mail_direction_fix.md P1, I3d-0) ───────────
+
+# Port 1 on loopback: nothing listens, so psycopg gets a real "connection
+# refused" — the same OperationalError a Postgres restart produced.
+REFUSED_URL = "postgresql://test:testpass@127.0.0.1:1/job_copilot_test"
+
+
+def _embed_worker(ran: list, slept: list, logged: list) -> Worker:
+    """A worker whose `derive` hits the database on every turn."""
+    return Worker(
+        {
+            EMBED: Handler(
+                run=lambda t: ran.append(t.note_id),
+                owed=chunks.STALE_PREDICATE,
+                owed_params={"embedding_version": get_settings().embedding_version},
+                lease=LEASE,
+                concurrency=1,
+                max_attempts=3,
+                enabled=lambda: True,
+            )
+        },
+        poll_seconds=5,
+        log=logged.append,
+        sleep=slept.append,
+    )
+
+
+def test_a_refused_connection_backs_off_and_the_loop_resumes(monkeypatch):
+    note = _note(_opportunity())
+    ran: list[int | None] = []
+    slept: list[float] = []
+    logged: list[str] = []
+    worker = _embed_worker(ran, slept, logged)
+
+    monkeypatch.setattr(get_settings(), "database_url", REFUSED_URL)
+    delays = [worker.guarded_step() for _ in range(6)]
+
+    # doubling from the poll interval, capped
+    assert delays == [5, 10, 20, 40, 60, 60]
+    assert slept == delays
+    assert "OperationalError" in logged[0]
+    assert ran == []
+
+    monkeypatch.undo()  # the database is back
+    slept.clear()
+    while not ran:
+        assert worker.guarded_step() == 0.0
+        assert len(slept) < 5, "never recovered"
+
+    assert ran == [note]  # the deferred derive ran: the turn after an outage still derives
+    assert any("recovered after 6" in m for m in logged)
+
+
+def test_after_recovery_the_next_outage_backs_off_from_the_start(monkeypatch):
+    worker = _embed_worker([], [], [])
+    monkeypatch.setattr(get_settings(), "database_url", REFUSED_URL)
+    worker.guarded_step()
+    worker.guarded_step()
+    monkeypatch.undo()
+    assert worker.guarded_step() == 0.0
+
+    monkeypatch.setattr(get_settings(), "database_url", REFUSED_URL)
+    assert worker.guarded_step() == 5
+
+
+def test_once_mode_stays_fail_fast_on_a_refused_connection(monkeypatch):
+    """`--once` is run by hand; an outage there should exit non-zero, not hang."""
+    worker = _embed_worker([], [], [])
+    monkeypatch.setattr(get_settings(), "database_url", REFUSED_URL)
+    with pytest.raises(psycopg.OperationalError):
+        worker.drain()

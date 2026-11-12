@@ -26,6 +26,17 @@ extraction can take a minute). Safe because of the lease: an abandoned task is
 `running` with a deadline, and the next worker takes it back once that passes.
 An interrupted `replace_chunks` is one transaction and rolls back. Stopping
 cleanly would just be a slower way of reaching the same state.
+
+── an outage is a pause, not an exit ────────────────────────────────────────
+Two failure scopes. A task's own exception is caught in `_run_one` and retried
+through `attempts`. The loop's bookkeeping — `derive` and `fill` — also talks
+to Postgres, and an error THERE belongs to no task: a database restart refuses
+the next poll. `run_forever` catches it per turn, logs it, backs off (doubling
+from the poll interval, capped at `MAX_BACKOFF_SECONDS`) and tries again; the
+first good turn resets the delay. `--once` (`drain`) stays fail-fast: it is run
+by hand, and a non-zero exit is the right answer there.
+(`requirements/mail_direction_fix.md` P1 — an unguarded `derive` once ended the
+process on a container recreate, and sync stopped for a day unnoticed.)
 """
 
 import argparse
@@ -42,6 +53,11 @@ from app.enums import TaskKind
 from app.gmail_client import Gmail
 from app.models import Task
 from app.services import chunks, embeddings, gmail_sync, proposals, tasks
+
+#: Ceiling on the loop's backoff while the database (or anything else under
+#: `derive`/`fill`) keeps failing. Long enough not to spam the log through an
+#: outage, short enough that sync resumes within a minute of recovery.
+MAX_BACKOFF_SECONDS = 60.0
 
 
 @dataclass(frozen=True)
@@ -143,10 +159,12 @@ class Worker:
         *,
         poll_seconds: float,
         log: Callable[[str], None] = _log,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.handlers = handlers
         self.poll_seconds = poll_seconds
         self.log = log
+        self.sleep = sleep
         self.pool = ThreadPoolExecutor(
             max_workers=max(1, sum(h.concurrency for h in handlers.values())),
             thread_name_prefix="task",
@@ -155,6 +173,8 @@ class Worker:
         # Future, never by mutating this.
         self._inflight: dict[TaskKind, set[Future]] = {k: set() for k in handlers}
         self._last_derive = float("-inf")
+        #: Consecutive turns that raised. 0 = healthy.
+        self._failures = 0
 
     # ── one pass ─────────────────────────────────────────────────────────────
 
@@ -245,7 +265,30 @@ class Worker:
             # Grab-next-when-done: wake the moment any slot frees.
             wait(running, timeout=self.poll_seconds, return_when=FIRST_COMPLETED)
         else:
-            time.sleep(self.poll_seconds)
+            self.sleep(self.poll_seconds)
+
+    def guarded_step(self) -> float:
+        """`step`, surviving any error in it. Returns the backoff slept (0 if healthy).
+
+        Only the loop's own errors reach here — a task's are recorded by
+        `_run_one`. `_last_derive` is set only after `derive` returns, so a turn
+        that failed mid-derive derives again on the next one.
+        """
+        try:
+            self.step()
+        except Exception as exc:  # noqa: BLE001 — an outage must not end the process
+            self._failures += 1
+            delay = min(self.poll_seconds * 2 ** (self._failures - 1), MAX_BACKOFF_SECONDS)
+            self.log(
+                f"loop error ({self._failures} in a row), retrying in {delay:g}s — "
+                f"{type(exc).__name__}: {exc}"
+            )
+            self.sleep(delay)
+            return delay
+        if self._failures:
+            self.log(f"recovered after {self._failures} failed turn(s)")
+            self._failures = 0
+        return 0.0
 
     def run_forever(self) -> None:
         names = ", ".join(
@@ -254,7 +297,7 @@ class Worker:
         )
         self.log(f"started — {names}; polling every {self.poll_seconds:g}s")
         while True:
-            self.step()
+            self.guarded_step()
 
     def drain(self) -> None:
         """Derive once, then run everything due until nothing is left. `--once`."""

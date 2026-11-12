@@ -219,6 +219,10 @@ the processing pipeline — reasoning and the task-queue design in
       domain; triage shows the recipient of sent mail. `make dev` logs to
       `logs/` ✅
       ([`mail_direction_fix.md`](./mail_direction_fix.md))
+    - ⬜ I3e — merge a duplicate opportunity into the keeper (every child
+      table re-pointed, fill-when-empty fields, folder mapping carried over);
+      warn at create time when the company + POC already has an open role
+      ([`opportunity_merge.md`](./opportunity_merge.md))
   - ⬜ I4 — calendar events
   - ⬜ I5 — agent read tools for mail and upcoming meetings, **direction-aware**:
     ledger splits last inbound / last outbound and `days_quiet` counts from

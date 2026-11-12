@@ -1,4 +1,4 @@
-"""The work queue — derive, claim, finish.  OWNER: Phase E, Commit 0c.
+"""The work queue — derive, claim, finish.
 
 Design and rejected alternatives: `requirements/processing_pipeline.md` §7.
 This module is the MECHANICS every task kind shares; what differs per kind

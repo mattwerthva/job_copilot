@@ -1,6 +1,5 @@
 // Granola sync inbox — unassigned meetings with New / Update available /
 // Up to date badges, plus attach / create-new / dismiss actions.
-// Owned by WP2.3 (Sync screen) — do not edit outside that WP.
 //
 // Sync semantics (contractual, see PRD §8):
 // "update_available" is a BADGE ONLY. Re-syncing never overwrites an

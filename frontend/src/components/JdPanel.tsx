@@ -1,6 +1,5 @@
 // Job description panel — url, blurb, and the JD text itself.
 //
-// OWNER: WP2.2 — do not edit from other screens.
 //
 // Three ways in, in descending order of reliability:
 //

@@ -1,4 +1,4 @@
-"""Emails: manual CRUD (WP1.3) and Gmail triage (ingest I3).
+"""Emails: manual CRUD and Gmail triage.
 
 The CRUD paths and response models are FROZEN (PRD §6). The triage routes are
 the human side of `email_calendar_plan.md` D3; the sync itself runs on the

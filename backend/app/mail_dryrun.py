@@ -1,4 +1,4 @@
-"""Measure the mail rules on real headers, and store nothing.  OWNER: ingest I2.
+"""Measure the mail rules on real headers, and store nothing.
 
     uv run python -m app.mail_dryrun                 # window from the oldest open opportunity
     uv run python -m app.mail_dryrun --show 20       # more sample subjects per bucket

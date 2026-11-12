@@ -1,17 +1,13 @@
-"""The merged activity timeline + the opportunity-detail payload.  OWNER: WP1.2.
-
-FROZEN SIGNATURES (WP0.2) — fill the bodies, do not change names/args/returns.
+"""The merged activity timeline + the opportunity-detail payload.
 
 This module exists so the composition of three domains lives in ONE place with
 no import cycle: it imports `opportunities`, `notes` and `emails`; none of them
 import it. The router for `GET /api/opportunities/{id}` calls
 `get_opportunity_detail` from here.
 
-Note on `emails`: WP1.3 owns `services/emails.py` and builds it concurrently
-with this WP, so this module does NOT call its functions (they may still be
-`NotImplementedError` stubs while this lands). Instead it reads the `emails`
-table directly with its own SQL below — the table shape is the frozen
-contract (`schema.sql`), which is safe to depend on.
+Note on `emails`: this module reads the `emails` table with its own SQL
+below rather than calling `services/emails.py`, which keeps `emails` free of
+sibling imports.
 """
 
 from app.db import query

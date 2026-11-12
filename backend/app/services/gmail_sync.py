@@ -1,4 +1,4 @@
-"""Gmail sync: admit, store thin, route, and keep routing.  OWNER: ingest I3.
+"""Gmail sync: admit, store thin, route, and keep routing.
 
 Plan: `requirements/email_calendar_plan.md` D2, D3, D5. Two task kinds on the
 worker, both derived:

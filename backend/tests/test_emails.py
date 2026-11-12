@@ -1,4 +1,4 @@
-"""Tests for WP1.3 — manual email CRUD (`app.services.emails` + `app.routers.emails`).
+"""Tests for manual email CRUD (`app.services.emails` + `app.routers.emails`).
 
 Runs against a DEDICATED test database (`job_copilot_test`) so it never
 touches the shared `job_copilot` dev DB that other agents/worktrees may be

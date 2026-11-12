@@ -1,4 +1,4 @@
-"""Assemble ONE opportunity into everything a model needs.  OWNER: Phase C, Commit 1.
+"""Assemble ONE opportunity into everything a model needs.
 
 A pure function of the database: `assemble()` reads, `render()` formats, and
 neither one calls a model. That split is deliberate and is the same one Phase B

@@ -1,4 +1,4 @@
-"""Split transcripts into embeddable chunks.  OWNER: Phase C, Commit 5.
+"""Split transcripts into embeddable chunks.
 
 Pure: no I/O, no database, no model. Everything here is a function of a string,
 which is what lets the strategy be tuned against fixtures instead of against a

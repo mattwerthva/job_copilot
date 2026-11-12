@@ -1,8 +1,7 @@
 // Generic inline-edit field used across the Opportunity detail screen
-// (WP2.2): click-to-edit text/textarea, or an always-live select. Keeps the
+// click-to-edit text/textarea, or an always-live select. Keeps the
 // header/JD panel free of repeated edit-state plumbing.
 //
-// OWNER: WP2.2 — do not edit from other screens.
 
 import { useState } from "react";
 

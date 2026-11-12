@@ -1,7 +1,7 @@
-"""Opportunities, contacts and the funnel.  OWNER: WP1.1.
+"""Opportunities, contacts and the funnel.
 
-Paths and response models are FROZEN (PRD §6). Replace the 501 bodies with
-calls to `app.services.opportunities` (and `app.services.timeline` for detail).
+Paths and response models are FROZEN (PRD §6). Handlers delegate to
+`app.services.opportunities` (and `app.services.timeline` for detail).
 """
 
 from fastapi import APIRouter, HTTPException, Query
@@ -30,8 +30,6 @@ from app.services import opportunities as opportunities_service
 from app.services import timeline as timeline_service
 
 router = APIRouter(prefix="/api", tags=["opportunities"])
-
-_TODO = "not implemented — WP1.1"
 
 
 # ── opportunities ───────────────────────────────────────────────────────────
@@ -69,9 +67,6 @@ def create_opportunity(payload: OpportunityCreate) -> OpportunityOut:
 def get_opportunity(opportunity_id: int) -> OpportunityDetail:
     """The tracker page: opportunity + contacts + merged timeline. 404 if unknown.
     → `services.timeline.get_opportunity_detail`
-
-    NOTE: `get_opportunity_detail` is owned by WP1.2 and currently raises
-    NotImplementedError; this route will start working as soon as that lands.
     """
     detail = timeline_service.get_opportunity_detail(opportunity_id)
     if detail is None:

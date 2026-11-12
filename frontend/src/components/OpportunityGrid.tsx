@@ -1,5 +1,4 @@
 // Opportunities grid — the Pipeline home table (PRD §7A).
-// OWNER: WP2.1. Small, self-contained — do not extend for other screens.
 //
 // Sorting is CLIENT-SIDE on purpose. `GET /opportunities` returns the whole
 // filtered set (no LIMIT/OFFSET), so the browser holds every matching row and

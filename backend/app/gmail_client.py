@@ -1,4 +1,4 @@
-"""A read-only Gmail REST client: list message ids, read metadata.  OWNER: ingest I2/I3.
+"""A read-only Gmail REST client: list message ids, read metadata.
 
 Plain `httpx` with a bearer token from `google_auth`, the same way the Granola
 client is plain HTTP: the API is the primitive, and two endpoints do not need

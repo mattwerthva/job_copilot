@@ -1,4 +1,4 @@
-"""Ask questions of the corpus.  OWNER: Phase C, Commit 3.
+"""Ask questions of the corpus.
 
 Same streaming mechanism as the brief; only the SCOPE and the turn count change.
 That is what makes this a small module despite being a whole feature — if

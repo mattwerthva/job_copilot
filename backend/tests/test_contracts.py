@@ -1,8 +1,8 @@
-"""Contract smoke tests (WP0.2). These guard the FROZEN surface.
+"""Contract smoke tests. These guard the FROZEN surface.
 
-They deliberately do NOT need a database — every Wave-1 agent should be able to
-run `uv run pytest` in a fresh worktree and get green before writing any code.
-If one of these fails, a contract was changed and every downstream WP must be told.
+They deliberately do NOT need a database. If one of these fails, a contract
+changed: update its mirror (`models.py` ↔ `frontend/src/lib/api.ts`) in the
+same commit.
 """
 
 from datetime import UTC, datetime
@@ -162,7 +162,7 @@ def test_patch_distinguishes_absent_from_explicit_null() -> None:
 
 
 def test_timeline_union_parses_by_discriminator() -> None:
-    """The one shape WP1.2 (backend) and WP2.2 (frontend) must agree on."""
+    """The one shape the timeline builder and the detail page must agree on."""
     adapter = TypeAdapter(models.TimelineEvent)
     when = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
 

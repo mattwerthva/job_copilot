@@ -1,5 +1,5 @@
 // Small reusable control: pick an existing opportunity and attach.
-// Owned by WP2.3 (Sync screen); shared by the Mail page and the timeline (I3c).
+// Shared by the Sync page, the Mail page and the timeline.
 //
 // Alphabetical by label, active roles first and the parked or closed ones in
 // their own group. The list it is given decides what can be picked: callers

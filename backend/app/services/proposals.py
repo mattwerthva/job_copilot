@@ -1,4 +1,4 @@
-"""Field proposals — the human gate between extraction and a write.  OWNER: Phase B, Commit 2.
+"""Field proposals — the human gate between extraction and a write.
 
 Commit 1 built `services/extract.py`: a note in, verified field values out, and
 nothing written. This module is the rest of the loop

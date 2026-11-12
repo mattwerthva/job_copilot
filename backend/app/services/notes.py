@@ -1,6 +1,4 @@
-"""Notes AND meetings (single-table inheritance) + the ingest inbox.  OWNER: WP1.2.
-
-FROZEN SIGNATURES (WP0.2) — fill the bodies, do not change names/args/returns.
+"""Notes AND meetings (single-table inheritance) + the ingest inbox.
 
 "A meeting is a note with extra data" (PRD §2.5): one `notes` table, `kind`
 discriminates. `opportunity_id IS NULL` means the row is an unassigned ingest
@@ -236,7 +234,7 @@ def list_inbox(source: Source = Source.GRANOLA, include_dismissed: bool = False)
     """
     rows = query(sql, params)
     matches = _folder_matches_for(rows)
-    # WP1.4 correction (requirements/spike_findings_granola.md): `notes.sync_status`
+    # Contract correction (requirements/spike_findings_granola.md): `notes.sync_status`
     # is now a real persisted column (schema.sql), written by
     # `services.granola.sync()` after each item's categorization. This query
     # already does `SELECT *`, so `row["sync_status"]` rides along for free and

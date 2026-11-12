@@ -8,15 +8,14 @@ import MailPage from "./pages/MailPage";
 import ChatPage from "./pages/ChatPage";
 import AgentPage from "./pages/AgentPage";
 
-// App shell — FROZEN by WP0.2 so three frontend agents don't collide here.
-// The route table and the nav are the contract:
+// App shell: the route table and the nav.
 //
-//   /                     PipelinePage           WP2.1  funnel + grid + create
-//   /opportunities/:id    OpportunityDetailPage  WP2.2  the tracker page
-//   /sync                 SyncPage               WP2.3  Granola inbox
-//   /mail                 MailPage               Ingest I3b, Gmail triage
-//   /chat                 ChatPage               Phase C, Commit 3
-//   /agent                AgentPage              Phase E, Commit 1b
+//   /                     PipelinePage           funnel + grid + create
+//   /opportunities/:id    OpportunityDetailPage  the tracker page
+//   /sync                 SyncPage               Granola inbox
+//   /mail                 MailPage               Gmail triage
+//   /chat                 ChatPage               corpus chat
+//   /agent                AgentPage              agent runs
 //
 // Each agent owns exactly one file under src/pages/. Shared widgets go in
 // src/components/ as NEW small files — do not create a shared "everything" file.

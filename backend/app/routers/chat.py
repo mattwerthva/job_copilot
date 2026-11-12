@@ -1,4 +1,4 @@
-"""Chat over the corpus.  OWNER: Phase C, Commit 3.
+"""Chat over the corpus.
 
 Reuses Commit 2's SSE framing verbatim — `token` / `done` / `error`, and a
 stream that ends without a `done` is a failure by construction. If this file had

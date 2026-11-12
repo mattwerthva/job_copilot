@@ -1,4 +1,4 @@
-"""Field proposals and the human gate.  OWNER: Phase B, Commit 2.
+"""Field proposals and the human gate.
 
 Four routes, and every one of them is a call into `services.proposals` —
 no SQL here, same rule as every other router.

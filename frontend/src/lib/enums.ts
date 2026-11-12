@@ -1,6 +1,6 @@
 // Shared closed sets — the TS mirror of `backend/app/enums.py`.
 //
-// FROZEN CONTRACT (WP0.2). These are kept in sync BY HAND, deliberately: the
+// FROZEN CONTRACT. These are kept in sync BY HAND, deliberately: the
 // sets are tiny and a codegen step would be more machinery than the problem
 // deserves. `backend/tests/test_contracts.py::test_enum_values_are_frozen`
 // asserts the Python side, so a drift shows up as a failing backend test.

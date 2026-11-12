@@ -1,16 +1,13 @@
-"""Tests for `app.services.timeline` (WP1.2).
+"""Tests for `app.services.timeline`.
 
 Runs against a DEDICATED test database (`job_copilot_test`), never the
 `job_copilot` dev database — see the module-level fixtures below.
 
-Cross-WP note: `build_timeline` calls `services.opportunities.list_status_changes`
-and `get_opportunity_detail` also calls `get_opportunity` / `list_contacts` /
-`get_contact` — all WP1.1 stubs that may still raise `NotImplementedError`
-while WP1.1 is in flight. These tests monkeypatch those specific functions
-with minimal, contract-shaped fakes (same signature/return type, backed by
-direct SQL) so this suite doesn't depend on WP1.1 landing first. Once WP1.1
-merges, the real functions are exercised end-to-end at integration time —
-nothing in `timeline.py` itself needs to change.
+`build_timeline` calls `services.opportunities.list_status_changes`, and
+`get_opportunity_detail` also calls `get_opportunity` / `list_contacts` /
+`get_contact`. These tests replace those with minimal, contract-shaped fakes
+backed by direct SQL, so a failure here points at `timeline`, not at
+`opportunities`.
 """
 
 from collections.abc import Iterator
@@ -139,7 +136,7 @@ def _fake_list_status_changes(opportunity_id: int) -> list[models.StatusChangeOu
 
 @pytest.fixture(autouse=True)
 def _fake_opportunities_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stand in for WP1.1's not-yet-implemented opportunities service."""
+    """Isolate timeline from the opportunities service (see module docstring)."""
     monkeypatch.setattr(opportunities_service, "get_opportunity", _fake_get_opportunity)
     monkeypatch.setattr(opportunities_service, "list_contacts", _fake_list_contacts)
     monkeypatch.setattr(opportunities_service, "get_contact", _fake_get_contact)

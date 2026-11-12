@@ -1,4 +1,4 @@
-// The brief stream, as React state.  OWNER: Phase C, Commit 2.
+// The brief stream, as React state.
 //
 // WHY NOT TanStack Query — for the stream only.
 //

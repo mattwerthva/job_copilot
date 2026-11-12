@@ -18,9 +18,9 @@ opportunity and two invented meetings had to be cleaned out), and `--reset`
 would have dropped every table. Same class of trap as the deleted
 `apply_schema.py`, with far worse consequences.
 
-DEV TOOL ONLY. This writes raw SQL on purpose: it must work before any Wave-1
-service is implemented, so frontend agents have real data to build against on
-day one. Production/business writes always go through `app/services/*`.
+DEV TOOL ONLY. This writes raw SQL on purpose, independent of the service
+layer it is used to exercise. Production writes always go through
+`app/services/*`.
 
 What it creates:
   * 3 opportunities across the pipeline (one create-with-nothing placeholder)

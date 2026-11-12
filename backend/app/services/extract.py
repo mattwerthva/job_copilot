@@ -1,4 +1,4 @@
-"""LLM extraction — read a note, PROPOSE field values, never write.  OWNER: Phase B, Commit 1.
+"""LLM extraction — read a note, PROPOSE field values, never write.
 
 The loop this sits at the head of (requirements/phase_b_plan.md §3):
 

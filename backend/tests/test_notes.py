@@ -1,16 +1,13 @@
-"""Tests for `app.services.notes` (WP1.2).
+"""Tests for `app.services.notes`.
 
 Runs against a DEDICATED test database (`job_copilot_test`), never the
 `job_copilot` dev database — see the module-level fixtures below, which patch
 `app.db.get_settings` for the duration of each test.
 
-Cross-WP note: `attach_note` calls `services.opportunities.create_opportunity`
-/ `get_opportunity`, which are WP1.1's stubs and may still raise
-`NotImplementedError` while WP1.1 is in flight. Those two tests monkeypatch
-the opportunities-service functions with a minimal, contract-shaped fake
-(same signature/return type) so this suite doesn't depend on WP1.1 landing
-first; once WP1.1 merges, the real functions are exercised end-to-end at
-integration time.
+`attach_note` calls `services.opportunities.create_opportunity` /
+`get_opportunity`. The tests that reach it replace those with minimal,
+contract-shaped fakes so a failure here points at `notes`, not at
+`opportunities`; the real path is covered by the opportunities and router tests.
 """
 
 from collections.abc import Iterator
@@ -33,7 +30,7 @@ def _apply_schema_once() -> None:
 
 @pytest.fixture(autouse=True)
 def _use_test_database(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point `app.db`'s connections at the WP1.2 test database only."""
+    """Point `app.db`'s connections at the test database only."""
     from app.config import Settings
 
     monkeypatch.setattr(db, "get_settings", lambda: Settings(database_url=TEST_DATABASE_URL))

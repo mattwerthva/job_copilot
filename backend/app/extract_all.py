@@ -1,4 +1,4 @@
-"""The retroactive pass — read every note already in the database.  OWNER: Phase B, Commit 3.
+"""The retroactive pass — read every note already in the database.
 
     cd backend
     uv run python -m app.extract_all --dry-run              # what would be sent, and what it costs

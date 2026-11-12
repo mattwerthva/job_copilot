@@ -1,6 +1,6 @@
 """Shared closed sets — the single Python source of truth.
 
-FROZEN CONTRACT (WP0.2). Mirrored by hand in `frontend/src/lib/enums.ts`.
+FROZEN CONTRACT. Mirrored by hand in `frontend/src/lib/enums.ts`.
 **If you change anything here, change the TS file in the same commit.**
 
 Why app-layer enums stored as TEXT instead of Postgres ENUM types: adding or

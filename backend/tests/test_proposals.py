@@ -1,4 +1,4 @@
-"""Tests for `app.services.proposals` and `app.routers.proposals`.  OWNER: Phase B, Commit 2.
+"""Tests for `app.services.proposals` and `app.routers.proposals`.
 
 Runs against the dedicated test database, never the dev one — see `conftest.py`.
 

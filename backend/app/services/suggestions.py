@@ -1,4 +1,4 @@
-"""Agent suggestions — work items the agent files and a human decides.  OWNER: Phase E, Commit 2.
+"""Agent suggestions — work items the agent files and a human decides.
 
 The agent-side twin of `field_proposals`. A proposal is a VALUE for a column;
 a suggestion is an ACTION: follow up with someone, change a status, prepare for

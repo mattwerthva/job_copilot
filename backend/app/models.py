@@ -1,4 +1,4 @@
-"""Pydantic request/response shapes — FROZEN CONTRACT (WP0.2).
+"""Pydantic request/response shapes — FROZEN CONTRACT.
 
 Mirrored by hand in `frontend/src/lib/api.ts`. If you change a shape here,
 change it there in the same commit and tell the other agents.
@@ -634,7 +634,7 @@ class StatusChangeOut(BaseModel):
 # ═══════════════════════════════════════════════════════════════════════════
 #
 # Not a table: an API-computed merge of `notes` + `emails` + `status_changes`
-# for one opportunity. Consumed by WP1.2 (builder) and WP2.2 (renderer), so the
+# for one opportunity. Built by `services/timeline.py` and rendered by the detail page, so the
 # shape is defined ONCE, here.
 #
 # Every variant has the same three envelope fields, then exactly one payload

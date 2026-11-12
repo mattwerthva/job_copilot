@@ -1,4 +1,4 @@
-"""Chunk and embed every transcript.  OWNER: Phase C, Commit 5.
+"""Chunk and embed every transcript.
 
     uv run python -m app.embed_all --dry-run    # chunk only, no API calls
     uv run python -m app.embed_all

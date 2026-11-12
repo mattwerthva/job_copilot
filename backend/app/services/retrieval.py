@@ -1,4 +1,4 @@
-"""Vector search over transcript chunks.  OWNER: Phase C, Commit 6.
+"""Vector search over transcript chunks.
 
 THE SWAPPABLE SEAM. Today this is raw: embed the query, order by pgvector's
 cosine distance, take k. Phase D re-implements the same signature on LangChain,

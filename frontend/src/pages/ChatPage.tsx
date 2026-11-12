@@ -16,7 +16,6 @@
 //    opportunities is cents. Putting that number behind the button is how a
 //    cost decision gets made deliberately rather than discovered on a bill.
 //
-// OWNER: Phase C — do not edit from other screens.
 
 import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

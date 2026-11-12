@@ -26,7 +26,6 @@
 //    are listed below the feed; field proposals go to the opportunity's own
 //    proposal queue, where the before → after diff lives.
 //
-// OWNER: Phase E — do not edit from other screens.
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

@@ -1,4 +1,4 @@
-"""The agent's tools, and the dispatcher that runs them.  OWNER: Phase E, Commits 1–2.
+"""The agent's tools, and the dispatcher that runs them.
 
 Six read tools (Commit 1) and two write tools (Commit 2). The write tools file
 rows a person decides on — a proposal or a suggestion — and nothing else; see

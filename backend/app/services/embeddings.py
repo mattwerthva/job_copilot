@@ -1,4 +1,4 @@
-"""The embedding provider — one seam.  OWNER: Phase C, Commit 5.
+"""The embedding provider — one seam.
 
 An embedding turns text into a fixed-length vector of floats such that texts
 with similar MEANING land near each other. That is what makes semantic search

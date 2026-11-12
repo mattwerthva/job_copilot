@@ -1,4 +1,4 @@
-"""The streamed prep brief.  OWNER: Phase C, Commit 2.
+"""The streamed prep brief.
 
 One route, and it is the phase's new mechanism: Server-Sent Events.
 

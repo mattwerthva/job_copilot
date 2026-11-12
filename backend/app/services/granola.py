@@ -1,13 +1,11 @@
-"""Read-only Granola ingest.  OWNER: WP1.4.
-
-FROZEN SIGNATURES (WP0.2) — fill the bodies, do not change names/args/returns.
+"""Read-only Granola ingest.
 
 Granola is a ONE-WAY feed (PRD §2.2): we pull meeting artifacts and never write
 back. That removes all sync-conflict complexity.
 
 This module orchestrates; the HTTP details live in `app/granola_client.py`.
 It writes every note's CONTENT through `services.notes.upsert_external_note`
-(owned by WP1.2) rather than its own SQL, so every ingest path dedups
+rather than its own SQL, so every ingest path dedups
 identically. Historically this module's docstring said the *only* SQL it owns
 is the `sync_state` cursor — that is now additionally authorized to include
 one small, explicit exception (see the CONTRACT CORRECTION note below).

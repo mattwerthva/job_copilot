@@ -1,7 +1,6 @@
-"""Opportunities, contacts, status history and the funnel.  OWNER: WP1.1.
+"""Opportunities, contacts, status history and the funnel.
 
-FROZEN SIGNATURES (WP0.2) — fill the bodies, do not change the names, arguments
-or return types. This module must NOT import any sibling service module.
+This module must NOT import any sibling service module.
 
 Every function here owns its own SQL (see `app/db.py` for the helpers). All
 writes stamp nothing about provenance: opportunities/contacts are UI-owned in

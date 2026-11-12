@@ -1,6 +1,5 @@
-"""Manually-logged emails.  OWNER: WP1.3.
+"""Manually-logged emails.
 
-FROZEN SIGNATURES (WP0.2) — fill the bodies, do not change names/args/returns.
 This module must NOT import any sibling service module.
 
 Manual rows and Gmail rows share the table. The sync (`gmail_sync`) writes

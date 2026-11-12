@@ -1,4 +1,4 @@
-"""Tests for WP1.4 — `app.granola_client`, `app.services.granola`, `app.routers.granola`.
+"""Tests for `app.granola_client`, `app.services.granola`, `app.routers.granola`.
 
 Fixture-driven, no network: every test either loads the redacted captures in
 `tests/fixtures/granola_*.json` (via `granola_client.load_fixture`) or drives
@@ -171,7 +171,7 @@ def test_list_documents_uses_page_size_and_updated_after_and_pages_via_cursor(
 def test_list_documents_clamps_page_size_to_the_live_api_maximum(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Beyond the documented SPIKE-2 findings: a live probe during WP1.4 build
+    """Beyond the documented SPIKE-2 findings: a live probe during the build
     found `page_size` > 30 gets a 400 (`"Number must be less than or equal to
     30"`). `services.granola.sync()` calls `list_documents(limit=100)`, so the
     client must clamp — not just pass the caller's value straight through."""

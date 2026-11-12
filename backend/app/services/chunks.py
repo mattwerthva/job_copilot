@@ -1,4 +1,4 @@
-"""Persist chunks and their embeddings.  OWNER: Phase C, Commit 5.
+"""Persist chunks and their embeddings.
 
 The service that owns `chunks` SQL. `chunking.py` decides where the boundaries
 go and holds no I/O; this decides what is stored and when.

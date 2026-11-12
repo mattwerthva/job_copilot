@@ -22,7 +22,6 @@
 // permanent "nothing here" card is furniture that earns nothing. This is a
 // transient work surface: present when there is work, gone when there is not.
 //
-// OWNER: Phase B — do not edit from other screens.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {

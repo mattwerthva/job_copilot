@@ -1,4 +1,4 @@
-"""Which mail is job mail, and which opportunity it belongs to.  OWNER: ingest I2/I3.
+"""Which mail is job mail, and which opportunity it belongs to.
 
 Plan: `requirements/email_calendar_plan.md` D2 (the prefilter) and D3 (the
 match ladder). Pure functions over an `Index` loaded once from the database,

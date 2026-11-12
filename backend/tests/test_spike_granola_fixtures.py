@@ -2,12 +2,8 @@
 
 These do NOT hit the network and do NOT depend on `GRANOLA_API_KEY` — they just
 assert the redacted fixture files under `tests/fixtures/` are well-formed and
-match the exact shape captured live from the Granola public API, so whoever
-picks up WP1.4 can trust them as ground truth for `granola_client.py` parsing.
-
-This is throwaway-spike scaffolding, not the WP1.4 implementation itself
-(`app/granola_client.py` and `app/services/granola.py` are still
-`NotImplementedError` stubs owned by WP1.4).
+match the exact shape captured live from the Granola public API, so they can
+be trusted as ground truth for `granola_client.py` parsing.
 """
 
 import json

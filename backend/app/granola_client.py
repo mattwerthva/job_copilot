@@ -1,4 +1,4 @@
-"""Thin HTTP client for the Granola public API (READ-ONLY).  OWNER: WP1.4.
+"""Thin HTTP client for the Granola public API (READ-ONLY).
 
 Signatures are frozen; everything about the *payload* shape is not — SPIKE-1 and
 SPIKE-2 (PRD §11) exist precisely to pin down the endpoints, pagination style,
@@ -67,7 +67,7 @@ def _client() -> httpx.Client:
 def _iso(value: datetime) -> str:
     """Format a datetime the way Granola's API expects for `updated_after`.
 
-    Confirmed by a live probe beyond SPIKE-2 (during WP1.4 build): the API
+    Confirmed by a live probe beyond SPIKE-2 (during the build): the API
     responds `400 Bad Request` to microsecond-precision timestamps (Python's
     default `.isoformat()` when `microsecond != 0`, e.g. `...531637Z`, 6
     digits) but accepts millisecond precision — exactly the `...015Z` (3
@@ -118,7 +118,7 @@ def _get(client: httpx.Client, url: str, params: dict[str, Any] | None = None) -
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-#: Live probe found beyond SPIKE-2 (during WP1.4 build): `page_size` above 30
+#: Live probe found beyond SPIKE-2 (during the build): `page_size` above 30
 #: 400s with `{"code": "VALIDATION_ERROR", ..., "issue": "Number must be less
 #: than or equal to 30"}`. Not in the spike's documented findings (they only
 #: tried page_size=3); clamp so callers passing the frozen default (`limit=100`)
@@ -248,7 +248,7 @@ def load_fixture(name: str = "documents") -> list[dict[str, Any]]:
     """Load a recorded response from `backend/tests/fixtures/granola_<name>.json`.
 
     Tests and the no-key path use this so the build never depends on network
-    access (WP1.4 acceptance criteria).
+    access (an acceptance criterion).
 
     Path note: the captured SPIKE fixtures live flat under `tests/fixtures/` as
     `granola_list.json` / `granola_get.json` / `granola_get_meeting.json` /

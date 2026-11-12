@@ -1,7 +1,7 @@
-"""Read-only Granola sync + inbox.  OWNER: WP1.4.
+"""Read-only Granola sync + inbox.
 
-Paths and response models are FROZEN (PRD §6). Replace the 501 bodies with
-calls to `app.services.granola` / `app.services.notes`.
+Paths and response models are FROZEN (PRD §6). Handlers delegate to
+`app.services.granola` / `app.services.notes`.
 
 There is deliberately NO write-back endpoint — Granola's public API is read-only
 and writing back is an explicit non-goal (PRD §1).

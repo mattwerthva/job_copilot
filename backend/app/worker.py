@@ -1,4 +1,4 @@
-"""The task worker.  OWNER: Phase E, Commit 0c.
+"""The task worker.
 
     uv run python -m app.worker            # run until Ctrl-C (make dev runs this)
     uv run python -m app.worker --once     # derive, drain what is due, exit

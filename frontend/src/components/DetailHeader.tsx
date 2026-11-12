@@ -3,7 +3,6 @@
 // Every field is inline-editable via DetailInlineField; edits PATCH only the
 // changed field (PRD §7B).
 //
-// OWNER: WP2.2 — do not edit from other screens.
 
 import { useState } from "react";
 import type { Company, CompanyUpdate, Opportunity, OpportunityUpdate } from "../lib/api";

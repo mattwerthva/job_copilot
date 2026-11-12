@@ -1,4 +1,4 @@
-"""The tool loop.  OWNER: Phase E, Commit 1.
+"""The tool loop.
 
 The first place in this app where the MODEL decides what happens next. Phase B
 and C made one call and took back text or fields; here the model is handed a

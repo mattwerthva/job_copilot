@@ -1,4 +1,4 @@
-"""Google OAuth for a local app: read-only Gmail and Calendar.  OWNER: ingest I1.
+"""Google OAuth for a local app: read-only Gmail and Calendar.
 
     uv run python -m app.google_auth login    # once: browser consent, stores a refresh token
     uv run python -m app.google_auth whoami   # reads the profile, and nothing else

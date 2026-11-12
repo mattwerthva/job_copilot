@@ -1,5 +1,4 @@
 // Add Opportunity — minimal create form (PRD §2.4 "create-with-nothing").
-// OWNER: WP2.1. Small, self-contained — do not extend for other screens.
 //
 // The POC is the only required field. Company used to be, but an unknown
 // employer is now the absence of a company rather than the string "TBD"

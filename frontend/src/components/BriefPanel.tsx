@@ -20,7 +20,6 @@
 // free, and a brief written before two new conversations SAYS so, in amber,
 // above its text. Every Refresh writes a new row; none is overwritten.
 //
-// OWNER: Phase C — do not edit from other screens.
 
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

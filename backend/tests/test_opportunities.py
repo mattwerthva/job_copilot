@@ -1,4 +1,4 @@
-"""Tests for `app.services.opportunities` and `app.routers.opportunities`.  OWNER: WP1.1.
+"""Tests for `app.services.opportunities` and `app.routers.opportunities`.
 
 Runs against a dedicated database (`job_copilot_test`) — NEVER the shared
 `job_copilot` dev database, which other agents are using concurrently. The
@@ -19,7 +19,7 @@ from app.config import get_settings  # noqa: E402
 
 get_settings.cache_clear()
 assert get_settings().database_url == TEST_DATABASE_URL, (
-    "refusing to run WP1.1 tests against a non-test database"
+    "refusing to run these tests against a non-test database"
 )
 
 from app import db_migrate  # noqa: E402
@@ -554,9 +554,9 @@ def test_router_delete_opportunity():
 
 def test_router_get_opportunity_returns_detail_via_timeline_service():
     """`GET /api/opportunities/{id}` is wired to
-    `services.timeline.get_opportunity_detail` (owned by WP1.2). This asserts the
+    `services.timeline.get_opportunity_detail`. This asserts the
     seam is live: the detail response carries the opportunity fields plus the
-    contacts and timeline that WP1.2 assembles."""
+    contacts and timeline that it assembles."""
     created = client.post("/api/opportunities", json={"company_name": "Timeline Co"}).json()
 
     res = client.get(f"/api/opportunities/{created['id']}")

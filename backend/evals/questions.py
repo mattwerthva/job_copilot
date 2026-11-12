@@ -1,4 +1,4 @@
-"""Load the question set.  OWNER: Phase C, Commit 1.
+"""Load the question set.
 
 THE COMMITTED FILE CARRIES THE SHAPE; THE GITIGNORED ONE CARRIES THE VALUES.
 

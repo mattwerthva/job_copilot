@@ -1,7 +1,7 @@
-"""Notes, meetings, attach/dismiss.  OWNER: WP1.2.
+"""Notes, meetings, attach/dismiss.
 
-Paths and response models are FROZEN (PRD §6). Replace the 501 bodies with
-calls to `app.services.notes`.
+Paths and response models are FROZEN (PRD §6). Handlers delegate to
+`app.services.notes`.
 """
 
 from fastapi import APIRouter, HTTPException

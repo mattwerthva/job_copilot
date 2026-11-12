@@ -4,7 +4,6 @@
 // them on every opportunity they are linked to, so the edit form says how many
 // when it is more than this one. Remove takes them off this opportunity only.
 //
-// OWNER: WP2.2 — do not edit from other screens.
 
 import { useState } from "react";
 import type { ContactCreate, ContactUpdate, LinkedContact } from "../lib/api";

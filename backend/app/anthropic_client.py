@@ -1,4 +1,4 @@
-"""Thin seam over the Anthropic SDK.  OWNER: Phase B, Commit 1.
+"""Thin seam over the Anthropic SDK.
 
 Everything about *how* a request is made lives here; everything about *what* to
 ask for lives in `app/services/extract.py`. Same split as

@@ -1,4 +1,4 @@
-"""Agent suggestions and their gate.  OWNER: Phase E, Commit 2.
+"""Agent suggestions and their gate.
 
 Three routes, each a call into `services.suggestions`. The agent files
 suggestions through its `suggest_action` tool; these are the human's side:

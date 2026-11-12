@@ -1,4 +1,4 @@
-"""Agent runs, streamed.  OWNER: Phase E, Commit 1.
+"""Agent runs, streamed.
 
 Same SSE conventions as the brief and corpus chat (`routers/brief.py`): typed
 frames, a `start` frame first, and a stream that ends without `done` is a

@@ -1,5 +1,4 @@
 // Funnel bar — per-status counts across the top of the Pipeline screen (PRD §7A).
-// OWNER: WP2.1. Small, self-contained — do not extend for other screens.
 
 import type { Funnel } from "../lib/api";
 import { PIPELINE_STATUSES, STATUS_LABELS, type Status } from "../lib/enums";

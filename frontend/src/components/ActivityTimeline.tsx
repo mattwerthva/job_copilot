@@ -5,7 +5,6 @@
 // Render strictly by `event.type`; the switch below is exhaustive (TS `never`
 // check) and a stray/unknown variant is surfaced visibly rather than dropped.
 //
-// OWNER: WP2.2 — do not edit from other screens.
 
 import { useState, type ReactNode } from "react";
 import type {

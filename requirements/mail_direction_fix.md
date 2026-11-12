@@ -37,7 +37,7 @@ business days"), plus a `days_quiet` that could not see the follow-up.
 
 **Cause (from the captured terminal output):** the Postgres containers were
 recreated at 2026-11-10 04:55 UTC, when the loopback port binding from
-`ce62c91` was applied (a changed port mapping forces Compose to recreate the
+`cbc8f35` was applied (a changed port mapping forces Compose to recreate the
 container). The worker's next poll got `psycopg.OperationalError: connection
 refused` inside `Worker.derive()`. `run_forever` has no error handling around
 `derive()` or `fill()` — only around each task's handler — so a database

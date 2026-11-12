@@ -1,0 +1,243 @@
+# Mail direction — diagnosis & fix plan
+
+**Status:** diagnosed, not yet implemented. Slots into the ingest track as
+**I3d** (admission + liveness) and an amendment to **I5** (agent read tools) in
+[`email_calendar_plan.md`](./email_calendar_plan.md).
+**Investigated:** 2026-11-11, against the live database and mailbox, read-only.
+
+Symptom: asked "which opportunities are waiting on feedback for over a week and
+need a follow-up email?", the agent suggested following up with a recruiter the
+owner had emailed the day before.
+
+**It is three independent failures, stacked.** Fixing any one alone would not
+have prevented the suggestion.
+
+---
+
+## 1. Evidence
+
+| Probe | Result |
+|---|---|
+| The follow-up, in Gmail Sent | sent ~16h after the last successful sync; new thread; recipient `sam@acme.example`; subject does not name the company |
+| Last `sync_gmail` task / last task of **any** kind | 2026-11-10 04:47 UTC, both. Syncs had run every 15 min until then |
+| `app.worker` process | absent. The `make dev` shell, uvicorn and vite still running |
+| The ladder (`mail_rules.match`) over that message, current index | `no_match` |
+| Stored mail carrying Gmail's `SENT` label | **221 of 571** live rows (address 80, human 54, thread 45, company_name 25, domain 17) |
+| LinkedIn-sent mail on opportunities | 96 routed by `contact_name`, 2 by `thread`, **0 by address** |
+| What the agent's tools return about mail | `list_opportunities.last_contact` (one date). `get_opportunity` returns no mail at all |
+
+The agent's own evidence was a meeting note ("will follow up within 3–4
+business days"), plus a `days_quiet` that could not see the follow-up.
+
+---
+
+## 2. Problems
+
+### P1 — the worker died silently
+
+**Cause (from the captured terminal output):** the Postgres containers were
+recreated at 2026-11-10 04:55 UTC, when the loopback port binding from
+`ce62c91` was applied (a changed port mapping forces Compose to recreate the
+container). The worker's next poll got `psycopg.OperationalError: connection
+refused` inside `Worker.derive()`. `run_forever` has no error handling around
+`derive()` or `fill()` — only around each task's handler — so a database
+restart of a few seconds ended the process for good. uvicorn survived the same
+outage because it handles errors per request.
+
+Not the cause, though it showed up in the same log earlier that evening:
+`GoogleAuthExpired` on `fetch_email_body`. The Testing-mode refresh token
+expired after 7 days; those tasks retried, and syncs worked again after a
+re-auth. It will happen again every 7 days until the project is published,
+which is one more reason for the staleness signal below.
+
+`make dev` runs uvicorn, vite and the worker as background children of one
+shell and `wait`s for all of them. When one exits, the others keep running and
+nothing is printed again. Gmail sync, embedding and extraction all stopped,
+and the UI showed nothing wrong: the app, the pages and the agent kept working
+on data that had stopped updating.
+
+**Fix (I3d):**
+- **The worker survives a database outage.** Catch exceptions around each
+  loop turn in `run_forever` (`derive` + `fill`), log them, back off
+  (exponential, capped at ~60s) and continue. A task's own failure is already
+  retried through `attempts`; this covers the loop itself. `--once` stays
+  fail-fast, since it is run by hand and should exit non-zero.
+- **Make a dead worker visible.** The Mail page already reads `sync_state`;
+  show the age of `last_success_at` and flag it when it passes ~3× the sync
+  interval. That one signal covers every cause (a crash, a token expiry, a
+  laptop asleep), where a process supervisor covers only the first.
+- **Make `make dev` fail loudly.** When any child exits, stop the rest so the
+  terminal visibly ends. The obvious tool, `wait -n`, needs bash ≥ 4.3 and
+  macOS ships 3.2 (the same constraint as GNU Make 3.81 in the Makefile
+  header), so this is a poll loop over the child pids, or a `trap` on the
+  worker's subshell that kills the process group.
+- **Logs on disk.** Done: `make dev` tees each process to
+  `logs/<run>/{backend,frontend,worker}.log` (gitignored; `logs/latest` points
+  at the newest run). Pruning is a separate, manual `make clean-logs`, so
+  `make dev` never deletes anything. The processes still write to stdout and
+  the runner decides where it goes — no file handlers inside the app.
+
+**Rejected:** a supervisor (launchd, `honcho`, `overmind`). It restarts a
+crashing worker in a loop and hides the cause; the staleness signal is what
+was missing, and a supervisor would not have provided it. With the loop
+catching its own errors, the remaining crashes are bugs worth seeing.
+
+### P2 — sent mail is admitted only when the recipient is already known
+
+Gmail queries don't exclude Sent, the `address` and `domain` rules include
+`to:` terms, and the ladder routes on To/Cc (`Message.counterparts`). So sent
+mail is ingested — 221 rows — **when the tracker already knows the recipient's
+address or the employer's domain.** A first message to a new address fails
+every rule:
+
+| rule | why it misses a cold outbound message |
+|---|---|
+| `address` | the recipient's real address was never stored (see §3) |
+| `domain` | learned only from a company URL or an address a person assigned; neither existed |
+| `contact_name` | matches the **sender's** display name, and the owner is the sender |
+| `company_name` | the subject didn't name the company |
+
+**Fix (I3d):** a `sent` admission rule — `in:sent after:{since}` — with routing
+left to the ladder. For a message the owner sent, try the counterparts' domains
+against the tracked company names with `domain_resembles` (already used to gate
+domain learning), so `acme.example` routes to Acme without a stored URL. A
+sent message that still doesn't match is tombstoned `filtered`, like unmatched
+thread-expansion mail: it never becomes triage work.
+
+Why admit all sent mail rather than add more `to:` terms: the owner's own
+outbound mail is low volume and almost never noise, so admitting all of it and
+dropping what doesn't route is cheaper and more reliable than guessing recipient
+terms in advance. **Measure before shipping:** count `in:sent` over the D6
+window, and how many of those the ladder routes, the same way I2 measured the
+other rules.
+
+### P3 — the agent cannot tell its owner's mail from the employer's
+
+`ledger.load` builds `last_contact` from `notes ∪ emails` with no direction.
+Its docstring says last contact is "the employer speaking", and that a
+follow-up is owed on the employer's silence. The SQL does not implement that:
+every one of the 221 sent rows resets `days_quiet`. Had the follow-up been
+ingested, the opportunity would have shown 1 day quiet and dropped out of the
+answer — the right result for the wrong reason, and wrong the other way when
+the owner has sent five unanswered nudges.
+
+And the model has nothing to reason with: `get_opportunity` returns no mail, so
+the only thing it ever learns about email is one date.
+
+**This is a tool-data fix, not a prompt fix.** A prompt cannot ask the model to
+weigh information its tools never return.
+
+**Fix (I5, amended):**
+1. **Ledger:** replace `last_contact` with `last_inbound` (employer: notes and
+   received mail) and `last_outbound` (mail the owner sent). Direction from
+   `'SENT' = ANY(labels)` — already stored, no migration. `days_quiet` counts
+   from `last_inbound`, which is what its docstring always claimed. Chat's
+   golden-file test (`tests/test_chat.py`) pins the rendered ledger, so either
+   chat keeps a combined column or the golden file is regenerated in the same
+   commit, on purpose.
+2. **`list_opportunities`:** return both dates, plus `ball_in_court`:
+   `them` when `last_outbound > last_inbound`, else `us`. Computed in SQL so a
+   filter and the reported value cannot disagree — the reason `days_quiet` is
+   computed there.
+3. **`list_emails(opportunity_id)`** (already planned for I5): an index rung —
+   date, direction, counterpart, subject, email id; `get_email(id)` for a body.
+4. **Prompt, last and small:** "when the last message is yours, a follow-up is
+   not yet owed — say when one will be."
+
+### P3b — suggestions re-arm on the owner's own mail
+
+`suggestions._LAST_ACTIVITY` counts any email after a decision as "something
+new happened". Mark "follow up with Sam" done, send the follow-up, and the
+sent message itself makes the suggestion eligible again. For a follow-up
+suggestion, only inbound activity should re-arm it. Fix alongside P3, from the
+same direction column.
+
+### P4 — triage shows the owner as the counterpart on mail they sent
+
+Found after the restart: the only unrouted row was a message the owner sent.
+The triage row renders `from_name <from_addr>`, and **New…** prefills the
+contact name from `from_name` (`EmailAttachControls.tsx`), so both show the
+owner. The recipient is invisible without opening the mail client. The
+frontend cannot tell direction: the email shape in `api.ts` carries
+`to_addrs` but not `labels`.
+
+**Fix (I3d):** expose `sent_by_me: bool` on the email model (derived from
+`'SENT' = ANY(labels)`, mirrored in `models.py` ↔ `api.ts` in the same
+commit). For a sent row: show `To: <first counterpart>`, prefill the new
+contact's email and company from the recipient, and leave the name blank —
+stored mail keeps To/Cc addresses, not display names, so a blank name is
+honest where the owner's name is wrong. The same flag is what P3's
+`list_emails` needs, so it is built once.
+
+Related, already in `TODO_features.md`: read the full body from the triage
+row before deciding.
+
+---
+
+## 3. Contacts with a relay address
+
+A contact first met on LinkedIn may have a stored address like
+`<uuid>@reply.linkedin.com`. Measured:
+
+- It is **inert for matching.** `is_shared_sender` treats `linkedin.com` as a
+  job board, so `load_index` never keys it, and the sync never learns one.
+  LinkedIn mail routes by the sender's display name (`contact_name`, 96 rows).
+- Its cost is the **slot**: `contacts.email` is one column, so the relay
+  address sits where the direct one belongs, and the direct address — the
+  strongest rung — is never matched.
+
+**Fix:** the data fix is one edit (put the direct address in the slot). To stop
+it recurring, the contact form warns when an address is on a shared-sender
+domain. No migration.
+
+**Deferred:** a `contact_emails` table (several addresses per contact, typed
+direct/relay). Trigger: a contact with two *real* addresses that both need to
+match — that is the case one column cannot represent; a relay address is not.
+
+---
+
+## 4. Plan
+
+| step | change | verify |
+|---|---|---|
+| 0 | Restart `make dev` (now logging to disk); cause recorded in P1 | `tasks` gains rows; `sync_state.last_success_at` moves; `logs/latest/worker.log` exists |
+| I3d-0 | Worker loop survives errors in `derive`/`fill`, with backoff | test: a `derive` that raises once → loop logs, continues, next turn succeeds; live: `docker compose restart` with the worker up |
+| I3d-1 | Sync staleness on the Mail page | stop the worker, page flags it after 3× interval |
+| I3d-2 | `make dev` exits when any child exits | `kill` the worker pid → whole recipe ends |
+| I3d-3 | Measure `in:sent` over the window (dry run, nothing stored) | counts recorded in this doc |
+| I3d-4 | `sent` admission rule + owner-sent domain routing | fixture test: cold outbound to `acme.example` routes to Acme; unmatched outbound → `filtered` |
+| I3d-5 | `sent_by_me` on the email contract; triage row and **New…** use the recipient for sent mail (P4) | contract test; a sent unrouted row shows `To:` and prefills no name |
+| I5-1 | Ledger `last_inbound` / `last_outbound`; `days_quiet` from inbound | unit test: outbound after inbound leaves `days_quiet` unchanged; chat golden file decided explicitly |
+| I5-2 | `list_opportunities` direction fields + `ball_in_court` | tool schema test; live run on the original question |
+| I5-3 | `list_emails` / `get_email` | tool tests; live run reads a thread |
+| I5-4 | `_LAST_ACTIVITY` inbound-only for follow-ups | test: sent mail after "done" does not re-arm |
+| I5-5 | One prompt line on whose turn it is | live run on the original question no longer suggests the follow-up |
+
+Order: 0 first (nothing else can be observed with the worker dead); I3d before
+I5, because direction-aware tools over mail that was never ingested would still
+be wrong; I5-1 before the Phase E sweep (Commit 3), whose "quiet" rule is
+exactly this definition.
+
+---
+
+## 5. Out of scope
+
+- **Updates written inside an existing note.** A dated line appended to an
+  old tracker note ("spoke 11/08, client delay, resubmitting") keeps the note's
+  original `occurred_at`, so `last_contact` doesn't move. Using `updated_at`
+  is wrong — it moves on every embedding and extraction stamp, and on a typo
+  fix. Reading dated entries out of free text is an extraction problem, not a
+  mail one.
+- Drafting or sending the follow-up (`email_calendar_plan.md` §5).
+- Calendar (I4).
+
+## 6. Open questions
+
+- ~~What killed the worker?~~ A Postgres restart reaching an unguarded
+  `derive()` (P1).
+- Is I3d-2 (`make dev` exits when a child dies) still worth it once I3d-0 and
+  I3d-1 land? A loop that survives outages plus a visible staleness flag may
+  be enough; decide after living with both.
+- Does `ball_in_court` belong in the ledger, or should the model derive it
+  from the two dates? Computing it in SQL is consistent with `days_quiet`; it
+  is also one more field to keep in sync with chat's rendering.

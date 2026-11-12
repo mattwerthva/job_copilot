@@ -205,7 +205,7 @@ the processing pipeline — reasoning and the task-queue design in
   - ✅ I2 — measured on real headers, nothing stored: 668 admitted, clean
     matches after three precision fixes; job-board admission dropped and
     thread expansion added for I3; D3 stays model-free
-  - ✅ I3 — Gmail sync, triage lifecycle and page
+  - 🔶 I3 — Gmail sync, triage lifecycle and page
     - ✅ I3a — backend: migration 0016, `sync_gmail` + `fetch_email_body`
       task kinds, triage API; re-query instead of a history cursor
     - ✅ I3b — Mail page (sync status, triage), synced mail on the timeline
@@ -214,8 +214,16 @@ the processing pipeline — reasoning and the task-queue design in
       `contact_name` rung, contact addresses learned by name; Attach new,
       Pass (`not_interested`), sorted picker with closed roles, Delete;
       remove a contact from one opportunity, shared-contact warning on Edit
+    - 🔶 I3d — the worker survives a database restart; sync staleness on
+      the Mail page; mail the owner sends admitted and routed by recipient
+      domain; triage shows the recipient of sent mail. `make dev` logs to
+      `logs/` ✅
+      ([`mail_direction_fix.md`](./mail_direction_fix.md))
   - ⬜ I4 — calendar events
-  - ⬜ I5 — agent read tools for mail and upcoming meetings
+  - ⬜ I5 — agent read tools for mail and upcoming meetings, **direction-aware**:
+    ledger splits last inbound / last outbound and `days_quiet` counts from
+    inbound; suggestions re-arm on inbound only
+    ([`mail_direction_fix.md`](./mail_direction_fix.md) P3)
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
   endpoint a person's approval calls, on its own send-capable token. After
   ingest, before or alongside 3 (`email_calendar_plan.md` §5)

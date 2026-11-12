@@ -1,4 +1,4 @@
-// Sync (Granola) — "Sync now" + the unassigned-meeting inbox (WP2.3, PRD §7C).
+// Sync (Granola) — "Sync now" + the unassigned-meeting inbox (PRD §7C).
 //
 // Sync semantics are contractual (see PRD §8):
 //  - `update_available` (shown as "Updated") means sync APPLIED a newer upstream
@@ -14,12 +14,7 @@
 //  - `POST /granola/sync` always returns 200, even with no API key configured
 //    (`skipped_reason` set, `items` empty) — that's rendered as a clear
 //    "Granola not configured" state, never as an error.
-//
-// WP1.4 (Granola sync/inbox) and WP1.1 (opportunities, for the attach picker)
-// are being built in parallel and currently answer 501. This page develops
-// against mock data shaped by the frozen TS types in that case, and renders a
-// friendly "not implemented yet" notice rather than crashing. It wires up
-// automatically once those backend WPs merge.
+
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -33,24 +28,14 @@ import {
   queryKeys,
   syncGranola,
   type GranolaSyncResult,
-  type InboxItem,
   type NoteAttachRequest,
-  type OpportunityListItem,
 } from "../lib/api";
 import { SYNC_LOOKBACKS, SYNC_LOOKBACK_LABELS, type SyncLookback } from "../lib/enums";
 import SyncInboxList from "../components/SyncInboxList";
 import { ALL_OPPORTUNITIES } from "../lib/mail";
-import { MOCK_INBOX_ITEMS, MOCK_OPPORTUNITIES } from "../components/SyncMockData";
-
-interface FetchResult<T> {
-  items: T[];
-  mocked: boolean;
-}
 
 function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.notImplemented ? "Not implemented on the backend yet." : error.detail;
-  }
+  if (error instanceof ApiError) return error.detail;
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
@@ -63,34 +48,16 @@ export default function SyncPage() {
 
   const inboxQuery = useQuery({
     queryKey: queryKeys.inbox(),
-    queryFn: async (): Promise<FetchResult<InboxItem>> => {
-      try {
-        return { items: await getGranolaInbox(), mocked: false };
-      } catch (err) {
-        if (err instanceof ApiError && err.notImplemented) {
-          return { items: MOCK_INBOX_ITEMS, mocked: true };
-        }
-        throw err;
-      }
-    },
+    queryFn: () => getGranolaInbox(),
   });
 
   const opportunitiesQuery = useQuery({
     queryKey: queryKeys.opportunities(ALL_OPPORTUNITIES),
-    queryFn: async (): Promise<FetchResult<OpportunityListItem>> => {
-      try {
-        // include_reference: profile notes get filed under the `_Matt Data`
-        // reference opportunity, so the picker must offer it even though the
-        // pipeline grid and funnel hide it.
-        // include_terminal: notes keep arriving about a role after it ends.
-        return { items: await listOpportunities(ALL_OPPORTUNITIES), mocked: false };
-      } catch (err) {
-        if (err instanceof ApiError && err.notImplemented) {
-          return { items: MOCK_OPPORTUNITIES, mocked: true };
-        }
-        throw err;
-      }
-    },
+    // include_reference: profile notes get filed under the reference
+    // opportunity, so the picker must offer it even though the pipeline grid
+    // and funnel hide it. include_terminal: notes keep arriving about a role
+    // after it ends.
+    queryFn: () => listOpportunities(ALL_OPPORTUNITIES),
   });
 
   const syncMutation = useMutation({
@@ -126,7 +93,7 @@ export default function SyncPage() {
     healthQuery.data?.granola_configured === false || Boolean(lastSyncResult?.skipped_reason);
 
   const inboxData = inboxQuery.data;
-  const opportunities = opportunitiesQuery.data?.items ?? [];
+  const opportunities = opportunitiesQuery.data ?? [];
 
   return (
     <section>
@@ -191,11 +158,6 @@ export default function SyncPage() {
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
           Inbox — unassigned meetings
         </h2>
-        {inboxData?.mocked && (
-          <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700">
-            Backend not implemented yet — showing mock data
-          </span>
-        )}
       </div>
 
       <div className="mt-3">
@@ -207,7 +169,7 @@ export default function SyncPage() {
         )}
         {inboxData && (
           <SyncInboxList
-            items={inboxData.items}
+            items={inboxData}
             opportunities={opportunities}
             onAttach={(item, opportunityId) =>
               attachMutation.mutate({ id: item.id, body: { opportunity_id: opportunityId } })
@@ -242,12 +204,6 @@ export default function SyncPage() {
         {dismissMutation.isError && (
           <p className="mt-2 text-sm text-red-700">
             Dismiss failed: {errorMessage(dismissMutation.error)}
-          </p>
-        )}
-        {opportunitiesQuery.data?.mocked && (
-          <p className="mt-2 text-xs text-slate-400">
-            Attach picker is showing mock opportunities — opportunities backend (WP1.1) not
-            implemented yet.
           </p>
         )}
       </div>

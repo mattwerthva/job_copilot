@@ -1,17 +1,10 @@
-// Opportunity detail — THE tracker page (WP2.2, PRD §7B).
+// Opportunity detail — the tracker page (PRD §7B).
 //
 // One request has everything: getOpportunity(id) returns OpportunityDetail
 // (fields + contacts + primary_contact + timeline, newest first). Renders
 // the timeline by switching on `event.type` (see ActivityTimeline).
-//
-// WP1.1 (opportunities/contacts), WP1.2 (notes/timeline) and WP1.3 (emails)
-// are being built in parallel and currently 501. Every read/write below
-// tries the live endpoint first; on a 501 (`ApiError.notImplemented`) it
-// falls back to local mock data / an in-memory cache edit so the screen is
-// fully exercisable today, and switches to live data automatically the next
-// time a WP lands (no code change needed here).
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -34,21 +27,16 @@ import {
   type CompanyUpdate,
   type ContactCreate,
   type ContactUpdate,
-  type Email,
   type EmailAssign,
   type EmailCreate,
-  type LinkedContact,
-  type Note,
   type NoteCreate,
   type NoteExtractRun,
-  type OpportunityDetail,
   type OpportunityUpdate,
   type TimelineEvent,
 } from "../lib/api";
 import { opportunitySlug } from "../lib/display";
 import { ALL_OPPORTUNITIES, assignNotice } from "../lib/mail";
 import { PROPOSAL_SKIP_REASON_LABELS } from "../lib/enums";
-import { buildMockOpportunityDetail } from "../components/DetailMock";
 import DetailHeader from "../components/DetailHeader";
 import JdPanel from "../components/JdPanel";
 import ContactsPanel from "../components/ContactsPanel";
@@ -59,36 +47,9 @@ import ProposalsPanel from "../components/ProposalsPanel";
 import SuggestionsPanel from "../components/SuggestionsPanel";
 
 function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.notImplemented ? "Not implemented on the backend yet." : error.detail;
-  }
+  if (error instanceof ApiError) return error.detail;
   return error instanceof Error ? error.message : "Something went wrong.";
 }
-
-/** Runs `real()`; on a 501 (not-implemented) returns a mock marker instead of throwing. */
-async function tryOrMock<T>(real: () => Promise<T>): Promise<{ ok: true; data: T } | { ok: false }> {
-  try {
-    return { ok: true, data: await real() };
-  } catch (err) {
-    if (err instanceof ApiError && err.notImplemented) return { ok: false };
-    throw err;
-  }
-}
-
-/** Insert a new timeline event keeping the newest-first order. */
-function insertNewest(events: TimelineEvent[], event: TimelineEvent): TimelineEvent[] {
-  const idx = events.findIndex((e) => e.occurred_at < event.occurred_at);
-  if (idx === -1) return [...events, event];
-  return [...events.slice(0, idx), event, ...events.slice(idx)];
-}
-
-const AREA_LABELS: Record<string, string> = {
-  detail: "Opportunity detail (GET /opportunities/:id)",
-  opportunity: "Opportunity edits (PATCH /opportunities/:id)",
-  contacts: "Contacts (WP1.1)",
-  notes: "Notes / meetings (WP1.2)",
-  emails: "Emails (WP1.3)",
-};
 
 /** One line summarising what an extraction run did — the two funnels kept
  * separate, because collapsing them hides which half of the pipeline worked.
@@ -114,52 +75,28 @@ export default function OpportunityDetailPage() {
   const { id } = useParams<{ id: string }>();
   const oppId = Number(id);
   const queryClient = useQueryClient();
-  const mockIdRef = useRef(-1000);
-  const nextMockId = () => mockIdRef.current--;
-
-  const [mockAreas, setMockAreas] = useState<Set<string>>(new Set());
-  const markMock = (area: string) =>
-    setMockAreas((prev) => (prev.has(area) ? prev : new Set(prev).add(area)));
+  const invalidateDetail = () =>
+    queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
 
   const detailQuery = useQuery({
     queryKey: queryKeys.opportunity(oppId),
-    queryFn: async (): Promise<OpportunityDetail> => {
-      try {
-        return await getOpportunity(oppId);
-      } catch (err) {
-        if (err instanceof ApiError && err.notImplemented) {
-          markMock("detail");
-          return buildMockOpportunityDetail(oppId);
-        }
-        throw err;
-      }
-    },
+    queryFn: () => getOpportunity(oppId),
     enabled: Number.isFinite(oppId),
   });
 
   const patchMutation = useMutation({
-    mutationFn: async (body: OpportunityUpdate) => ({
-      res: await tryOrMock(() => updateOpportunity(oppId, body)),
-      body,
-    }),
-    onSuccess: ({ res, body }) => {
-      if (res.ok) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
-        if ("status" in body) {
-          queryClient.invalidateQueries({ queryKey: ["opportunities"] });
-          queryClient.invalidateQueries({ queryKey: queryKeys.funnel });
-        }
-        if ("company_name" in body) {
-          // Repointing may have CREATED an employer, so the typeahead's list is
-          // now stale — and the grid shows the company name.
-          queryClient.invalidateQueries({ queryKey: queryKeys.companies });
-          queryClient.invalidateQueries({ queryKey: ["opportunities"] });
-        }
-      } else {
-        markMock("opportunity");
-        queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) =>
-          old ? { ...old, ...body } : old,
-        );
+    mutationFn: (body: OpportunityUpdate) => updateOpportunity(oppId, body),
+    onSuccess: (_, body) => {
+      invalidateDetail();
+      if ("status" in body) {
+        queryClient.invalidateQueries({ queryKey: ["opportunities"] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.funnel });
+      }
+      if ("company_name" in body) {
+        // Repointing may have CREATED an employer, so the typeahead's list is
+        // now stale — and the grid shows the company name.
+        queryClient.invalidateQueries({ queryKey: queryKeys.companies });
+        queryClient.invalidateQueries({ queryKey: ["opportunities"] });
       }
     },
   });
@@ -171,176 +108,43 @@ export default function OpportunityDetailPage() {
     mutationFn: ({ companyId, body }: { companyId: number; body: CompanyUpdate }) =>
       updateCompany(companyId, body),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
+      invalidateDetail();
       queryClient.invalidateQueries({ queryKey: queryKeys.companies });
       queryClient.invalidateQueries({ queryKey: ["opportunities"] });
     },
   });
 
   const addContactMutation = useMutation({
-    mutationFn: async (body: ContactCreate) => ({
-      res: await tryOrMock(() => createContact(oppId, body)),
-      body,
-    }),
-    onSuccess: ({ res, body }) => {
-      if (res.ok) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
-        queryClient.invalidateQueries({ queryKey: queryKeys.contacts });
-      } else {
-        markMock("contacts");
-        queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) => {
-          if (!old) return old;
-          const contact: LinkedContact = {
-            id: nextMockId(),
-            name: body.name,
-            title: body.title ?? null,
-            email: body.email ?? null,
-            phone: body.phone ?? null,
-            company: body.company ?? null,
-            notes: body.notes ?? null,
-            opportunity_count: 1,
-          };
-          const isPrimary = body.is_primary === true;
-          return {
-            ...old,
-            contacts: [...old.contacts, contact],
-            primary_contact_id: isPrimary ? contact.id : old.primary_contact_id,
-            primary_contact: isPrimary ? contact : old.primary_contact,
-          };
-        });
-      }
+    mutationFn: (body: ContactCreate) => createContact(oppId, body),
+    onSuccess: () => {
+      invalidateDetail();
+      queryClient.invalidateQueries({ queryKey: queryKeys.contacts });
     },
   });
 
   const updateContactMutation = useMutation({
-    mutationFn: async ({ id: contactId, body }: { id: number; body: ContactUpdate }) => ({
-      res: await tryOrMock(() => updateContact(contactId, body)),
-      contactId,
-      body,
-    }),
-    onSuccess: ({ res, contactId, body }) => {
-      if (res.ok) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
-      } else {
-        markMock("contacts");
-        queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) => {
-          if (!old) return old;
-          const contacts = old.contacts.map((c) => (c.id === contactId ? { ...c, ...body } : c));
-          const updatedContact = contacts.find((c) => c.id === contactId) ?? null;
-          // Keep the primary_contact object in sync if we just edited that person.
-          return {
-            ...old,
-            contacts,
-            primary_contact:
-              old.primary_contact_id === contactId ? updatedContact : old.primary_contact,
-          };
-        });
-      }
-    },
+    mutationFn: ({ id: contactId, body }: { id: number; body: ContactUpdate }) =>
+      updateContact(contactId, body),
+    onSuccess: invalidateDetail,
   });
 
-  // No mock fallback: the endpoint exists, and a removal faked locally would
-  // reappear on the next fetch.
   const removeContactMutation = useMutation({
     mutationFn: (contactId: number) => unlinkContact(oppId, contactId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
+      invalidateDetail();
       // The grid shows the primary POC, which this may have cleared.
       queryClient.invalidateQueries({ queryKey: ["opportunities"] });
     },
   });
 
   const addNoteMutation = useMutation({
-    mutationFn: async (body: NoteCreate) => ({
-      res: await tryOrMock(() => createNote(oppId, body)),
-      body,
-    }),
-    onSuccess: ({ res, body }) => {
-      if (res.ok) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
-      } else {
-        markMock("notes");
-        queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) => {
-          if (!old) return old;
-          const kind = body.kind ?? "note";
-          const now = new Date().toISOString();
-          const note: Note = {
-            id: nextMockId(),
-            opportunity_id: oppId,
-            kind,
-            contact_id: body.contact_id ?? null,
-            title: body.title ?? null,
-            body: body.body ?? null,
-            ai_summary: body.ai_summary ?? null,
-            occurred_at: body.occurred_at ?? now,
-            meeting_type: kind === "meeting" ? (body.meeting_type ?? null) : null,
-            attendees: body.attendees ?? null,
-            transcript: body.transcript ?? null,
-            source: "manual",
-            external_id: null,
-            source_updated_at: null,
-            // Ingest-only: a hand-written note has no upstream folder or URL.
-            external_folder_id: null,
-            external_folder_name: null,
-            web_url: null,
-            dismissed_at: null,
-            created_at: now,
-            updated_at: now,
-          };
-          const event: TimelineEvent =
-            kind === "meeting"
-              ? { type: "meeting", id: `meeting:${note.id}`, occurred_at: note.occurred_at!, note }
-              : { type: "note", id: `note:${note.id}`, occurred_at: note.occurred_at!, note };
-          return { ...old, timeline: insertNewest(old.timeline, event) };
-        });
-      }
-    },
+    mutationFn: (body: NoteCreate) => createNote(oppId, body),
+    onSuccess: invalidateDetail,
   });
 
   const addEmailMutation = useMutation({
-    mutationFn: async (body: EmailCreate) => ({
-      res: await tryOrMock(() => createEmail(oppId, body)),
-      body,
-    }),
-    onSuccess: ({ res, body }) => {
-      if (res.ok) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) });
-      } else {
-        markMock("emails");
-        queryClient.setQueryData<OpportunityDetail>(queryKeys.opportunity(oppId), (old) => {
-          if (!old) return old;
-          const now = new Date().toISOString();
-          const email: Email = {
-            id: nextMockId(),
-            opportunity_id: oppId,
-            contact_id: body.contact_id ?? null,
-            from_addr: body.from_addr ?? null,
-            subject: body.subject ?? null,
-            body: body.body ?? null,
-            notes: body.notes ?? null,
-            occurred_at: body.occurred_at ?? now,
-            source: "manual",
-            external_id: null,
-            created_at: now,
-            thread_id: null,
-            from_name: null,
-            to_addrs: [],
-            snippet: null,
-            is_bulk: false,
-            triage_status: "assigned",
-            match_method: "human",
-            body_fetched_at: null,
-          };
-          const event: TimelineEvent = {
-            type: "email",
-            id: `email:${email.id}`,
-            occurred_at: email.occurred_at!,
-            email,
-          };
-          return { ...old, timeline: insertNewest(old.timeline, event) };
-        });
-      }
-    },
+    mutationFn: (body: EmailCreate) => createEmail(oppId, body),
+    onSuccess: invalidateDetail,
   });
 
   // Extraction needs an sk-ant- key. Health is already fetched on app load and
@@ -403,10 +207,9 @@ export default function OpportunityDetailPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.opportunity(oppId) }),
   });
 
-  // Every mutation on this page can fail for reasons the 501-fallback does not
-  // cover (backend down, 404, validation). Without this, a failed inline edit
-  // just reverts to the cached value and reads as a successful save. Same
-  // pattern as SyncPage's per-mutation error lines.
+  // Every mutation on this page can fail (backend down, 404, validation).
+  // Without this, a failed inline edit just reverts to the cached value and
+  // reads as a successful save. Same pattern as SyncPage's per-mutation errors.
   const mutationErrors = (
     [
       ["Save", patchMutation] as const,
@@ -469,18 +272,6 @@ export default function OpportunityDetailPage() {
           {mutationErrors.map((msg) => (
             <p key={msg}>{msg}</p>
           ))}
-        </div>
-      )}
-
-      {mockAreas.size > 0 && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">
-          <p className="font-medium">Backend not implemented yet — showing local mock data:</p>
-          <ul className="ml-4 list-disc">
-            {[...mockAreas].map((area) => (
-              <li key={area}>{AREA_LABELS[area] ?? area}</li>
-            ))}
-          </ul>
-          <p className="mt-1">Edits above will be applied locally in this tab only, until the real endpoint lands.</p>
         </div>
       )}
 

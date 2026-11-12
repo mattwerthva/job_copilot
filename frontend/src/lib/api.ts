@@ -1,6 +1,6 @@
 // The single API layer. One typed function per backend endpoint (PRD §6).
 //
-// FROZEN CONTRACT (WP0.2), mirroring `backend/app/models.py`. Components never
+// FROZEN CONTRACT, mirroring `backend/app/models.py`. Components never
 // call `fetch` directly — they call these through TanStack Query, so caching,
 // invalidation and error handling stay in one place.
 //
@@ -415,7 +415,7 @@ export interface StatusChange {
 
 // ── THE ACTIVITY TIMELINE — discriminated union (PRD §4, §7B) ───────────────
 //
-// The one shape WP1.2 (builder) and WP2.2 (renderer) must agree on.
+// The one shape the timeline builder and the detail page must agree on.
 //
 // Envelope, identical on every variant:
 //   type         the discriminator — switch on this
@@ -599,10 +599,6 @@ export class ApiError extends Error {
   ) {
     super(`${status}: ${detail}`);
     this.name = "ApiError";
-  }
-  /** True while a Wave-1 endpoint is still a stub — useful for mock fallbacks. */
-  get notImplemented(): boolean {
-    return this.status === 501;
   }
 }
 

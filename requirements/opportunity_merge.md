@@ -1,6 +1,6 @@
 # Opportunity merge — fold a duplicate into the keeper
 
-*Status: M1 (merge service + endpoint) built 2026-11-12; M2, M3 to do. Roadmap step I3e.*
+*Status: M1 (merge service + endpoint) and M2 (Merge on the opportunity page) built 2026-11-12; M3 to do. Roadmap step I3e.*
 
 A second opportunity was created for a role that was already tracked. Nothing
 warned, and there is no way to combine the two: **Delete** (I3c) cascades the

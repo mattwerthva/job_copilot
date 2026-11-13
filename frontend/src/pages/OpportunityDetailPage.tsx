@@ -42,6 +42,7 @@ import JdPanel from "../components/JdPanel";
 import ContactsPanel from "../components/ContactsPanel";
 import ActivityTimeline from "../components/ActivityTimeline";
 import ConfirmButton from "../components/ConfirmButton";
+import MergeControl from "../components/MergeControl";
 import BriefPanel from "../components/BriefPanel";
 import ProposalsPanel from "../components/ProposalsPanel";
 import SuggestionsPanel from "../components/SuggestionsPanel";
@@ -254,13 +255,18 @@ export default function OpportunityDetailPage() {
         {/* Read-only label. Company stays editable in DetailHeader and the POC
             in ContactsPanel — this line is composed from both, never edited. */}
         <h1 className="text-xl font-semibold">{opportunitySlug(opportunity)}</h1>
-        <ConfirmButton
-          label="Delete"
-          confirmLabel={deleteLabel(opportunity.timeline)}
-          title="Delete this opportunity, e.g. a duplicate"
-          pending={deleteMutation.isPending}
-          onConfirm={() => deleteMutation.mutate()}
-        />
+        <div className="flex items-center gap-2">
+          {/* Merge keeps the duplicate's notes, mail and proposals; Delete
+              cascades them away. Side by side so the choice is visible. */}
+          <MergeControl keeperId={opportunity.id} />
+          <ConfirmButton
+            label="Delete"
+            confirmLabel={deleteLabel(opportunity.timeline)}
+            title="Delete this opportunity and everything attached (to keep it, merge instead)"
+            pending={deleteMutation.isPending}
+            onConfirm={() => deleteMutation.mutate()}
+          />
+        </div>
       </div>
 
       {emailNotice && (

@@ -1,6 +1,6 @@
 # Opportunity merge — fold a duplicate into the keeper
 
-*Status: planned (2026-11-12). Roadmap step I3e.*
+*Status: M1 (merge service + endpoint) built 2026-11-12; M2, M3 to do. Roadmap step I3e.*
 
 A second opportunity was created for a role that was already tracked. Nothing
 warned, and there is no way to combine the two: **Delete** (I3c) cascades the
@@ -69,12 +69,18 @@ duplicate, so the cascade finds nothing left to take.
 | `chunks` | re-point (`opportunity_id` is denormalized for scoped retrieval) |
 | `opportunity_contacts` | union: `INSERT … ON CONFLICT DO NOTHING`, then delete the duplicate's links |
 | `status_changes` | re-point. The timeline shows the duplicate's history honestly; current status is a column, not derived from this |
-| `field_proposals` | re-point all. Pending ones: refresh `current_value` from the keeper, since it was captured against the duplicate's empty fields. Do **not** auto-drop: two conflicting `job_title` proposals are exactly what the human should see |
-| `agent_suggestions` | re-point. Open suggestions on the duplicate were about the same role |
+| `field_proposals` | re-point all, **and `target_id`** where `target = 'opportunity'`: `accept` writes by `target_id`, so a proposal left aimed at the deleted row would raise `ProposalTargetMissing`. Pending ones: refresh `current_value` from the keeper (its own pending ones too, since the merge may have just filled their field). Do **not** auto-drop: two conflicting `job_title` proposals are exactly what the human should see |
+| `agent_suggestions` | re-point. Open suggestions on the duplicate were about the same role. One pending row per `(opportunity_id, dedup_key)` is a unique index, so where both hold the same open suggestion the duplicate's is marked `dismissed` first and the keeper's stands |
 | `briefs` | re-point. Cached artifacts; stale either way |
 
 `tasks` hold note/email ids in their payload, not an opportunity id, so they
 are unaffected.
+
+Both rows are locked `FOR UPDATE` (in id order) before anything moves. The lock
+on the duplicate also blocks a concurrent mail sync from attaching a row to it
+mid-merge, which would otherwise land after the re-point and be cascaded away.
+`dry_run` runs this same transaction and rolls it back, so the preview's counts
+are the merge's counts.
 
 **Scalar fields on `opportunities`: the keeper wins, empty keeper fields are
 filled from the duplicate.** That is the fill-when-empty policy already used

@@ -22,6 +22,8 @@ from app.models import (
     OpportunityCreate,
     OpportunityDetail,
     OpportunityListItem,
+    OpportunityMergeRequest,
+    OpportunityMergeResult,
     OpportunityOut,
     OpportunityUpdate,
 )
@@ -91,6 +93,20 @@ def delete_opportunity(opportunity_id: int) -> DeleteResult:
     if not deleted:
         raise HTTPException(http_status.HTTP_404_NOT_FOUND, "opportunity not found")
     return DeleteResult(deleted=True, id=opportunity_id)
+
+
+@router.post("/opportunities/{keeper_id}/merge", response_model=OpportunityMergeResult)
+def merge_opportunity(keeper_id: int, payload: OpportunityMergeRequest) -> OpportunityMergeResult:
+    """Fold `duplicate_id` into this one, then delete it. `dry_run` previews the
+    counts and writes nothing. → `services.opportunities.merge_opportunity`"""
+    try:
+        return opportunities_service.merge_opportunity(
+            keeper_id, payload.duplicate_id, dry_run=payload.dry_run
+        )
+    except opportunities_service.MergeTargetMissing as exc:
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except opportunities_service.MergeRefused as exc:
+        raise HTTPException(http_status.HTTP_409_CONFLICT, str(exc)) from exc
 
 
 # ── job descriptions ────────────────────────────────────────────────────────

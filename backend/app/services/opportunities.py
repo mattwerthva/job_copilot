@@ -9,8 +9,19 @@ MVP; provenance lives on `notes` and `emails`.
 
 import re
 
+import psycopg
+
 from app.db import execute, query, query_one, transaction
-from app.enums import PIPELINE_STATUSES, TERMINAL_STATUSES, OpportunityKind, Status
+from app.enums import (
+    FIELD_TARGETS,
+    PIPELINE_STATUSES,
+    TERMINAL_STATUSES,
+    OpportunityKind,
+    ProposalStatus,
+    ProposalTarget,
+    Status,
+    SuggestionStatus,
+)
 from app.jdtext import blurb_from_text, looks_like_url
 from app.models import (
     CompanyListItem,
@@ -22,8 +33,10 @@ from app.models import (
     FunnelBucket,
     FunnelOut,
     LinkedContactOut,
+    MergeCounts,
     OpportunityCreate,
     OpportunityListItem,
+    OpportunityMergeResult,
     OpportunityOut,
     OpportunityUpdate,
     StatusChangeOut,
@@ -371,6 +384,218 @@ def delete_opportunity(opportunity_id: int) -> bool:
         "DELETE FROM opportunities WHERE id = %(id)s RETURNING id", {"id": opportunity_id}
     )
     return row is not None
+
+
+# ── merge (requirements/opportunity_merge.md §3) ────────────────────────────
+
+
+class MergeRefused(ValueError):
+    """The two rows must not be merged: the same row, or different kinds."""
+
+
+class MergeTargetMissing(LookupError):
+    def __init__(self, opportunity_id: int) -> None:
+        super().__init__(f"opportunity {opportunity_id} not found")
+        self.opportunity_id = opportunity_id
+
+
+#: Keeper columns filled from the duplicate when the keeper's is empty (NULL or
+#: blank) — the ingest fill-when-empty policy: never overwrite what is there.
+#: `notes` is appended instead (below); `status`, `kind` and the timestamps are
+#: the keeper's by definition.
+_MERGE_FILL_COLUMNS = (
+    "company_id",
+    "job_title",
+    "jd_url",
+    "jd_text",
+    "jd_blurb",
+    "salary",
+    "location",
+    "work_mode",
+    "excitement",
+    "source",
+    "primary_contact_id",
+    # Fills the Sync inbox's folder mapping: the next note from the duplicate's
+    # Granola folder matches the keeper.
+    "external_folder_id",
+)
+
+#: Child tables with nothing to reconcile: every row moves as it is.
+_REPOINT_TABLES = ("notes", "emails", "chunks", "status_changes", "briefs")
+
+#: `current_value` re-read for each pending opportunity-targeted proposal, as
+#: `proposals._current_value` would: the column as text, blank folded to NULL.
+#: Built from `FIELD_TARGETS`, so a new extractable field is covered here too.
+_PROPOSAL_CURRENT_VALUE = (
+    "NULLIF(btrim(CASE p.field "
+    + " ".join(
+        f"WHEN '{field.value}' THEN o.{column}::text"
+        for field, (target, column) in FIELD_TARGETS.items()
+        if target is ProposalTarget.OPPORTUNITY
+    )
+    + " END), '')"
+)
+
+
+def _is_empty(value: object) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def merge_opportunity(
+    keeper_id: int, duplicate_id: int, *, dry_run: bool = False
+) -> OpportunityMergeResult:
+    """Fold `duplicate_id` into `keeper_id` and delete the duplicate, atomically.
+
+    Every child row is re-pointed BEFORE the delete, so its ON DELETE CASCADE
+    finds nothing left to take. `dry_run` runs exactly this and rolls back, so a
+    preview cannot drift from the real thing.
+
+    Raises `MergeTargetMissing` if either row does not exist, `MergeRefused` if
+    they are the same row or of different kinds (a `reference` row is not a role).
+    """
+    if keeper_id == duplicate_id:
+        raise MergeRefused("an opportunity cannot be merged into itself")
+
+    ids = {"k": keeper_id, "d": duplicate_id}
+    result: OpportunityMergeResult | None = None
+    with transaction() as conn:
+        # Lock both, in id order so two concurrent merges cannot deadlock. The
+        # lock on the duplicate also blocks a mail sync from attaching a new row
+        # to it mid-merge (an FK insert needs a lock FOR UPDATE excludes) —
+        # mail that would otherwise land after the re-point and be cascaded away.
+        rows = {
+            r["id"]: r
+            for r in conn.execute(
+                "SELECT * FROM opportunities WHERE id IN (%(k)s, %(d)s) ORDER BY id FOR UPDATE",
+                ids,
+            )
+        }
+        for oid in (keeper_id, duplicate_id):
+            if oid not in rows:
+                raise MergeTargetMissing(oid)
+        keeper, dup = rows[keeper_id], rows[duplicate_id]
+        if keeper["kind"] != dup["kind"]:
+            raise MergeRefused(
+                f"cannot merge a {dup['kind']} opportunity into a {keeper['kind']} one"
+            )
+        duplicate_before = _read_one(conn, duplicate_id)
+
+        # ── scalar fields: the keeper wins; empty keeper fields are filled ──
+        fill = {
+            c: dup[c] for c in _MERGE_FILL_COLUMNS if _is_empty(keeper[c]) and not _is_empty(dup[c])
+        }
+        if not _is_empty(dup["notes"]):
+            fill["notes"] = (
+                dup["notes"]
+                if _is_empty(keeper["notes"])
+                else f"{keeper['notes'].rstrip()}\n\nMerged from #{duplicate_id}:\n{dup['notes']}"
+            )
+        if fill:
+            set_clause = ", ".join(f"{col} = %({col})s" for col in fill)
+            conn.execute(f"UPDATE opportunities SET {set_clause} WHERE id = %(k)s", {**fill, **ids})
+
+        # ── child tables ──
+        moved: dict[str, int] = {}
+        for table in _REPOINT_TABLES:
+            moved[table] = conn.execute(
+                f"UPDATE {table} SET opportunity_id = %(k)s WHERE opportunity_id = %(d)s", ids
+            ).rowcount
+
+        moved["contacts"] = conn.execute(
+            """
+            INSERT INTO opportunity_contacts (opportunity_id, contact_id)
+            SELECT %(k)s, contact_id FROM opportunity_contacts WHERE opportunity_id = %(d)s
+            ON CONFLICT DO NOTHING
+            """,
+            ids,
+        ).rowcount
+        conn.execute("DELETE FROM opportunity_contacts WHERE opportunity_id = %(d)s", ids)
+
+        # `accept` writes to `target_id`, not `opportunity_id`: an
+        # opportunity-targeted proposal left pointing at the duplicate would
+        # raise ProposalTargetMissing once it is deleted. Company targets stay.
+        moved["field_proposals"] = conn.execute(
+            """
+            UPDATE field_proposals
+            SET opportunity_id = %(k)s,
+                target_id = CASE WHEN target = %(opp)s AND target_id = %(d)s
+                                 THEN %(k)s ELSE target_id END
+            WHERE opportunity_id = %(d)s
+            """,
+            {**ids, "opp": ProposalTarget.OPPORTUNITY.value},
+        ).rowcount
+        # Every pending proposal now on the keeper — its own included — was
+        # priced against fields this merge may have just filled. Refreshed, not
+        # dropped: two conflicting job_title proposals are for the human to see.
+        conn.execute(
+            f"""
+            UPDATE field_proposals p
+            SET current_value = {_PROPOSAL_CURRENT_VALUE}
+            FROM opportunities o
+            WHERE o.id = %(k)s AND p.opportunity_id = %(k)s
+              AND p.status = %(pending)s AND p.target = %(opp)s
+            """,
+            {
+                **ids,
+                "pending": ProposalStatus.PENDING.value,
+                "opp": ProposalTarget.OPPORTUNITY.value,
+            },
+        )
+
+        # One pending suggestion per (opportunity, dedup_key) is a unique index.
+        # Where both rows hold the same open suggestion the keeper's stands.
+        dismissed = conn.execute(
+            """
+            UPDATE agent_suggestions s
+            SET status = %(dismissed)s, resolved_at = now()
+            WHERE s.opportunity_id = %(d)s AND s.status = %(pending)s
+              AND EXISTS (
+                SELECT 1 FROM agent_suggestions k
+                WHERE k.opportunity_id = %(k)s AND k.status = %(pending)s
+                  AND k.dedup_key = s.dedup_key
+              )
+            """,
+            {
+                **ids,
+                "pending": SuggestionStatus.PENDING.value,
+                "dismissed": SuggestionStatus.DISMISSED.value,
+            },
+        ).rowcount
+        moved["agent_suggestions"] = conn.execute(
+            "UPDATE agent_suggestions SET opportunity_id = %(k)s WHERE opportunity_id = %(d)s",
+            ids,
+        ).rowcount
+
+        conn.execute("DELETE FROM opportunities WHERE id = %(d)s", ids)
+
+        result = OpportunityMergeResult(
+            dry_run=dry_run,
+            keeper=_read_one(conn, keeper_id),
+            duplicate=duplicate_before,
+            moved=MergeCounts(**moved),
+            filled_fields=list(fill),
+            suggestions_dismissed=dismissed,
+        )
+        if dry_run:
+            # Leaves the `with` cleanly: the transaction rolls back and nothing
+            # was written. The result was read inside it, so it shows the merge.
+            raise psycopg.Rollback()
+    assert result is not None
+    return result
+
+
+def _read_one(conn, opportunity_id: int) -> OpportunityOut:
+    """`get_opportunity`'s read, on `conn` — so it sees the uncommitted merge."""
+    row = conn.execute(
+        f"""
+        SELECT o.*, {_COMPANY_COLUMNS}
+        FROM opportunities o
+        {_COMPANY_JOIN}
+        WHERE o.id = %(id)s
+        """,
+        {"id": opportunity_id},
+    ).fetchone()
+    return _row_to_out(row)
 
 
 # ── companies ───────────────────────────────────────────────────────────────

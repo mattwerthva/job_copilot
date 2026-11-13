@@ -191,6 +191,40 @@ export interface OpportunityDetail extends Opportunity {
   timeline: TimelineEvent[];
 }
 
+/** `POST /api/opportunities/{keeper_id}/merge` — fold a duplicate into the
+ * keeper (`requirements/opportunity_merge.md` §3). `dry_run` runs the same merge
+ * and rolls it back, for the armed preview. */
+export interface OpportunityMergeRequest {
+  duplicate_id: number;
+  dry_run?: boolean;
+}
+
+/** Rows moved from the duplicate to the keeper, per child table. */
+export interface MergeCounts {
+  notes: number;
+  emails: number;
+  chunks: number;
+  /** Links the keeper GAINED — a contact already on both is not counted. */
+  contacts: number;
+  status_changes: number;
+  field_proposals: number;
+  agent_suggestions: number;
+  briefs: number;
+}
+
+export interface OpportunityMergeResult {
+  dry_run: boolean;
+  /** After the merge — on a dry run, as it WOULD be. */
+  keeper: Opportunity;
+  /** As it was before. Gone unless `dry_run`. */
+  duplicate: Opportunity;
+  moved: MergeCounts;
+  /** Keeper columns that were empty and took the duplicate's value. */
+  filled_fields: string[];
+  /** The duplicate's pending suggestions that repeated one pending on the keeper. */
+  suggestions_dismissed: number;
+}
+
 /** Create-with-nothing (PRD §2.4) — since migration 0005, nothing is required:
  * an unknown employer is the absence of a company, not the string "TBD". */
 export interface OpportunityCreate {
@@ -667,6 +701,11 @@ export const updateOpportunity = (id: number, body: OpportunityUpdate) =>
   patch<Opportunity>(`/opportunities/${id}`, body);
 
 export const deleteOpportunity = (id: number) => del<DeleteResult>(`/opportunities/${id}`);
+
+/** Irreversible unless `dry_run`. 404 if either id is unknown; 409 for the same
+ * id twice or a `reference` row against a role. */
+export const mergeOpportunity = (keeperId: number, body: OpportunityMergeRequest) =>
+  post<OpportunityMergeResult>(`/opportunities/${keeperId}/merge`, body);
 
 // ── Job descriptions ────────────────────────────────────────────────────────
 

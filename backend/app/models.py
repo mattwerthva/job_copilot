@@ -707,6 +707,45 @@ class OpportunityDetail(OpportunityOut):
     timeline: list[TimelineEvent] = Field(default_factory=list)
 
 
+class OpportunityMergeRequest(BaseModel):
+    """`POST /api/opportunities/{keeper_id}/merge` — fold `duplicate_id` into the
+    keeper (`requirements/opportunity_merge.md` §3). `dry_run` runs the same
+    merge and rolls it back, for the armed preview."""
+
+    duplicate_id: int
+    dry_run: bool = False
+
+
+class MergeCounts(BaseModel):
+    """Rows moved from the duplicate to the keeper, per child table."""
+
+    notes: int = 0
+    emails: int = 0
+    chunks: int = 0
+    #: Links the keeper GAINED. A contact already on both is not counted.
+    contacts: int = 0
+    status_changes: int = 0
+    field_proposals: int = 0
+    agent_suggestions: int = 0
+    briefs: int = 0
+
+
+class OpportunityMergeResult(BaseModel):
+    dry_run: bool
+    #: After the merge — on a dry run, as it WOULD be.
+    keeper: OpportunityOut
+    #: As it was before the merge. Gone unless `dry_run`.
+    duplicate: OpportunityOut
+    moved: MergeCounts
+    #: Keeper columns that were empty and took the duplicate's value
+    #: (`notes` listed when the duplicate's was appended).
+    filled_fields: list[str] = Field(default_factory=list)
+    #: The duplicate's pending suggestions that repeated one already pending on
+    #: the keeper — dismissed, since one pending row per (opportunity, dedup_key) is
+    #: a unique index.
+    suggestions_dismissed: int = 0
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Funnel
 # ═══════════════════════════════════════════════════════════════════════════

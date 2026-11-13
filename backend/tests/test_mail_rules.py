@@ -146,6 +146,33 @@ def test_a_platform_domain_is_never_a_company_domain() -> None:
     assert found.opportunity_id is None
 
 
+CALENDLY = "notifications@calendly.com"
+
+
+def test_a_scheduler_notice_assigned_to_one_role_teaches_nothing() -> None:
+    """mail_direction_fix.md P5. One booking notice assigned by hand made the
+    scheduler's address a key for that role: the next sync admitted (it became
+    a `from:` query term) and routed every booking since the backfill began."""
+    index = mail_rules.build_index([ME], OPPS, [*ATTENDEES, (2, CALENDLY)], CONTACTS)
+
+    assert CALENDLY not in index.address_opps
+    assert "calendly.com" not in index.domain_opps
+    assert not any(CALENDLY in q for _, q in mail_rules.queries(index, SINCE))
+    # The next booking, for someone else entirely, is not Globex's.
+    other = _match(index, sender=f"Calendly <{CALENDLY}>", subject="New Event: Dentist - 9:00am")
+    assert other.opportunity_id is None
+
+
+def test_a_scheduler_notice_naming_a_company_routes_by_name() -> None:
+    index = mail_rules.build_index([ME], OPPS, ATTENDEES, CONTACTS)
+    found = _match(
+        index,
+        sender=f"Calendly <{CALENDLY}>",
+        subject="New Event: Dana Whitfield - Globex - 02:30pm Thu - 30 minutes",
+    )
+    assert found == Match(2, "company_name")
+
+
 def test_a_short_name_matches_only_as_written(index: Index) -> None:
     assert (
         _match(index, sender="x@myworkday.com", subject="IBX Application Received").opportunity_id

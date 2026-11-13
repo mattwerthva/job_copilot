@@ -75,6 +75,15 @@ JOB_BOARD_DOMAINS = (
     "hired.com",
 )
 
+#: Scheduling services: one notification address books every employer's
+#: calls ("New Event: <person> - <company> - <time>"). Shared like an ATS, but
+#: with no admission rule of its own (no `from:calendly.com` query): personal
+#: bookings come from the same address. One reaches the tracker when its
+#: subject names a tracked company — `company_name` admits and routes it.
+#: Learned from one assigned notice, the address once routed every booking
+#: since the backfill began to that role (`mail_direction_fix.md` P5).
+SCHEDULING_DOMAINS = ("calendly.com",)
+
 #: A domain shared by everyone who uses it says nothing about an employer.
 CONSUMER_DOMAINS = frozenset(
     {
@@ -107,11 +116,11 @@ SHORT_NAME_LENGTH = 4
 
 
 def is_platform(domain: str) -> bool:
-    """A domain many employers send through: mail, ATS, job boards. Never a
-    company's domain, wherever it was learned. The first dry run found a
-    tracked company whose URL was a LinkedIn page, which made every LinkedIn
+    """A domain many employers send through: mail, ATS, job boards, schedulers.
+    Never a company's domain, wherever it was learned. The first dry run found
+    a tracked company whose URL was a LinkedIn page, which made every LinkedIn
     notification "match" that opportunity by domain."""
-    return _on(domain, (*CONSUMER_DOMAINS, *ATS_DOMAINS, *JOB_BOARD_DOMAINS))
+    return _on(domain, (*CONSUMER_DOMAINS, *_SHARED_DOMAINS))
 
 
 def _on(domain: str, platforms: Iterable[str]) -> bool:
@@ -122,10 +131,16 @@ def is_ats(domain: str) -> bool:
     return _on(domain, ATS_DOMAINS)
 
 
+#: Senders whose one address speaks for many employers.
+_SHARED_DOMAINS = (*ATS_DOMAINS, *JOB_BOARD_DOMAINS, *SCHEDULING_DOMAINS)
+
+
 def is_shared_sender(domain: str) -> bool:
-    """An ATS or a job board: one sending address for every employer. A
-    person's consumer address (a recruiter's gmail.com) is NOT shared."""
-    return _on(domain, (*ATS_DOMAINS, *JOB_BOARD_DOMAINS))
+    """An ATS, a job board or a scheduler: one sending address for every
+    employer, so it never becomes an address key, learned from a note, a
+    contact or an assigned email. A person's consumer address (a recruiter's
+    gmail.com) is NOT shared."""
+    return _on(domain, _SHARED_DOMAINS)
 
 
 #: Gmail accepts long queries, but not unboundedly; keep each one modest.

@@ -172,6 +172,62 @@ honest where the owner's name is wrong. The same flag is what P3's
 Related, already in `TODO_features.md`: read the full body from the triage
 row before deciding.
 
+### P5 — a scheduler's address was learned as if it were a person's
+
+*Found 2026-11-12, after this doc was written. Fixed the same day (I3d-6).*
+
+**Symptom:** one opportunity suddenly carried 26 emails, all Calendly booking
+notices from `notifications@calendly.com`, dated from the start of the
+backfill window. Most were for other employers, and some for nothing
+job-related at all.
+
+**Cause, from the rows:**
+
+1. The owner assigned one booking notice ("New Event: Dana Whitfield -
+   Globex - …") to its role by hand. That was correct.
+2. `load_index` learns addresses from **assigned** emails (on purpose: a
+   person's decision is evidence the rules did not produce). The address went
+   into `address_opps` → that role.
+3. At the next sync this one wrong key did two things:
+   - **admission**: every address key becomes a `from:` term in the Gmail
+     queries (`queries`, the `address` rule), so the sync fetched every
+     Calendly notice in the window. 28 of the 30 stored Calendly rows were
+     stored by that one sync.
+   - **routing**: the ladder's first rung matched all of them to that role,
+     including the already-stored rule-owned rows, which are re-laddered every
+     sync.
+4. Three more notices were then assigned by hand to three other roles. One
+   address on four open roles is a tie, `_one` refuses it, and the next sync
+   moved all 26 to `unrouted`. The tie only hid the bug: once three of those
+   four roles closed, the remaining open one would take every booking again.
+
+**Why the guard missed it:** `is_shared_sender` exists for exactly this
+("`no-reply@greenhouse.io` on one opportunity's mail says nothing about the
+next message from it"), but it covered ATS and job-board domains only. A
+scheduler is the same kind of sender: one address booking every employer's
+calls.
+
+**Fix (I3d-6):** `SCHEDULING_DOMAINS = ("calendly.com",)`, part of both
+`is_shared_sender` and `is_platform`. So the address is never an address key
+(from attendees, contacts or assigned mail), never a domain key, and never
+taught to a contact by `learn_contact_emails`, which uses the same predicate.
+
+- **No admission rule for it**, unlike `ats` (`from:greenhouse.io`). Personal
+  bookings come from the same address. A notice reaches the tracker when its
+  subject names a tracked company: the `company_name` query admits it and that
+  rung routes it, the same way an ATS notice is routed.
+- **Rows already stored stay stored.** The fix stops new admission and
+  re-routing; it does not delete mail. The 26 sit in triage as `unrouted`,
+  where **Personal** clears them. Rows assigned by hand keep their decision.
+- **Only Calendly.** Other schedulers (cal.com, GoodTime, calendar
+  invitations) would have the same failure, but none has been seen in this
+  mailbox. Add a domain when one is; the fix is one entry in the tuple.
+
+**Rejected:** not learning from assigned emails at all. The assigned rung is
+how a person's correction teaches the rules a recruiter's address, and that
+is the common, valuable case. The failure is one class of sender, so the fix
+names the class.
+
 ---
 
 ## 3. Contacts with a relay address
@@ -207,6 +263,7 @@ match — that is the case one column cannot represent; a relay address is not.
 | I3d-3 | Measure `in:sent` over the window (dry run, nothing stored) | counts recorded in this doc |
 | I3d-4 | `sent` admission rule + owner-sent domain routing | fixture test: cold outbound to `acme.example` routes to Acme; unmatched outbound → `filtered` |
 | I3d-5 | `sent_by_me` on the email contract; triage row and **New…** use the recipient for sent mail (P4) | contract test; a sent unrouted row shows `To:` and prefills no name |
+| I3d-6 ✅ | Scheduler domains are shared senders (P5) | fixture test: an assigned Calendly notice teaches no address and no query term; a notice naming a company still routes by `company_name`; live: the next sync stores no new Calendly mail outside a company match |
 | I5-1 | Ledger `last_inbound` / `last_outbound`; `days_quiet` from inbound | unit test: outbound after inbound leaves `days_quiet` unchanged; chat golden file decided explicitly |
 | I5-2 | `list_opportunities` direction fields + `ball_in_court` | tool schema test; live run on the original question |
 | I5-3 | `list_emails` / `get_email` | tool tests; live run reads a thread |

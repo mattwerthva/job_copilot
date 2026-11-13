@@ -172,6 +172,18 @@ placeholder for them so much as the half that can be scripted.
       rule can stay). Already-created placeholders stay until removed by hand.
 - [ ] bootstrap/reconcile opportunities from Granola folders
       *(47 Granola folders vs 43 pipeline rows — the folder tree is a near-complete list)*
+- [ ] **Route a scheduler booking by its invitee, read from the body.** A
+      Calendly notice's subject names only the booker ("New Event: Sam Ortiz -
+      11:00am …"), so since `mail_direction_fix.md` P5 it routes only when the
+      subject also names a tracked company, and the rest wait in triage. The
+      body has what the subject lacks: `Invitee Email: sam.ortiz@acme.example`,
+      and often the role in the booking's description. Parsing the invitee
+      address and running it through the existing `address` rung would route
+      most bookings with no new rung. Costs: a parser for one vendor's
+      format, and it runs only after `fetch_email_body`, so routing becomes a
+      second pass rather than part of the header-only ladder. Trigger: triage
+      collecting enough unrouted bookings to be a chore (26 in one backfill,
+      routed by hand on 2026-11-13).
 
 ---
 

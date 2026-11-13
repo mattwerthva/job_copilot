@@ -111,6 +111,46 @@ terms in advance. **Measure before shipping:** count `in:sent` over the D6
 window, and how many of those the ladder routes, the same way I2 measured the
 other rules.
 
+#### Measured (I3d-3, 2026-11-13)
+
+`make mail-dryrun ARGS="--sent"`, window from 2026-08-16, nothing stored.
+
+| | count |
+|---|---|
+| `in:sent` in the window | **273** |
+| already stored | **273** — 184 matched, 59 assigned, 30 marked personal by hand |
+| not stored (what the rule would add today) | **0** |
+
+The gap P2 describes is real but **transient**: a cold outbound message is
+missing only until the tracker learns the recipient (a contact added, a reply
+routed). Then the `address` rule's `to:` term admits it on the next sync. The
+follow-up in §1 has since been stored that way.
+
+How long the window stays open, for the 79 sent messages stored after the
+first sync: 21 within 1h, 17 within a day, 41 later. The late ones cluster on
+three storage dates (11-04, 11-09, 11-12), which are the days sync resumed
+after an outage (token expiry, then P1), so the lag mostly measures outages
+rather than missing rules. Messages sent while syncs were running were stored
+within hours.
+
+The candidate rung (counterpart domain `domain_resembles` a tracked company),
+run over the 247 stored sent rows and compared with where they sit:
+
+| | agrees | disagrees | ambiguous | no candidate |
+|---|---|---|---|---|
+| assigned (a person's placement) | 3 | 0 | 0 | 56 |
+| matched | 66 | 1 | 2 | 119 |
+
+Precise where it fires (69 of 70 decided agree), but it fires on fewer than a
+third: most of the owner's mail goes to agency, consumer and relay addresses,
+which no company name resembles.
+
+**A defect in the fix as written above:** a sent message that does not route
+is tombstoned `filtered`, and the sync never re-reads a stored row, tombstones
+included. Today the cold outbound case heals itself once the address is
+known; with the tombstone it would be lost for good. Whatever I3d-4 becomes,
+unmatched sent mail must not be tombstoned.
+
 ### P3 — the agent cannot tell its owner's mail from the employer's
 
 `ledger.load` builds `last_contact` from `notes ∪ emails` with no direction.
@@ -260,7 +300,7 @@ match — that is the case one column cannot represent; a relay address is not.
 | I3d-0 | Worker loop survives errors in `derive`/`fill`, with backoff | test: a `derive` that raises once → loop logs, continues, next turn succeeds; live: `docker compose restart` with the worker up |
 | I3d-1 | Sync staleness on the Mail page | stop the worker, page flags it after 3× interval |
 | I3d-2 | `make dev` exits when any child exits | `kill` the worker pid → whole recipe ends |
-| I3d-3 | Measure `in:sent` over the window (dry run, nothing stored) | counts recorded in this doc |
+| I3d-3 ✅ | Measure `in:sent` over the window (dry run, nothing stored) | counts recorded in P2 |
 | I3d-4 | `sent` admission rule + owner-sent domain routing | fixture test: cold outbound to `acme.example` routes to Acme; unmatched outbound → `filtered` |
 | I3d-5 | `sent_by_me` on the email contract; triage row and **New…** use the recipient for sent mail (P4) | contract test; a sent unrouted row shows `To:` and prefills no name |
 | I3d-6 ✅ | Scheduler domains are shared senders (P5) | fixture test: an assigned Calendly notice teaches no address and no query term; a notice naming a company still routes by `company_name`; live: the next sync stores no new Calendly mail outside a company match |

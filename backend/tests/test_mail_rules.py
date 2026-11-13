@@ -410,6 +410,32 @@ def test_the_dry_run_counts_by_rule_and_method(index: Index) -> None:
     assert "NOTHING WAS STORED" in text and "10 new jobs for you" in text
 
 
+def test_the_sent_dry_run_says_which_route_would_take_new_sent_mail(index: Index) -> None:
+    raws = {
+        "s1": _raw("s1", sender=ME, to="sam.ortiz@acme.example", subject="hi"),
+        "s2": _raw("s2", sender=ME, to="jordan.ellis@globex.example", subject="following up"),
+        "s3": _raw("s3", sender=ME, to="pal@gmail.com", subject="dinner"),
+        "s4": _raw("s4", sender=ME, to="x@unrelated.example", subject="re", thread="t9"),
+    }
+    gmail = FakeGmail({"in:sent": list(raws)}, raws)
+    report = mail_dryrun.run_sent(
+        gmail,
+        index,
+        SINCE,
+        stored={"s1": {"triage_status": "matched"}},
+        thread_opps={"t9": {3}},
+        workers=2,
+    )
+    assert report.total == 4
+    assert report.stored == {"matched": 1}
+    assert report.new == {
+        "recipient_domain": 1,  # globex.example resembles Globex; no URL stored
+        "none: consumer domains only": 1,
+        "thread (stored)": 1,
+    }
+    assert "NOTHING WAS STORED" in mail_dryrun.render_sent(report, show=0)
+
+
 # ── load_index, against the test database ─────────────────────────────────────
 
 

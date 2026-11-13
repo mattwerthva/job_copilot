@@ -2,6 +2,7 @@
 
     uv run python -m app.mail_dryrun                 # window from the oldest open opportunity
     uv run python -m app.mail_dryrun --show 20       # more sample subjects per bucket
+    uv run python -m app.mail_dryrun --sent          # what `in:sent` would add (I3d-3)
 
 Plan: `requirements/email_calendar_plan.md` I2. Runs the D2 rules as Gmail
 queries, reads `format=metadata` for what they admit (headers, never a body),
@@ -192,12 +193,232 @@ def render(report: Report, index: Index, *, show: int = 10) -> str:
     return "\n".join(out)
 
 
+# ── --sent: what `in:sent` would add (mail_direction_fix.md I3d-3) ────────────
+
+
+def by_recipient_domain(m: Message, index: Index) -> set[int]:
+    """Candidate rung for owner-sent mail, measured before it is built: the
+    opportunities whose company a counterpart's domain resembles
+    (`domain_resembles`), so `acme.example` finds Acme with no stored URL."""
+    found: set[int] = set()
+    for address in m.counterparts:
+        domain = mail_rules.domain_of(address)
+        if not domain or mail_rules.is_platform(domain):
+            continue
+        for company in index.companies:
+            if mail_rules.domain_resembles(domain, company.name):
+                found |= company.opportunity_ids
+    return found
+
+
+@dataclass
+class SentReport:
+    since: datetime
+    total: int = 0
+    #: stored rows' triage_status, for sent mail already in the database.
+    stored: Counter = field(default_factory=Counter)
+    #: for sent mail NOT stored: which route would take it, or why none.
+    new: Counter = field(default_factory=Counter)
+    #: route → open / closed, for the routed new messages.
+    new_open: Counter = field(default_factory=Counter)
+    samples: dict[str, list[Message]] = field(default_factory=lambda: defaultdict(list))
+    seconds: float = 0.0
+
+
+def _no_route_reason(m: Message) -> str:
+    domains = [mail_rules.domain_of(a) for a in m.counterparts]
+    if not domains:
+        return "none: to yourself only"
+    if all(d in mail_rules.CONSUMER_DOMAINS for d in domains):
+        return "none: consumer domains only"
+    if all(mail_rules.is_platform(d) for d in domains):
+        return "none: platforms only"
+    return "none: other domain"
+
+
+def run_sent(
+    gmail, index: Index, since: datetime, stored: dict[str, dict], thread_opps, *, workers: int = 4
+) -> SentReport:
+    """`stored`: external_id → {triage_status}. `thread_opps`: thread id → the
+    opportunities stored, routed messages of that thread sit on."""
+    started = time.monotonic()
+    report = SentReport(since=since)
+    ids = [mid for mid, _ in gmail.message_ids(f"in:sent after:{since:%Y/%m/%d}")]
+    report.total = len(ids)
+    for mid in ids:
+        if mid in stored:
+            report.stored[stored[mid]["triage_status"]] += 1
+    fresh = [mid for mid in ids if mid not in stored]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        messages = [
+            mail_rules.parse_message(r, index.self_addresses)
+            for r in pool.map(gmail.metadata, fresh)
+        ]
+
+    for m in messages:
+        found = mail_rules.match(m, index)
+        route = None
+        if found.opportunity_id is not None:
+            route, oid = f"ladder: {found.method}", found.opportunity_id
+        elif len(opps := thread_opps.get(m.thread_id, set())) == 1:
+            route, oid = "thread (stored)", next(iter(opps))
+        elif cands := by_recipient_domain(m, index):
+            oid = mail_rules._one(cands, index)
+            route = "recipient_domain" if oid is not None else "recipient_domain: ambiguous"
+        elif found.why_unrouted == "ambiguous":
+            route, oid = "ladder: ambiguous", None
+        else:
+            route, oid = _no_route_reason(m), None
+        report.new[route] += 1
+        if oid is not None:
+            closed = index.status.get(oid) in mail_rules.CLOSED_STATUSES
+            report.new_open[f"{route} → {'closed' if closed else 'open'}"] += 1
+        report.samples[route].append(m)
+    report.seconds = time.monotonic() - started
+    return report
+
+
+def render_sent(report: SentReport, *, show: int = 10) -> str:
+    out: list[str] = []
+    w = out.append
+    w(
+        f"\nsent dry run — in:sent since {report.since:%Y-%m-%d}, {report.seconds:.0f}s. "
+        "NOTHING WAS STORED.\n"
+    )
+    stored = sum(report.stored.values())
+    new = sum(report.new.values())
+    w(f"sent in window        {report.total}")
+    w(f"  already stored      {_pct(stored, report.total)}")
+    for status, n in report.stored.most_common():
+        w(f"    {status:18}{n:>5}")
+    w(f"  not stored          {_pct(new, report.total)}")
+    w("\n── not stored: which route would take it ─────────────────")
+    for route, n in sorted(report.new.items()):
+        w(f"  {route:30} {_pct(n, new)}")
+    if report.new_open:
+        w("\n── routed, by the opportunity's state ────────────────────")
+        for key, n in sorted(report.new_open.items()):
+            w(f"  {key:40} {n:>5}")
+    if show:
+        for route, picked in sorted(report.samples.items()):
+            if route.startswith("ladder: ") and route != "ladder: ambiguous":
+                continue
+            w(f"\n── sample: {route} ({len(picked)}) ──")
+            for m in sorted(picked, key=lambda m: m.internal_date or datetime.min, reverse=True)[
+                :show
+            ]:
+                when = f"{m.internal_date:%m-%d}" if m.internal_date else "     "
+                to = ", ".join(sorted({mail_rules.domain_of(a) for a in m.counterparts}))
+                w(f"  {when}  {to[:28]:28}  {m.subject[:80]}")
+    return "\n".join(out)
+
+
+def stored_sent_checks(index: Index) -> str:
+    """Two checks on sent mail already stored, from the database alone.
+
+    Lag: how long a sent message waited to be stored, for mail sent after the
+    first sync (the backfill stored everything late by construction). A lag
+    over one sync interval is a message no rule admitted when it was sent.
+
+    Precision: the candidate recipient-domain rung over stored sent rows,
+    against where they sit. `assigned` is a person's placement, the truth."""
+    from app.db import query
+
+    me = index.self_addresses
+    rows = query(
+        """
+        SELECT external_id, thread_id, from_addr, from_name, to_addrs, subject, is_bulk,
+               labels, opportunity_id, triage_status, occurred_at, created_at,
+               created_at - occurred_at AS lag
+        FROM emails
+        WHERE source = 'gmail' AND 'SENT' = ANY(labels)
+          AND triage_status IN ('matched', 'assigned')
+        """
+    )
+    first_sync = query("SELECT min(created_at) AS at FROM emails WHERE source = 'gmail'")[0]["at"]
+    out = [f"\n── stored sent mail: {len(rows)} rows (matched + assigned) ──"]
+    lag: Counter = Counter()
+    for r in rows:
+        if r["occurred_at"] is None or r["occurred_at"] <= first_sync:
+            continue
+        hours = r["lag"].total_seconds() / 3600
+        lag["≤ 1h" if hours <= 1 else "1h – 1d" if hours <= 24 else "> 1d"] += 1
+    out.append(f"lag, sent after the first sync ({first_sync:%Y-%m-%d}): " + str(dict(lag)))
+
+    verdict: Counter = Counter()
+    for r in rows:
+        everyone = [(r["from_addr"] or "").lower(), *r["to_addrs"]]
+        m = Message(
+            id=r["external_id"],
+            thread_id=r["thread_id"] or r["external_id"],
+            from_addr=(r["from_addr"] or "").lower(),
+            from_name=r["from_name"] or "",
+            counterparts=tuple(dict.fromkeys(a for a in everyone if a and a not in me)),
+            subject=r["subject"] or "",
+            sent_by_me=True,
+        )
+        cands = by_recipient_domain(m, index)
+        oid = mail_rules._one(cands, index) if cands else None
+        if not cands:
+            v = "no candidate"
+        elif oid is None:
+            v = "ambiguous"
+        elif oid == r["opportunity_id"]:
+            v = "agrees"
+        else:
+            v = "DISAGREES"
+        verdict[(r["triage_status"], v)] += 1
+    out.append("recipient_domain rung vs where the row sits:")
+    for (status, v), n in sorted(verdict.items()):
+        out.append(f"  {status:9} {v:14} {n:>5}")
+    return "\n".join(out)
+
+
+def _stored_sent_context() -> tuple[dict[str, dict], dict[str, set[int]]]:
+    from app.db import query
+
+    stored = {
+        r["external_id"]: r
+        for r in query("SELECT external_id, triage_status FROM emails WHERE source = 'gmail'")
+    }
+    thread_opps: dict[str, set[int]] = defaultdict(set)
+    for r in query(
+        "SELECT thread_id, opportunity_id FROM emails WHERE source = 'gmail' "
+        "AND opportunity_id IS NOT NULL AND thread_id IS NOT NULL"
+    ):
+        thread_opps[r["thread_id"]].add(r["opportunity_id"])
+    return stored, thread_opps
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--since", type=datetime.fromisoformat, help="YYYY-MM-DD; default: plan D6")
     parser.add_argument("--show", type=int, default=10, help="sample subjects per bucket (0: none)")
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--sent", action="store_true", help="measure what `in:sent` would add (I3d-3)"
+    )
     args = parser.parse_args(argv)
+
+    if args.sent:
+        try:
+            gmail = Gmail()
+            me = gmail.profile()["emailAddress"]
+            since = args.since or mail_rules.oldest_open_created()
+            if since is None:
+                print("no open opportunities, so no window to read", file=sys.stderr)
+                return 1
+            index = mail_rules.load_index([me])
+            stored, thread_opps = _stored_sent_context()
+            report = run_sent(
+                gmail, index, since.replace(tzinfo=None), stored, thread_opps, workers=args.workers
+            )
+        except (GoogleAuthMissing, GoogleAuthExpired, GoogleAuthFailed) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(render_sent(report, show=args.show))
+        print(stored_sent_checks(index))
+        return 0
 
     try:
         gmail = Gmail()

@@ -324,7 +324,7 @@ match — that is the case one column cannot represent; a relay address is not.
 | I3d-5 | `sent_by_me` on the email contract; triage row and **New…** use the recipient for sent mail (P4) | contract test; a sent unrouted row shows `To:` and prefills no name |
 | I3d-6 ✅ | Scheduler domains are shared senders (P5) | fixture test: an assigned Calendly notice teaches no address and no query term; a notice naming a company still routes by `company_name`; live: the next sync stores no new Calendly mail outside a company match |
 | I5-1 ✅ | Ledger `last_inbound` / `last_outbound`; `days_quiet` from inbound | unit test: outbound after inbound leaves `days_quiet` unchanged; chat keeps the combined `last_contact`, golden file unchanged (decided 2026-11-19, below) |
-| I5-2 | `list_opportunities` direction fields + `ball_in_court` | tool schema test; live run on the original question |
+| I5-2 ✅ | `list_opportunities` direction fields + `ball_in_court` | tool schema test; filter and value one SQL expression; the live run is I5-5's acceptance, after the prompt line |
 | I5-3 | `list_emails` / `get_email` | tool tests; live run reads a thread |
 | I5-4 | `_LAST_ACTIVITY` inbound-only for follow-ups | test: sent mail after "done" does not re-arm |
 | I5-5 | One prompt line on whose turn it is | live run on the original question no longer suggests the follow-up |
@@ -354,6 +354,10 @@ exactly this definition.
 - Is I3d-2 (`make dev` exits when a child dies) still worth it once I3d-0 and
   I3d-1 land? A loop that survives outages plus a visible staleness flag may
   be enough; decide after living with both.
-- Does `ball_in_court` belong in the ledger, or should the model derive it
-  from the two dates? Computing it in SQL is consistent with `days_quiet`; it
-  is also one more field to keep in sync with chat's rendering.
+- ~~Does `ball_in_court` belong in the ledger, or should the model derive it
+  from the two dates?~~ In the ledger SQL (I5-2), for the reason `days_quiet`
+  is: `list_opportunities` filters on it, and a filter and a reported value
+  computed in two places can disagree. Chat does not render it (it keeps the
+  combined column, I5-1), so there is nothing to keep in sync there.
+  Measured at the switch: 17 of the 56 open roles quiet a week or more were
+  waiting on the employer's reply.

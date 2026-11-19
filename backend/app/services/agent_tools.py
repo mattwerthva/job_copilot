@@ -137,6 +137,7 @@ class ListOpportunitiesInput(_Input):
     min_days_quiet: int | None = Field(default=None, ge=0)
     has_contact: bool | None = None
     company: str | None = Field(default=None, min_length=1)
+    ball_in_court: Literal["us", "them"] | None = None
 
 
 def list_opportunities(args: ListOpportunitiesInput) -> dict:
@@ -151,6 +152,7 @@ def list_opportunities(args: ListOpportunitiesInput) -> dict:
         min_days_quiet=args.min_days_quiet,
         has_contact=args.has_contact,
         company=args.company,
+        ball_in_court=args.ball_in_court,
     )
     return {
         "as_of": _iso(ledger.today()),
@@ -162,8 +164,10 @@ def list_opportunities(args: ListOpportunitiesInput) -> dict:
                 "job_title": row["job_title"],
                 "status": row["status"],
                 "excitement": row["excitement"],
-                "last_contact": _iso(row["last_contact"]),
+                "last_inbound": _iso(row["last_inbound"]),
+                "last_outbound": _iso(row["last_outbound"]),
                 "days_quiet": row["days_quiet"],
+                "ball_in_court": row["ball_in_court"],
                 "has_contact": row["last_contact"] is not None,
                 "note_count": row["note_count"],
             }
@@ -461,9 +465,13 @@ def _registry() -> dict[str, Tool]:
                 "List the job opportunities in the pipeline, one row each, with how long "
                 "each has been quiet. Call this first when a question is about the "
                 "pipeline as a whole, or to find an opportunity's id. Open stages only "
-                "unless include_closed is set. Quiet = days since the last conversation "
-                "or email, or since the row was created if there has been none; a "
-                f"status change is not contact. Stages: {_status_guide()}."
+                "unless include_closed is set. last_inbound = the employer's newest "
+                "conversation or email; last_outbound = the newest email the user sent. "
+                "days_quiet = days since last_inbound (or since the row was created if "
+                "the employer never spoke); the user's own emails do not reset it, and a "
+                "status change is not contact. ball_in_court = 'them' when the user's "
+                "email is newer than anything the employer said (waiting on their reply), "
+                f"else 'us'. Stages: {_status_guide()}."
             ),
             input_schema=_schema(
                 {
@@ -484,6 +492,15 @@ def _registry() -> dict[str, Tool]:
                     "has_contact": {
                         "type": "boolean",
                         "description": "true: someone has been in touch; false: never.",
+                    },
+                    "ball_in_court": {
+                        "type": "string",
+                        "enum": ["us", "them"],
+                        "description": (
+                            "Only rows where it is this side's turn: 'them' = the user "
+                            "wrote last and is waiting; 'us' = the employer spoke last, "
+                            "or nobody has."
+                        ),
                     },
                     "company": {
                         "type": "string",

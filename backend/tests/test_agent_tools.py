@@ -172,7 +172,9 @@ def test_list_defaults_to_open_stages_with_days_quiet(monkeypatch: pytest.Monkey
     result = _call("list_opportunities", {})
     ids = [row["opportunity_id"] for row in result["opportunities"]]
     assert ids == [talking] and closed not in ids
-    assert result["opportunities"][0]["last_contact"] == "2026-08-04"
+    row = result["opportunities"][0]
+    assert row["last_inbound"] == "2026-08-04" and row["last_outbound"] is None
+    assert row["ball_in_court"] == "us"
     assert result["as_of"] == "2026-08-16"
 
     everything = _call("list_opportunities", {"include_closed": True})
@@ -238,6 +240,36 @@ def test_the_owners_own_mail_does_not_reset_days_quiet() -> None:
 
     quiet = {r["id"] for r in ledger.load(min_days_quiet=7)}
     assert {nudged, cold} <= quiet
+
+
+def test_ball_in_court_says_whose_turn_it_is_and_filters_on_the_same_rule() -> None:
+    """`them` only when the user's mail is newer than anything the employer
+    said. The filter and the reported value are one SQL expression."""
+    waiting = _opportunity("Acme", status="screening")  # we wrote last
+    replied = _opportunity("Globex", status="screening")  # they answered
+    cold = _opportunity("Initech", status="applied")  # we wrote, never answered
+    silent = _opportunity("Northwind", status="bookmark")  # nobody, ever
+    for opp, days_ago, labels in (
+        (waiting, 5, ["INBOX"]),
+        (waiting, 1, ["SENT"]),
+        (replied, 5, ["SENT"]),
+        (replied, 1, ["INBOX"]),
+        (cold, 3, ["SENT"]),
+    ):
+        db.execute(
+            "INSERT INTO emails (opportunity_id, subject, occurred_at, labels) "
+            "VALUES (%s, 'hi', current_date - %s, %s)",
+            (opp, days_ago, labels),
+        )
+
+    result = _call("list_opportunities", {})
+    turn = {r["opportunity_id"]: r["ball_in_court"] for r in result["opportunities"]}
+    assert turn == {waiting: "them", replied: "us", cold: "them", silent: "us"}
+
+    theirs = _call("list_opportunities", {"ball_in_court": "them"})["opportunities"]
+    assert {r["opportunity_id"] for r in theirs} == {waiting, cold}
+    ours = _call("list_opportunities", {"ball_in_court": "us", "min_days_quiet": 0})
+    assert {r["opportunity_id"] for r in ours["opportunities"]} == {replied, silent}
 
 
 def test_company_narrows_by_name_substring_and_composes_with_stages() -> None:

@@ -28,6 +28,14 @@ _LAST_INBOUND = "max(c.occurred_at) FILTER (WHERE c.inbound)"
 #: rendered date use.
 _DAYS_QUIET = f"current_date - coalesce({_LAST_INBOUND}, o.created_at)::date"
 
+_LAST_OUTBOUND = "max(c.occurred_at) FILTER (WHERE NOT c.inbound)"
+
+#: Whose turn it is. `them`: the owner's mail is the newest contact, so the
+#: employer owes the reply. `us`: the employer spoke last, or nobody has.
+_BALL_IN_COURT = (
+    f"CASE WHEN {_LAST_OUTBOUND} > coalesce({_LAST_INBOUND}, '-infinity') THEN 'them' ELSE 'us' END"
+)
+
 
 def load(
     opportunity_ids: Sequence[int] = (),
@@ -37,6 +45,7 @@ def load(
     min_days_quiet: int | None = None,
     has_contact: bool | None = None,
     company: str | None = None,
+    ball_in_court: str | None = None,
 ) -> list[dict]:
     """One row per pipeline opportunity in scope, with its contact dates.
 
@@ -65,6 +74,10 @@ def load(
     nudges do not make a role look active. It is computed in SQL so the
     `min_days_quiet` filter and the reported number cannot disagree.
     `has_contact` is either direction.
+
+    BALL IN COURT is `them` when the owner's mail is newer than anything the
+    employer said, else `us`. In SQL for the same reason as days quiet: the
+    `ball_in_court` filter and the reported value are one expression.
 
     The keyword filters exist for the agent's `list_opportunities` tool and are
     evaluated by the database, not by a model scanning rows. Chat passes none of
@@ -98,6 +111,9 @@ def load(
         params["min_days_quiet"] = min_days_quiet
     if has_contact is not None:
         having.append("max(c.occurred_at) IS " + ("NOT NULL" if has_contact else "NULL"))
+    if ball_in_court is not None:
+        having.append(f"{_BALL_IN_COURT} = %(ball_in_court)s")
+        params["ball_in_court"] = ball_in_court
     having_sql = f"HAVING {' AND '.join(having)}" if having else ""
 
     return query(
@@ -114,7 +130,8 @@ def load(
                min(c.occurred_at) AS first_contact,
                max(c.occurred_at) AS last_contact,
                {_LAST_INBOUND} AS last_inbound,
-               max(c.occurred_at) FILTER (WHERE NOT c.inbound) AS last_outbound,
+               {_LAST_OUTBOUND} AS last_outbound,
+               {_BALL_IN_COURT} AS ball_in_court,
                {_DAYS_QUIET} AS days_quiet,
                (SELECT count(*) FROM notes n
                 WHERE n.opportunity_id = o.id AND n.dismissed_at IS NULL) AS note_count

@@ -229,7 +229,8 @@ the processing pipeline — reasoning and the task-queue design in
   - ⬜ I4 — calendar events
   - 🔶 I5 — agent read tools for mail and upcoming meetings, **direction-aware**:
     ledger splits last inbound / last outbound and `days_quiet` counts from
-    inbound (I5-1 ✅; chat keeps a combined column); suggestions re-arm on
+    inbound (I5-1 ✅; chat keeps a combined column); `list_opportunities`
+    returns both dates and `ball_in_court` (I5-2 ✅); suggestions re-arm on
     inbound only
     ([`mail_direction_fix.md`](./mail_direction_fix.md) P3)
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the

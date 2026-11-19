@@ -151,6 +151,17 @@ included. Today the cold outbound case heals itself once the address is
 known; with the tombstone it would be lost for good. Whatever I3d-4 becomes,
 unmatched sent mail must not be tombstoned.
 
+**Decision: I3d-4 deferred (2026-11-19).** It would admit nothing today, and
+the late storage it targets came from outages, which I3d-0 (the loop survives
+them) and I3d-1 (a visible staleness flag) address directly. Direction-aware
+tools (I5) do not depend on it: they read the `SENT` label on mail that is
+already stored.
+
+**Trigger:** a re-run of `make mail-dryrun ARGS="--sent"` reports sent mail
+*not stored* while syncs are healthy, or the sweep (Commit 3) suggests a
+follow-up the owner already sent. If it is built, unmatched sent mail is left
+unstored, so the next sync reads it again, rather than tombstoned.
+
 ### P3 — the agent cannot tell its owner's mail from the employer's
 
 `ledger.load` builds `last_contact` from `notes ∪ emails` with no direction.
@@ -175,6 +186,14 @@ weigh information its tools never return.
    golden-file test (`tests/test_chat.py`) pins the rendered ledger, so either
    chat keeps a combined column or the golden file is regenerated in the same
    commit, on purpose.
+   *Decided 2026-11-19: chat keeps the combined column.* `ledger.load` returns
+   `last_contact` over both directions beside the two new dates, so
+   `build_context` and its golden file are unchanged and Phase D's freeze
+   holds. The cost: corpus chat stays direction-blind ("days since contact"
+   still moves on the owner's mail) until Phase D resumes and can take the
+   change on purpose. Measured at the switch: 10 of 50 open roles had the
+   owner's mail as their newest contact; 5 changed `days_quiet`, by 2 to 43
+   days.
 2. **`list_opportunities`:** return both dates, plus `ball_in_court`:
    `them` when `last_outbound > last_inbound`, else `us`. Computed in SQL so a
    filter and the reported value cannot disagree — the reason `days_quiet` is
@@ -301,10 +320,10 @@ match — that is the case one column cannot represent; a relay address is not.
 | I3d-1 | Sync staleness on the Mail page | stop the worker, page flags it after 3× interval |
 | I3d-2 | `make dev` exits when any child exits | `kill` the worker pid → whole recipe ends |
 | I3d-3 ✅ | Measure `in:sent` over the window (dry run, nothing stored) | counts recorded in P2 |
-| I3d-4 | `sent` admission rule + owner-sent domain routing | fixture test: cold outbound to `acme.example` routes to Acme; unmatched outbound → `filtered` |
+| I3d-4 ⏸ | `sent` admission rule + owner-sent domain routing — deferred on I3d-3's numbers, trigger in P2 | fixture test: cold outbound to `acme.example` routes to Acme; unmatched outbound is not stored |
 | I3d-5 | `sent_by_me` on the email contract; triage row and **New…** use the recipient for sent mail (P4) | contract test; a sent unrouted row shows `To:` and prefills no name |
 | I3d-6 ✅ | Scheduler domains are shared senders (P5) | fixture test: an assigned Calendly notice teaches no address and no query term; a notice naming a company still routes by `company_name`; live: the next sync stores no new Calendly mail outside a company match |
-| I5-1 | Ledger `last_inbound` / `last_outbound`; `days_quiet` from inbound | unit test: outbound after inbound leaves `days_quiet` unchanged; chat golden file decided explicitly |
+| I5-1 ✅ | Ledger `last_inbound` / `last_outbound`; `days_quiet` from inbound | unit test: outbound after inbound leaves `days_quiet` unchanged; chat keeps the combined `last_contact`, golden file unchanged (decided 2026-11-19, below) |
 | I5-2 | `list_opportunities` direction fields + `ball_in_court` | tool schema test; live run on the original question |
 | I5-3 | `list_emails` / `get_email` | tool tests; live run reads a thread |
 | I5-4 | `_LAST_ACTIVITY` inbound-only for follow-ups | test: sent mail after "done" does not re-arm |

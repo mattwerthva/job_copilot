@@ -219,16 +219,18 @@ the processing pipeline — reasoning and the task-queue design in
       domain; triage shows the recipient of sent mail. `make dev` logs to
       `logs/` ✅; loop survives a DB outage (I3d-0) ✅; a scheduler's
       address is never learned as a person's (I3d-6, P5) ✅; `in:sent`
-      measured (I3d-3): 0 of 273 missing today ✅
+      measured (I3d-3): 0 of 273 missing today ✅, so the `sent` admission
+      rule is deferred with a trigger (I3d-4 ⏸)
       ([`mail_direction_fix.md`](./mail_direction_fix.md))
     - 🔶 I3e — merge a duplicate opportunity into the keeper (every child
       table re-pointed, fill-when-empty fields, folder mapping carried over);
       warn at create time when the company + POC already has an open role
       ([`opportunity_merge.md`](./opportunity_merge.md))
   - ⬜ I4 — calendar events
-  - ⬜ I5 — agent read tools for mail and upcoming meetings, **direction-aware**:
+  - 🔶 I5 — agent read tools for mail and upcoming meetings, **direction-aware**:
     ledger splits last inbound / last outbound and `days_quiet` counts from
-    inbound; suggestions re-arm on inbound only
+    inbound (I5-1 ✅; chat keeps a combined column); suggestions re-arm on
+    inbound only
     ([`mail_direction_fix.md`](./mail_direction_fix.md) P3)
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
   endpoint a person's approval calls, on its own send-capable token. After

@@ -18,10 +18,15 @@ from datetime import date
 
 from app.db import query, query_one
 
+#: The employer's side of the record: notes, and mail the owner did not send.
+_LAST_INBOUND = "max(c.occurred_at) FILTER (WHERE c.inbound)"
+
 #: Days since the employer last spoke — or since the row was created, if never.
+#: The owner's own mail does not count: a follow-up sent yesterday leaves the
+#: employer exactly as silent as before (`mail_direction_fix.md` P3).
 #: `::date` casts in the session timezone, the same one `today()` and every
 #: rendered date use.
-_DAYS_QUIET = "current_date - coalesce(max(c.occurred_at), o.created_at)::date"
+_DAYS_QUIET = f"current_date - coalesce({_LAST_INBOUND}, o.created_at)::date"
 
 
 def load(
@@ -46,10 +51,20 @@ def load(
     A follow-up is owed on the employer's silence, so status changes are left
     out on purpose.
 
-    DAYS QUIET counts from the last contact, or from `created_at` when there has
-    been none — so a bookmark nobody ever answered still ages, rather than being
-    either "never quiet" or infinitely stale. It is computed in SQL so the
+    DIRECTION. Mail carrying Gmail's `SENT` label is OUTBOUND, the owner
+    speaking; every other contact is INBOUND. Notes count as inbound: a meeting
+    is the employer in the room. A hand-entered email has no labels and counts
+    as inbound, which is what it did before direction existed. Each row has
+    `last_inbound` and `last_outbound`, plus `last_contact` / `first_contact`
+    over both, which chat's ledger table renders unchanged (its golden file is
+    pinned, and Phase D needs `build_context` frozen).
+
+    DAYS QUIET counts from the last INBOUND contact, or from `created_at` when
+    there has been none — so a bookmark nobody ever answered still ages, rather
+    than being either "never quiet" or infinitely stale, and five unanswered
+    nudges do not make a role look active. It is computed in SQL so the
     `min_days_quiet` filter and the reported number cannot disagree.
+    `has_contact` is either direction.
 
     The keyword filters exist for the agent's `list_opportunities` tool and are
     evaluated by the database, not by a model scanning rows. Chat passes none of
@@ -88,16 +103,18 @@ def load(
     return query(
         f"""
         WITH contact AS (
-            SELECT opportunity_id, occurred_at FROM notes
+            SELECT opportunity_id, occurred_at, true AS inbound FROM notes
             WHERE dismissed_at IS NULL AND opportunity_id IS NOT NULL
             UNION ALL
-            SELECT opportunity_id, occurred_at FROM emails
+            SELECT opportunity_id, occurred_at, NOT ('SENT' = ANY(labels)) FROM emails
             WHERE opportunity_id IS NOT NULL
         )
         SELECT o.id, co.name AS company, o.job_title, o.status, o.excitement,
                o.work_mode, o.salary, o.created_at,
                min(c.occurred_at) AS first_contact,
                max(c.occurred_at) AS last_contact,
+               {_LAST_INBOUND} AS last_inbound,
+               max(c.occurred_at) FILTER (WHERE NOT c.inbound) AS last_outbound,
                {_DAYS_QUIET} AS days_quiet,
                (SELECT count(*) FROM notes n
                 WHERE n.opportunity_id = o.id AND n.dismissed_at IS NULL) AS note_count

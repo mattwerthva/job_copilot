@@ -11,7 +11,7 @@ and nothing the model reads hard-codes a status meaning.
 
 import json
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
@@ -199,6 +199,45 @@ def test_quiet_counts_from_creation_when_nobody_ever_replied() -> None:
     assert [r["opportunity_id"] for r in quiet] == [never]
     contacted = _call("list_opportunities", {"has_contact": True})["opportunities"]
     assert [r["opportunity_id"] for r in contacted] == [recent]
+
+
+def test_the_owners_own_mail_does_not_reset_days_quiet() -> None:
+    """`mail_direction_fix.md` P3: the agent suggested a follow-up the owner had
+    sent the day before. Quiet is the EMPLOYER's silence, so mail carrying
+    Gmail's SENT label is outbound and leaves `days_quiet` where it was."""
+    nudged = _opportunity("Acme", status="screening")
+    db.execute(
+        "INSERT INTO notes (opportunity_id, title, occurred_at) "
+        "VALUES (%s, 'call', current_date - 10)",
+        (nudged,),
+    )
+    cold = _opportunity("Globex", status="applied")
+    db.execute("UPDATE opportunities SET created_at = current_date - 30 WHERE id = %s", (cold,))
+    for opp, days_ago, labels in (
+        (nudged, 1, ["SENT"]),  # the follow-up, after the call
+        (cold, 3, ["SENT"]),  # a cold outbound nobody answered
+        (cold, 20, ["INBOX"]),  # an inbound message, before it
+    ):
+        db.execute(
+            "INSERT INTO emails (opportunity_id, subject, occurred_at, labels) "
+            "VALUES (%s, 'hi', current_date - %s, %s)",
+            (opp, days_ago, labels),
+        )
+
+    rows = {r["id"]: r for r in ledger.load()}
+    today = ledger.today()
+
+    assert rows[nudged]["days_quiet"] == 10
+    assert rows[nudged]["last_inbound"].date() == today - timedelta(days=10)
+    assert rows[nudged]["last_outbound"].date() == today - timedelta(days=1)
+    # Chat's column is unchanged: it still means either direction.
+    assert rows[nudged]["last_contact"] == rows[nudged]["last_outbound"]
+
+    assert rows[cold]["days_quiet"] == 20
+    assert rows[cold]["last_outbound"].date() == today - timedelta(days=3)
+
+    quiet = {r["id"] for r in ledger.load(min_days_quiet=7)}
+    assert {nudged, cold} <= quiet
 
 
 def test_company_narrows_by_name_substring_and_composes_with_stages() -> None:

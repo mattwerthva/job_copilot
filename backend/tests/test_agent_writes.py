@@ -209,6 +209,47 @@ def test_a_dismissal_holds_until_something_new_happens() -> None:
     assert after_news["outcome"] == "filed"
 
 
+def _email(opp: int, labels: list[str]) -> None:
+    """Dated now, so it is after any decision the test just made."""
+    db.execute(
+        "INSERT INTO emails (opportunity_id, subject, occurred_at, labels) "
+        "VALUES (%s, 'hi', now(), %s)",
+        (opp, labels),
+    )
+
+
+def test_a_follow_up_re_arms_on_the_employers_side_only() -> None:
+    """`mail_direction_fix.md` P3b: mark "follow up" done, send it, and the
+    sent message itself must not be the news that files it again."""
+    opp, _ = _acme()
+    _, filed = _write("suggest_action", _follow_up(opp))
+    suggestions.accept(filed["suggestion_id"])
+
+    _email(opp, ["SENT"])  # the follow-up itself
+    db.execute(
+        "INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at) "
+        "VALUES (%s, 'screening', 'interviewing', now())",
+        (opp,),
+    )  # the owner's bookkeeping
+    _, again = _write("suggest_action", _follow_up(opp))
+    assert again["outcome"] == "skipped" and again["reason"] == "resolved_recently"
+
+    _email(opp, ["INBOX"])  # the employer answers
+    _, after_reply = _write("suggest_action", _follow_up(opp))
+    assert after_reply["outcome"] == "filed"
+
+
+def test_other_kinds_still_re_arm_on_any_activity() -> None:
+    opp, _ = _acme()
+    prep = {**_follow_up(opp), "kind": "prep", "title": "Prepare for the onsite"}
+    _, filed = _write("suggest_action", prep)
+    suggestions.dismiss(filed["suggestion_id"])
+
+    _email(opp, ["SENT"])
+    _, again = _write("suggest_action", prep)
+    assert again["outcome"] == "filed"
+
+
 def test_evidence_is_checked_against_this_opportunitys_notes() -> None:
     opp, note = _acme()
     other = _opportunity("Globex", status="applied")

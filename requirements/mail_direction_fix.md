@@ -211,6 +211,12 @@ sent message itself makes the suggestion eligible again. For a follow-up
 suggestion, only inbound activity should re-arm it. Fix alongside P3, from the
 same direction column.
 
+*As built (I5-4):* a `follow_up` re-arms on notes and on mail without the
+`SENT` label. Status changes are left out too: they are the owner's
+bookkeeping, the same reason the ledger excludes them from quiet. `prep` and
+`status_change` suggestions keep the broad rule, since news of any kind can
+make them right again.
+
 ### P4 — triage shows the owner as the counterpart on mail they sent
 
 Found after the restart: the only unrouted row was a message the owner sent.
@@ -326,7 +332,7 @@ match — that is the case one column cannot represent; a relay address is not.
 | I5-1 ✅ | Ledger `last_inbound` / `last_outbound`; `days_quiet` from inbound | unit test: outbound after inbound leaves `days_quiet` unchanged; chat keeps the combined `last_contact`, golden file unchanged (decided 2026-11-19, below) |
 | I5-2 ✅ | `list_opportunities` direction fields + `ball_in_court` | tool schema test; filter and value one SQL expression; the live run is I5-5's acceptance, after the prompt line |
 | I5-3 | `list_emails` / `get_email` | tool tests; live run reads a thread |
-| I5-4 | `_LAST_ACTIVITY` inbound-only for follow-ups | test: sent mail after "done" does not re-arm |
+| I5-4 ✅ | Last activity inbound-only for follow-ups (`suggestions._last_activity`) | test: sent mail or a status change after "done" does not re-arm; a reply does; `prep` still re-arms on any activity |
 | I5-5 | One prompt line on whose turn it is | live run on the original question no longer suggests the follow-up |
 
 Order: 0 first (nothing else can be observed with the worker dead); I3d before

@@ -20,6 +20,11 @@ follow-up lands every morning and the list stops being read:
                         new happens on the opportunity: a note, an email or a
                         status change dated after the decision. "Follow up"
                         dismissed today may be right again after the next call.
+                        A FOLLOW-UP re-arms only on the employer's side — a
+                        note or mail the owner did not send. Marking "follow up
+                        with Sam" done and then sending it must not make the
+                        sent message itself the news that re-files it
+                        (`mail_direction_fix.md` P3b).
   * MATCHES_CURRENT   — a status change to the status it already has.
 
 And two that are errors, not skips, because the agent got something wrong and
@@ -94,24 +99,36 @@ def _check_evidence(opportunity_id: int, evidence: list[SuggestionEvidence]) -> 
 #: when it entered the tracker or when it took place, whichever is later — a
 #: future-dated meeting is news when it is scheduled. `updated_at` is
 #: deliberately not used: it moves on every embedding and extraction stamp.
-_LAST_ACTIVITY = """
+#: `greatest` ignores NULLs, so a dropped term below is simply absent.
+def _last_activity(inbound_only: bool) -> str:
+    """With `inbound_only`, the employer's side alone: notes, and mail without
+    Gmail's SENT label. The owner's sent mail and status changes (the owner's
+    bookkeeping) are left out — the ledger's definition of quiet."""
+    sent = "AND NOT ('SENT' = ANY(labels))" if inbound_only else ""
+    status = (
+        "NULL"
+        if inbound_only
+        else "(SELECT max(changed_at) FROM status_changes WHERE opportunity_id = %(opp)s)"
+    )
+    return f"""
     SELECT greatest(
         (SELECT max(greatest(created_at, coalesce(occurred_at, created_at)))
            FROM notes WHERE opportunity_id = %(opp)s AND dismissed_at IS NULL),
         (SELECT max(greatest(created_at, coalesce(occurred_at, created_at)))
-           FROM emails WHERE opportunity_id = %(opp)s),
-        (SELECT max(changed_at) FROM status_changes WHERE opportunity_id = %(opp)s)
+           FROM emails WHERE opportunity_id = %(opp)s {sent}),
+        {status}
     ) AS at
 """
 
 
-def _resolved_since_last_activity(opportunity_id: int, key: str) -> bool:
+def _resolved_since_last_activity(opportunity_id: int, kind: SuggestionKind, key: str) -> bool:
+    activity = _last_activity(inbound_only=kind is SuggestionKind.FOLLOW_UP)
     row = query_one(
         f"""
         SELECT 1 FROM agent_suggestions s
         WHERE s.opportunity_id = %(opp)s AND s.dedup_key = %(key)s
           AND s.status <> 'pending'
-          AND s.resolved_at >= coalesce(({_LAST_ACTIVITY}), '-infinity'::timestamptz)
+          AND s.resolved_at >= coalesce(({activity}), '-infinity'::timestamptz)
         LIMIT 1
         """,
         {"opp": opportunity_id, "key": key},
@@ -153,7 +170,7 @@ def suggest(
     _check_evidence(opportunity_id, evidence)
 
     key = dedup_key(kind, to_status)
-    if _resolved_since_last_activity(opportunity_id, key):
+    if _resolved_since_last_activity(opportunity_id, kind, key):
         return {"outcome": "skipped", "reason": SuggestionSkipReason.RESOLVED_RECENTLY}
 
     try:

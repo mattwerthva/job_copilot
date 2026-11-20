@@ -265,6 +265,8 @@ def test_ball_in_court_says_whose_turn_it_is_and_filters_on_the_same_rule() -> N
     result = _call("list_opportunities", {})
     turn = {r["opportunity_id"]: r["ball_in_court"] for r in result["opportunities"]}
     assert turn == {waiting: "them", replied: "us", cold: "them", silent: "us"}
+    since = {r["opportunity_id"]: r["days_since_outbound"] for r in result["opportunities"]}
+    assert since == {waiting: 1, replied: 5, cold: 3, silent: None}
 
     theirs = _call("list_opportunities", {"ball_in_court": "them"})["opportunities"]
     assert {r["opportunity_id"] for r in theirs} == {waiting, cold}

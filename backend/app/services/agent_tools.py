@@ -167,6 +167,7 @@ def list_opportunities(args: ListOpportunitiesInput) -> dict:
                 "last_inbound": _iso(row["last_inbound"]),
                 "last_outbound": _iso(row["last_outbound"]),
                 "days_quiet": row["days_quiet"],
+                "days_since_outbound": row["days_since_outbound"],
                 "ball_in_court": row["ball_in_court"],
                 "has_contact": row["last_contact"] is not None,
                 "note_count": row["note_count"],
@@ -471,7 +472,8 @@ def _registry() -> dict[str, Tool]:
                 "the employer never spoke); the user's own emails do not reset it, and a "
                 "status change is not contact. ball_in_court = 'them' when the user's "
                 "email is newer than anything the employer said (waiting on their reply), "
-                f"else 'us'. Stages: {_status_guide()}."
+                "else 'us'. days_since_outbound = days since last_outbound. "
+                f"Stages: {_status_guide()}."
             ),
             input_schema=_schema(
                 {

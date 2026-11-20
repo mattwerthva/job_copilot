@@ -203,6 +203,24 @@ weigh information its tools never return.
 4. **Prompt, last and small:** "when the last message is yours, a follow-up is
    not yet owed — say when one will be."
 
+   *As built (I5-5):* that line is too absolute — an email the owner sent two
+   weeks ago with no answer does deserve a nudge. So `list_opportunities` also
+   returns `days_since_outbound` (computed in SQL, so the model never
+   subtracts dates), and the line says: when `ball_in_court` is `them`, judge
+   the follow-up by `days_since_outbound`, not `days_quiet`, and if the owner
+   wrote recently, say when a nudge would be due.
+
+   *Live run (agent run 8, 2026-11-19, the original question):* completed in 5
+   model calls, 46s; read the list, 4 opportunities and 4 note summaries.
+   It filed 2 follow-ups, both where the owner's last email was 9 and 11 days
+   old, and each rationale names that email and its age — the model now
+   reasons from the direction it could not see before. It also tried the §1
+   opportunity again, and the suggestion gate refused it `resolved_recently`
+   (I5-4): that follow-up was marked done and nothing inbound has arrived.
+   The literal acceptance case — a follow-up sent the day before — has no
+   live instance today (0 open roles with outbound under 7 days and
+   `days_quiet` ≥ 7); the unit tests cover it.
+
 ### P3b — suggestions re-arm on the owner's own mail
 
 `suggestions._LAST_ACTIVITY` counts any email after a decision as "something
@@ -333,7 +351,7 @@ match — that is the case one column cannot represent; a relay address is not.
 | I5-2 ✅ | `list_opportunities` direction fields + `ball_in_court` | tool schema test; filter and value one SQL expression; the live run is I5-5's acceptance, after the prompt line |
 | I5-3 | `list_emails` / `get_email` | tool tests; live run reads a thread |
 | I5-4 ✅ | Last activity inbound-only for follow-ups (`suggestions._last_activity`) | test: sent mail or a status change after "done" does not re-arm; a reply does; `prep` still re-arms on any activity |
-| I5-5 | One prompt line on whose turn it is | live run on the original question no longer suggests the follow-up |
+| I5-5 ✅ | One prompt line on whose turn it is, plus `days_since_outbound` | live run on the original question no longer suggests the follow-up (run 8, below) |
 
 Order: 0 first (nothing else can be observed with the worker dead); I3d before
 I5, because direction-aware tools over mail that was never ingested would still

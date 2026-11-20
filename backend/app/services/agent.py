@@ -63,6 +63,10 @@ tracker does not answer something, say so rather than guessing, and do not \
 infer a fact from the absence of one. Dates in the tracker are relative to the \
 as_of date list_opportunities reports.
 
+Before suggesting a follow-up, check whose turn it is. When ball_in_court is \
+them, the person wrote last: judge the follow-up by days_since_outbound, not \
+days_quiet, and if they wrote recently, say when a nudge would be due instead.
+
 You cannot change the tracker. When you hold them, two tools put something in \
 front of the person instead: propose_field_change for a field value a \
 conversation states, and suggest_action for something they should do. Both wait \

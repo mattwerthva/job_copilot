@@ -30,6 +30,10 @@ _DAYS_QUIET = f"current_date - coalesce({_LAST_INBOUND}, o.created_at)::date"
 
 _LAST_OUTBOUND = "max(c.occurred_at) FILTER (WHERE NOT c.inbound)"
 
+#: Days since the owner last wrote; NULL if they never have. Rendered rather
+#: than left for the model to subtract, for the reason `days_quiet` is.
+_DAYS_SINCE_OUTBOUND = f"current_date - ({_LAST_OUTBOUND})::date"
+
 #: Whose turn it is. `them`: the owner's mail is the newest contact, so the
 #: employer owes the reply. `us`: the employer spoke last, or nobody has.
 _BALL_IN_COURT = (
@@ -78,6 +82,8 @@ def load(
     BALL IN COURT is `them` when the owner's mail is newer than anything the
     employer said, else `us`. In SQL for the same reason as days quiet: the
     `ball_in_court` filter and the reported value are one expression.
+    DAYS SINCE OUTBOUND is how long the owner has waited on a reply, the
+    number a follow-up should be judged by when the ball is in their court.
 
     The keyword filters exist for the agent's `list_opportunities` tool and are
     evaluated by the database, not by a model scanning rows. Chat passes none of
@@ -131,6 +137,7 @@ def load(
                max(c.occurred_at) AS last_contact,
                {_LAST_INBOUND} AS last_inbound,
                {_LAST_OUTBOUND} AS last_outbound,
+               {_DAYS_SINCE_OUTBOUND} AS days_since_outbound,
                {_BALL_IN_COURT} AS ball_in_court,
                {_DAYS_QUIET} AS days_quiet,
                (SELECT count(*) FROM notes n

@@ -231,7 +231,8 @@ the processing pipeline — reasoning and the task-queue design in
     ledger splits last inbound / last outbound and `days_quiet` counts from
     inbound (I5-1 ✅; chat keeps a combined column); `list_opportunities`
     returns both dates and `ball_in_court` (I5-2 ✅); follow-up suggestions
-    re-arm on inbound only (I5-4 ✅)
+    re-arm on inbound only (I5-4 ✅); the prompt judges a follow-up by
+    `days_since_outbound` when it is the employer's turn (I5-5 ✅)
     ([`mail_direction_fix.md`](./mail_direction_fix.md) P3)
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
   endpoint a person's approval calls, on its own send-capable token. After

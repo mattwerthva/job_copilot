@@ -36,15 +36,21 @@ yields a multi-line value.)
 ## Where the file goes — outside this repo
 
 ```bash
-OUT="../../job_copilot_learning/corpus_status_$(date +%Y_%m_%d).md"
+DIR="../../job_copilot_learning/corpus_stats"
+mkdir -p "$DIR"
+OUT="$DIR/corpus_status_$(date +%Y_%m_%d).md"
 ```
 
-That resolves to the sibling `job_copilot_learning/` folder in the parent
-workspace, **which has no remote**. It is not a filing preference. These numbers
-are a census of a real job search: how many employers went to `not_selected`,
-how many are `interviewing` right now. Aggregate counts of real pipeline state
-belong with the private material, not in a repo that is shared — same boundary
-the root `CLAUDE.md` draws for names and companies.
+That is `corpus_stats/` inside the sibling `job_copilot_learning/` folder in the
+parent workspace, **which has no remote**. The subfolder keeps generated census
+output from crowding the hand-written notes beside it, and `mkdir -p` means a
+machine that has never run this does not fail on a missing directory.
+
+Writing outside the repo is not a filing preference. These numbers are a census
+of a real job search: how many employers went to `not_selected`, how many are
+`interviewing` right now. Aggregate counts of real pipeline state belong with
+the private material, not in a repo that is shared — the same boundary the root
+`CLAUDE.md` draws for names and companies.
 
 Never write the snapshot inside this repo, not even to a gitignored path.
 
@@ -98,7 +104,7 @@ of inventing a reason.
 ### Compare against the previous snapshot
 
 ```bash
-ls -1 ../../job_copilot_learning/corpus_status_*.md | tail -2
+ls -1 ../../job_copilot_learning/corpus_stats/corpus_status_*.md | tail -2
 ```
 
 If an earlier snapshot exists, add a short **Change since `<date>`** section with

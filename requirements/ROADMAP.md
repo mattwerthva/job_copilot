@@ -9,6 +9,7 @@ long document that disagrees with the other three.
 | where we are, what's next | **this file** |
 | *why* the sequence is what it is | [`next_steps.md`](./next_steps.md) |
 | how to build the current phase | `phase_<n>_plan.md` |
+| how to build the current feature | `NNN_<slug>.md` — numbered from `026`; each opens with "Resume here" and a session prompt |
 | what we might do, unsequenced | [`TODO_features.md`](./TODO_features.md) |
 | how a note becomes chunks and proposals | [`processing_pipeline.md`](./processing_pipeline.md) |
 | how Granola sync behaves | [`granola_integration.md`](./granola_integration.md) |
@@ -23,6 +24,20 @@ Same rule as the `schema.sql` ↔ `models.py` ↔ `api.ts` mirror, and for the s
 reason: a status file maintained separately is a status file that lies.
 
 `✅ done · 🔶 in progress · ⬜ not started · ⏸ deferred (with a trigger)`
+
+## Next up (set 2026-11-25)
+
+1. **E3 — the sweep and the status brief:** follow-ups and status changes
+   filed as suggestions, plus "summarize everything in a status".
+   [`026_sweep_and_status_brief.md`](./026_sweep_and_status_brief.md)
+2. **Triage rows expand** — full email, sender, thread, without leaving the app
+3. **E3b — revisit companies** as the multi-agent demo (needs a careers-page tool)
+4. **Phase F** — the E3 / E3b agent on LangGraph; an MCP server for the read
+   tools after it
+
+Later, each on its own trigger: I5-3, I4, 2.5 (unless 026 pulls it forward),
+draft → send, I3d-5, multi-user. Process changes (spec-driven docs) wait until
+that process has settled elsewhere.
 
 ---
 
@@ -241,9 +256,12 @@ the processing pipeline — reasoning and the task-queue design in
   `get_summary` tool
 - ⬜ 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by
   local `cron`, output as suggestions. Forces a definition of "quiet" that
-  `6fbc0e8` left open on purpose
+  `6fbc0e8` left open on purpose. Now with the status brief, re-planned in
+  [`026_sweep_and_status_brief.md`](./026_sweep_and_status_brief.md)
+- ⬜ triage rows expand — full email, sender and thread on the Mail page
 - ⬜ 3b — orchestrator + sub-agents, measured against 3 rather than assumed
-  better. Demo task open: per-opportunity sweep or skills gap
+  better. Demo task open: per-opportunity sweep, skills gap, or (proposed
+  2026-11-25) revisiting companies for new roles that fit
 
 Tool set and the 0d / 2 / 2.5 additions:
 [`agent_goals_and_tools.md`](./agent_goals_and_tools.md) (folded in 2026-10-14).

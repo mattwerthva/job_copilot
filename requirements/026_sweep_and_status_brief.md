@@ -6,8 +6,10 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 
 ## Resume here
 
-**Next step: S1 — re-plan against what changed.** Nothing is built yet.
-Update this section in the commit that finishes a step.
+**Next step: S2 — the batch read, and the brief on it.** S1 is done: the
+decisions are in [§ Decisions (S1)](#decisions-s1-2026-11-25) and the steps
+below are the real ones. No code yet. Update this section in the commit that
+finishes a step.
 
 A new session starts with the prompt below; it does not change from step to
 step, because this doc holds the state.
@@ -73,14 +75,183 @@ S1 turns each of these into a decision recorded here.
 6. **Trigger.** The plan says a worker task on local `cron`. An on-demand run
    from `/agent` first, with `cron` after, may be the smaller step. Decide.
 
+## Decisions (S1, 2026-11-25)
+
+### Measured first: the capped status-brief run (agent run 9, 2026-11-21)
+
+Prompt: a table of every `interviewing` role — where it stands, next steps,
+actions owed, and whether a follow-up or a status change is due. Prices as in
+`phase_e_plan.md` § Measurement.
+
+| | |
+|---|---|
+| status / model calls | `cap_hit` / 10 of 10; call 10 was the forced answer (`tool_choice: none`), so the run still answered (4,161 chars) |
+| wall time / cost | 108s / ~$0.42 (cache read 145k, cache write 29k, output 6.6k tokens) |
+| what the calls did | 1 list · 2 opening opportunities · 3 reading note summaries · 1 search · 2 filing · 1 forced answer |
+| tool calls | 1 `list_opportunities`, 8 `get_opportunity`, 10 `get_note(summary)`, 2 `search_notes`, 6 `suggest_action`, 1 `propose_field_change` |
+| tool result text | ~46k chars of reads (list 2.4k, opportunities 12.9k, summaries 23.4k, search 7.4k), each re-sent on every later call |
+| filed | 4 follow-ups (2 done, 1 dismissed, 1 pending), 2 skipped by the gate (`already_pending`, `resolved_recently`), 1 field proposal |
+| outlier | one `search_notes` call took 18.9s of the 108 |
+
+**The hypothesis was half right.** It was not one call per opportunity: the
+model already fetched four opportunities per call, in parallel. The cost is
+the *descent* — every opportunity needs two rungs (`get_opportunity` for the
+note index, then `get_note` for the latest summary) before the model knows
+where it stands, so eight roles spent six calls reading. A batch read that
+returns the ledger row *and* the latest summary per opportunity collapses
+calls 2–5 into one. The fix is in the tool data, as with I5; the prompt and
+the cap (10) stay.
+
+### 1. Quiet, per stage, in the ledger's terms
+
+Candidate selection is a **workflow**, not a judgement: SQL picks the
+opportunities that meet a rule, then the model reads them and decides what,
+if anything, to file. That is the test from `phase_e_plan.md` §0 — whether a
+role is quiet does not depend on reading anything; whether a follow-up is
+really owed does.
+
+| stage | candidate when | the model decides |
+|---|---|---|
+| `interviewing`, `screening` | `ball_in_court = them` and `days_since_outbound ≥ active_days`, **or** `ball_in_court = us` and `days_quiet ≥ active_days` | `follow_up` (a nudge, or a reply owed) — or nothing, if the latest note says the employer set a later date |
+| `applied` | days since **max(last inbound, entered `applied`)** ≥ `applied_days` | `status_change` → `no_response`; a `follow_up` only if there is a contact to write to |
+| `bookmark` | evidence only, item 5 — no quiet rule | `status_change` → a later stage |
+| terminal, `on_hold` | never | — (the gate already refuses reopening a terminal status) |
+
+`active_days` = 7 and `applied_days` = 21, in `config.py`; both are starting
+values to tune against the accept rate.
+
+`ball_in_court = us` does not mean the owner owes the next move: a meeting
+note counts as inbound, so right after an interview the ball reads `us` while
+the employer owes the feedback. That is why the rule only nominates the role
+and the model reads the latest summary before filing — run 9's follow-ups
+were exactly this case ("feedback promised by Monday; nothing since").
+
+**One change to the ledger's clock, for `applied` only.** `days_quiet` counts
+from `created_at` when nothing inbound exists, so a role bookmarked months ago
+and moved to `applied` yesterday reads months quiet and would be suggested
+`no_response` the next morning. The applied rule counts from the later of the
+last inbound and the status change *into* the current status. That date
+(`entered_status_at`) is a new column on `ledger.load`'s rows; `days_quiet`
+itself and chat's rendered ledger are unchanged (Phase D freeze, and the
+golden file in `tests/test_chat.py`). Measured today it changes the candidate
+count by one in `screening` and one in `interviewing`; the guard is for the
+next bookmark that gets applied to.
+
+**Size of the first sweep:** 20 of 22 `applied` roles are 21+ days quiet by
+either clock. The first run will file most of them; the per-run bound (S5)
+and the dedup gate make that a queue to work through rather than a flood
+re-filed nightly.
+
+### 2. Stale mail: the sweep refuses, the brief says so
+
+If Gmail sync is behind, a reply that arrived looks like silence, and the
+sweep would file a wrong follow-up with a confident rationale.
+
+- **The sweep refuses to start** when the last successful sync is older than
+  3× `gmail_sync_interval_seconds`. It ends as a recorded run with the reason,
+  not a silent skip, so a laptop that slept all night shows up as "did not
+  run: mail 9h stale" on `/agent`.
+- **An interactive run (the brief) is not refused** — a person is reading it.
+  The batch read returns `mail_synced_at` and `mail_stale`, and the prompt
+  says to state it in the answer when stale.
+
+**Correction to item 2 above:** the staleness *signal* does not exist yet. The
+Mail page shows the sync's age ("Synced 3 h ago") but nothing flags it;
+I3d-1 (flag past 3× interval) is still open. The threshold moves into the
+backend — `GmailSyncStatus.stale`, computed in `gmail_sync.status()` — so the
+sweep, the batch read and the Mail page read one definition. That closes
+I3d-1 as part of S3.
+
+### 3. The capped run
+
+Measured above. Fix: the batch read (item 4). Acceptance is the same prompt
+re-run, completing under the cap.
+
+### 4. A batch read first; 2.5 stays deferred
+
+**Decided: a batch tool**, `review_pipeline(status)`. One call returns, per
+opportunity in that status:
+
+- the ledger row (`days_quiet`, `days_since_outbound`, `ball_in_court`,
+  `entered_status_at`), contact names, and the last status change;
+- the newest note's `ai_summary` — the newest **two** for `interviewing`,
+  one for `screening`, titles and dates only for `applied` and `bookmark`
+  (the brief's "less detail further down");
+- pending suggestions on the opportunity, so the model does not try to
+  re-file what is already waiting;
+- note ids throughout, so `get_note` can go deeper where a summary is not
+  enough.
+
+Bounded like every other tool: a per-opportunity cap on summary text, a
+`truncated` flag and total `chars`. Estimated size from today's averages:
+~26k chars for `interviewing` (7 roles × 2 summaries × ~1.9k), ~29k for
+`screening`, a few k for `applied`. It is a service function over existing
+rows (`ledger.load` + `notes`), so it costs no model calls and is never stale.
+
+**Why not 2.5 first.** 2.5 adds a table, a task kind and one model call per
+opportunity on every change, to produce a condensed `{stage, history,
+next_steps, prep_focus}`. The per-note `ai_summary` already exists for every
+extracted note, and the latest one is usually where an opportunity stands.
+Build the cheap read, measure it, and let the measurement say whether a
+condensed summary is missing.
+
+**2.5's trigger:** the batch read for one status no longer fits the cap, or
+live runs keep descending to `get_note` on older notes because the newest
+summary does not carry the state (count it in the S2 and S5 runs).
+
+Phase D's freeze holds: nothing here touches `chat.build_context`, `chunks`
+or `embedding_version`.
+
+### 5. Bookmark → a later stage needs mail the agent cannot read yet
+
+5 of 8 bookmarks have mail the owner sent; their evidence of an application
+is in email. Today a suggestion's evidence must be a quote from a **note**
+(`suggestions._check_evidence`), and no agent tool returns an email. So the
+rule from Commit 2 cannot be met for the case this item is about.
+
+**Decided:** evidence may cite an email as well as a note — `{email_id,
+quote}`, quote checked verbatim against the email's subject and body with the
+same `extract.normalise`, and the email must belong to the opportunity. And
+the email read rung planned as **I5-3** is pulled forward from its deferral:
+`list_emails(opportunity_id)` (date, direction, counterpart, subject,
+email_id — no bodies) and `get_email(email_id)` (body, capped, same
+`truncated` contract). 773 of 796 routed emails have a body stored.
+
+What counts as evidence, in the prompt: an application confirmation or a
+sent application → `applied`; a recruiter or hiring-manager reply arranging
+a call → `screening`. A sent message alone is not evidence of an application
+— it may be networking.
+
+### 6. Trigger: on demand first, then `cron`
+
+**Decided: the sweep is a worker task from the start, started by a button.**
+`POST /api/agent/sweep` enqueues `TaskKind.AGENT_SWEEP`; the worker runs it
+with nobody watching, under the lease, fencing and spend ceiling. That is
+everything an unattended run needs except the clock. `cron` is then one line
+calling the same `tasks.enqueue()`, added once on-demand runs have a measured
+accept rate.
+
+Rejected: running the sweep as an interactive SSE run first. It would prove
+the prompt but not the unattended path, and the unattended path is the point
+of Commit 3. The **brief** stays interactive — a person asks and reads it —
+and needs no endpoint: it is a prompt over `review_pipeline`, saved on
+`/agent` so it is one click, and its answer is already stored with its date.
+
 ## Steps
 
 `✅ done · 🔶 in progress · ⬜ not started · ⏸ deferred`
 
 | step | what | acceptance |
 |---|---|---|
-| ⬜ S1 | Re-plan: measure the capped run; decide items 1–6 above in this doc; replace S2+ below with the real steps | maintainer approves the decisions; no code |
-| ⬜ S2+ | *Placeholder, written by S1.* Expected shape: the batch read, then the sweep's rules and gate, then the brief, then the trigger | each step has a test or a measured live run |
+| ✅ S1 | Re-plan: measure the capped run; decide items 1–6; write the steps | decisions above, approved by the maintainer; no code |
+| ⬜ S2 | `review_pipeline(status)` tool + service; `entered_status_at` on `ledger.load`; the brief as a saved prompt on `/agent` | tool tests (shape, per-stage detail, caps, pending suggestions); `test_chat` golden file unchanged; live: run 9's prompt re-run completes under the cap — calls, cost and wall time recorded here against run 9's 10 / $0.42 / 108s |
+| ⬜ S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
+| ⬜ S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
+| ⬜ S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
+| ⬜ S6 | Trigger: a "Run sweep" button on `/agent` (`POST /api/agent/sweep`); then the `cron` line | live: button → task → run on `/agent`; `cron` only after S5's accept rate is recorded |
+
+S2 first because the brief and the sweep both read it; S3 and S4 before S5
+because the sweep depends on both.
 
 ## Not in this doc
 

@@ -7,7 +7,7 @@ it covers, and the design questions with a leaning on each. Where the plan
 departs from a leaning here (§3.4 matching, §3.5 settled as its own table), the
 plan says why.
 
-Raw ideas: [`questions_tasks_for_agents.md`](./questions_tasks_for_agents.md).
+Raw ideas: [`TODO_features.md`](./TODO_features.md), which absorbed the original `questions_tasks_for_agents.md` (2026-11-25).
 Earlier position: [`possible_app_flow.md`](./possible_app_flow.md) #10 (a new
 ingest source is its own phase; drafts need their own gate). The first half of
 that is revised here; the second is unchanged.

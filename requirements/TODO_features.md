@@ -1,22 +1,92 @@
-# TODO — features & ideas
+# Backlog — features, requests and ideas
 
-Working list. Grouped by what it is, ordered roughly by value within each group.
-`**` = Matt flagged it as important. Strategy and sequencing live in
-[`next_steps.md`](./next_steps.md); this file is the backlog.
+The one list of what this app might do. Requests from daily use land here too
+(they had their own file until 2026-11-25). Grouped by what each item is,
+ordered roughly by value within a group; **bold** = flagged important by the
+user.
+
+How an item moves:
+
+- **Sequenced** → it gets a line under "Sequenced" pointing to its
+  [`ROADMAP.md`](./ROADMAP.md) entry, and its detail moves to that plan.
+- **Shipped** → one line under "Shipped", with where it landed.
+- Strategy and order live in `ROADMAP.md`, not here.
 
 ---
 
-## Done
+## Sequenced — tracked in the roadmap
+
+- [ ] **The pipeline sweep: one list of follow-ups and status changes, each
+      with a one-click accept** → Phase E 3,
+      [`026_sweep_and_status_brief.md`](./026_sweep_and_status_brief.md).
+      Started as the "stale-opportunity nudge" (open roles with no activity
+      for N days, raised 2026-09-02); since grown into `applied` →
+      `no_response`, bookmarks promoted on evidence, and roles applied to
+      directly, which have no contact to email. "Quiet" now counts from the
+      employer's side only (`mail_direction_fix.md` P3).
+      → **Kept as a counter-example in Phase C's evaluation.** Ranging across
+      all opportunities is not a retrieval question: "which open roles have no
+      note newer than 21 days" is `max(occurred_at) GROUP BY opportunity_id`,
+      exact and cheap, and an embedding search would answer it worse and
+      slower. Some of what this app gets asked is SQL wearing a
+      natural-language coat. Scoring RAG on questions that are really
+      structured queries makes retrieval look bad and teaches nothing, so a
+      few stay in the question set deliberately, labelled.
+- [ ] **A status brief: summarize every opportunity in one status**, most
+      detail for `interviewing` (last step, next steps, prep items, whether a
+      follow-up is owed), less for earlier stages, then the top priorities
+      across the group → `026`. An agent run for this hit the model-call cap,
+      which points at a one-read tool rather than a prompt change.
+- [ ] **Mail triage: read the whole message before deciding** → ROADMAP
+      "Next up". A triage row shows the sender, subject and a two-line
+      snippet, which often isn't enough to tell which role (or whether it's a
+      pass); finding out means leaving the app. Expand a row, or open a
+      popup, to the full body, the recipient, perhaps the thread. Bodies are
+      fetched lazily (`fetch_email_body`) and may not be there yet for an
+      unrouted row; the timeline's "(fetching the full message…)" state is
+      the precedent.
+- [ ] **Revisit companies for new roles** → proposed E3b demo. Roles marked
+      `not_selected` or `no_response`: is the role still open, has the
+      company posted new ones that fit better? Suggest which to apply to and
+      draft a note to the recruiter from before.
+- [ ] **Draft → approve → send** → Phase E "draft → approve → send". Merges
+      three requests: follow-up drafting aware of what was already sent;
+      suggestions that *do* their task (asked for 2026-10-19: a
+      `status_change` already does, so for the other kinds "do" means a draft
+      the person reviews — a follow-up email from the thread, a prep document
+      for an upcoming interview); and email monitoring that drafts responses.
+      The follow-up list matters more than the draft.
+- [ ] Opportunity summaries kept current, and where a generated summary lives
+      (`ai_summary` is Granola-owned and overwritten on re-sync) → Phase E 2.5,
+      `opportunity_summaries`.
+- [ ] Calendar: upcoming meetings and interviews, so prep knows when the next
+      one is → Phase E I4.
+- [ ] An MCP server exposing the read tools → after Phase F.
+
+---
+
+## Shipped
 
 - [x] display `{company} - {primary contact}` in pipeline and sync dropdown
-- [x] sync isn't finding notes → cursor was derived from the local clock (PRD Amendment C)
-- [x] sync should update existing → ingest upsert + column-ownership split
-- [x] sync should bring in the folder → leaf folder cached by id
-- [x] sync should bring in transcript → inline, paged 413 fallback
-- [x] sync import formatting / markdown → we store `summary_markdown` and render it
-- [x] show the Granola folder on the sync card + "Open in Granola" link
-- [x] ingest the user's own data (resume, skills, projects) — arrives via Granola
-      as a `kind='reference'` opportunity (migration 0004, PRD Amendment D)
+- [x] sync fixes: cursor from the local clock (PRD Amendment C), upsert +
+      column ownership, folder cached by id, transcripts paged, markdown
+      summaries, folder + "Open in Granola" on the sync card
+- [x] the user's own documents (resume, skills, projects) as a
+      `kind='reference'` opportunity → migration 0004, PRD Amendment D
+- [x] Granola's raw typed text (`private_notes_text`) as `notes.body`, in every
+      assembled context
+- [x] save the JD URL and fetch its text; `companies` table; company blurb →
+      Phase A, Phase B
+- [x] opportunities proposed from Granola folders, matched or created →
+      Phase A
+- [x] LLM field extraction with evidence quotes behind a human gate → Phase B
+- [x] per-opportunity prep brief, streamed → Phase C 2
+- [x] chat over the pipeline, scoped, with history → Phase C 3
+- [x] "prepare me for the next interview", "prepare me for the week" →
+      Phase C brief, Phase E 1 agent runs
+- [x] email ingest: synced, matched to opportunities, editable → Phase E I1–I3
+- [x] an autonomous multi-step feature that fits the app → chosen: the sweep
+      (E3), then orchestrator and sub-agents (E3b)
 
 ---
 
@@ -101,12 +171,12 @@ placeholder for them so much as the half that can be scripted.
       markdown. Dropping it today trades quality for cached tokens. Fix the
       escaping first; it is the precondition, not a separate nicety.
       → **A blanket drop silently empties a thin document.** Note 111's typed
-      body is 18 characters — the string `matt_tech_projects`, a pointer left
-      after its content moved — with a 3,426-char summary still carrying the
-      real text. A rule keyed only on `kind` would delete that document from
-      the prefix and report nothing. `AssembledNote.transcript_dropped` exists
-      because *"an answer built on a silently shortened context looks exactly
-      like a correct answer"*; any rule here needs the same reporting.
+      body is 18 characters — a filename left as a pointer after its content
+      moved — with a 3,426-char summary still carrying the real text. A rule
+      keyed only on `kind` would delete that document from the prefix and
+      report nothing. `AssembledNote.transcript_dropped` exists because *"an
+      answer built on a silently shortened context looks exactly like a
+      correct answer"*; any rule here needs the same reporting.
       → **It changes the prefix of every brief and chat turn**, which is the
       one change this project does not make without running the harness that
       scores it. Groundedness and blind scoring already exist; use them.
@@ -116,24 +186,20 @@ placeholder for them so much as the half that can be scripted.
       for reference notes".
 
 - [ ] Editing a profile document in the UI is deliberately NOT on this list.
-      These documents originate as markdown in `ai_learning/` (git-versioned)
+      These documents originate as markdown outside this repo (git-versioned)
       and are pasted into Granola on purpose, so that Granola's own assistant
       sees them too — one origin, two consumers. An edit form here would make a
       third copy that can disagree with both. If this ever needs tooling, the
       useful tool is a **drift check** — does the synced note still match the
       file it came from — not an editor.
 
+---
+
 ## Usability — small, high friction
 
-- [ ] **sync opportunity dropdown: typing should filter the list — sorting
+- [ ] **sync opportunity dropdown: typing should filter the list** — sorting
       alphabetically, with closed roles in their own group, done in I3c
-- [ ] **pipeline grid: sort by column header
-- [ ] **Mail triage: read the whole message before deciding** — a triage row
-      shows the sender, subject and a two-line snippet, which often isn't
-      enough to tell which role (or whether it's a pass). Expand a row, or open
-      a popup, to the full body. Bodies are fetched lazily (`fetch_email_body`)
-      and may not be there yet for an unrouted row; the timeline's "(fetching
-      the full message…)" state is the precedent.
+- [ ] **pipeline grid: sort by column header**
 - [ ] **opportunity history: summaries in the list, detail in a popup**
       *(med-high)* — the timeline is an accordion of full cards, so a busy
       opportunity (dozens of emails, long meeting notes) is a long scroll. Show
@@ -145,23 +211,13 @@ placeholder for them so much as the half that can be scripted.
 - [ ] handle long URLs in the UI (overflow/truncate)
 - [ ] make other pipeline grid cells editable
 - [ ] make the UI more stylish — less black and white
-- [ ] make opp.notes "the tracker" so it accepts and displays markdown.
-- [ ] Have opportunity.notes UI render markdown
-- [ ] Add a Sync button to opportunity page
-- [x] Read the raw text from granola as well `private_notes_text` — ingested
-      as `notes.body` and rendered into every assembled context. 22 notes
-      carried a URL the AI summary had dropped.
+- [ ] `opportunity.notes` as "the tracker": accept and render markdown
+- [ ] a Sync button on the opportunity page
 
-## Data in
+---
 
-*Phase A build plan: [`phase_a_plan.md`](./phase_a_plan.md).*
+## Mail and data in
 
-- [ ] save JD **url**; tool to fetch JD text from that link
-      *(5 of 43 pipeline rows have `jd_text` — gap analysis is impossible without it)*
-- [ ] `companies` table — company-level facts shared across roles at the same
-      company. **Decide before extraction writes anything** (next_steps.md §4d)
-- [ ] company blurb / website summary — lands on the company, not the role
-- [ ] email integration — read email, auto-associate to an opportunity, still editable
 - [ ] "direct apply" is a lead source, not a person. A folder like
       `{company} - direct apply` prefills it as the POC, the Granola Sync
       create form requires one, and contacts are found by name, so every such
@@ -170,8 +226,6 @@ placeholder for them so much as the half that can be scripted.
       and sets `source` (`job_board`, or a new `direct` member: decide
       then), and the Sync form allows an empty POC (the Add form's
       rule can stay). Already-created placeholders stay until removed by hand.
-- [ ] bootstrap/reconcile opportunities from Granola folders
-      *(47 Granola folders vs 43 pipeline rows — the folder tree is a near-complete list)*
 - [ ] **Route a scheduler booking by its invitee, read from the body.** A
       Calendly notice's subject names only the booker ("New Event: Sam Ortiz -
       11:00am …"), so since `mail_direction_fix.md` P5 it routes only when the
@@ -187,12 +241,25 @@ placeholder for them so much as the half that can be scripted.
 
 ---
 
+## Finding roles
+
+- [ ] which JDs match the user's goals — a tool that reads the JD, not every
+      note (see "is this a good fit" below)
+- [ ] autonomous job-board search proposing bookmarks; existing job-search
+      tools were not a good fit
+- [ ] an agent that discovers new job boards and sources and recommends adding
+      them
+- [ ] a watch list of company career sites, checked for relevant new roles
+      (the careers-page tool "revisit companies" needs)
+
+---
+
 ## AI — questions the system should answer
 
 *These are the product. Features below exist to serve them.*
 
-- [ ] prepare me for the next interview for this opportunity
-- [ ] prepare me for the week
+- [x] prepare me for the next interview for this opportunity → Shipped
+- [x] prepare me for the week → Shipped
 - [ ] what does this JD want that I don't have — gap analysis
 - [ ] is this a good fit for what I'm seeking, or good skills fit but wrong direction?
 - [ ] assess my last interview: what went well, what to correct
@@ -200,7 +267,9 @@ placeholder for them so much as the half that can be scripted.
 - [ ] rank opportunities by relevance (skills, salary, goals, attainability)
 - [ ] cross-opportunity patterns — recurring gaps, repeated questions, where I keep stalling
 - [ ] full-time vs contract: what does the evidence say
-- [ ] calibrate selectivity against timeline pressure
+- [ ] how selective to be, given a target timeline
+
+---
 
 ## AI — features
 
@@ -211,11 +280,10 @@ placeholder for them so much as the half that can be scripted.
       the I3c misroutes were missing data and one wrong rule, not ambiguity a
       model resolves, and the triage queue is minutes of clicking
       (`email_calendar_plan.md` "I3c").
-
-- [ ] **LLM field extraction** over note content → company, title, salary, work mode,
-      JD url. Fill when empty, propose when the stored value is `TBD`, never silently
-      overwrite. **Backfills all 80 existing transcripts.** NOT a template parser — Granola
-      rewrites what you type, so a fixed layout can't be relied on (next_steps.md §4c)
+      → Also asked for 2026-11-19: mail often shows interest in a role that
+      has no opportunity yet, and the opportunity and contact should be
+      created so there is something to follow up on or close. "Attach new"
+      does that today, by hand; this item is what would make it smart.
 - [ ] **merge competing `company_blurb` proposals into one** — several notes about
       one role each describe the employer, and today each becomes its own pending
       proposal. Accepting one discards the others; accepting two silently
@@ -255,37 +323,16 @@ placeholder for them so much as the half that can be scripted.
       every extracted value comes from the same kind (a Granola conversation). A
       ranking with one rank in it is a config file pretending to be a decision.
       Revisit when JD ingest and extraction actually compete for the same column.
-- [ ] extract/populate Tracker notes from first screening meeting.  Skill?
-- [ ] auto-detect sync items → propose matching an existing opportunity, or propose a new one with company + POC extracted *(folder name already carries both)*
-- [ ] per-opportunity **prep brief** — assemble JD + transcripts + summaries + status history into one call
-- [ ] ingest company + JD URL → blurb and full text
-- [ ] **stale-opportunity nudge** — open roles with no activity for N days, so a
-      follow-up email asking about feedback or progress can be sent. Raised
-      2026-09-02.
-      → **Worth noting WHY this is not the Phase C prep brief:** the brief
-      assembles one opportunity's history; this ranges across all of them. But
-      it is also not a retrieval question — "which open roles have no note newer
-      than 21 days" is `max(occurred_at) GROUP BY opportunity_id`, exact and
-      cheap, and an embedding search would answer it worse and slower.
-      → That makes it useful as a **counter-example in Phase C's evaluation**:
-      some of what this app gets asked is SQL wearing a natural-language coat.
-      Scoring RAG on questions that are really structured queries makes
-      retrieval look bad and teaches nothing. Keep a few of these in the
-      question set deliberately, labelled, so the comparison in §5 item 6
-      measures retrieval on the questions retrieval is for.
-      → **Where it is actually heading, and when.** The nudge is the narrow case
-      of a broader idea: a tool that sweeps for state that has gone stale and
-      proposes what to do about it — open roles with no recent contact, a status
-      that no longer matches the newest note, a thread that needs a follow-up.
-      That is tool use over the pipeline, not a report: the model decides what
-      to look at and what to propose, and every proposal still goes through the
-      human gate Phase B built. **Deliberately sequenced AFTER Phase D**
-      (2026-09-02) — it is the first thing here that genuinely wants an agent
-      loop, and building it before the framework pass would mean building it
-      twice or building it badly.
-- [ ] ongoing cumulative skill-gap assessment
-- [ ] follow-up email drafting, aware of what was already sent
-- [ ] email monitoring — auto-assign, detect needed follow-ups, draft responses
+- [ ] **interview prep from the opportunity page** (was Phase E 1d). Today the
+      agent finds the opportunity from a name in the prompt, which is
+      ambiguous: of 92 pipeline rows (2026-10-15), 9 have no company, 18 have
+      no title or a TBD one, and one employer can hold two open roles. Started
+      from the page, the id is given, not resolved. Sketch: `opportunity_id`
+      on `AgentRunRequest` and on `agent_runs` (nullable, SET NULL), a scope
+      line in the first user message (not the system prompt, which must stay
+      byte-identical across runs for caching), and the page lists its own past
+      runs next to its stored briefs. The `company` filter on
+      `list_opportunities` covers the name lookup until then.
 - [ ] **chat at every level, with history and "new" on each page** — a chat
       thread scoped to the whole pipeline (top), to one opportunity, or to one
       note / email / calendar event. Each of those detail pages lists its own
@@ -293,28 +340,39 @@ placeholder for them so much as the half that can be scripted.
       looking at. `chat_threads` already carries `scope_opportunity_ids` and
       `scope_note_ids`; email and calendar scopes are new, and calendar waits
       for I4.
-- [ ] AI chatbot to ask questions about opps.  streaming, history,etc
-- [ ] automatic meeting prep, not stored anywhere, just sorta popup prep - not sure where or when though
+- [ ] a running skill-gap list drawn from the open roles: each new JD or
+      opportunity is checked against it, and each gap counts how often it
+      comes up
+- [ ] tailor a resume or cover letter to a JD: from a JD URL or note, written
+      to Google Drive
+- [ ] extract and populate tracker notes from the first screening meeting. Skill?
+- [ ] meeting prep on demand, not stored — a popup before a meeting; where and
+      when is open
 
+---
 
 ## AI — agentic (later)
 
-- [ ] find an autonomous multi-step (possibly multi-agent) feature that fits this app without being bolted on — one that exercises the interesting parts of agent design and is genuinely useful (usefulness is the lowest priority of the three here).
-- [ ] autonomous job-board search proposing bookmarks
-- [ ] agent to discover new job boards/sources and recommend adding them
-- [ ] manager agent tracking skill gaps, live interviews, POCs, and a learnin roadmap — guiding focus for the next two weeks
+- [ ] manager agent tracking skill gaps, live interviews, contacts and a
+      learning roadmap — guiding focus for the next two weeks
 - [ ] interview-review agent: patterns, corrections, strategy
-- [ ] suggestions that do their task (asked for after the first live write runs, 2026-10-19). A `status_change` already does: accepting writes it. For the other kinds, "do" means a draft the person reviews, never a send: a follow-up email drafted from the thread, or a prep document for an upcoming interview. Same gate as today, a new output kind (a stored draft) instead of a new authority. After email ingest, since a follow-up draft without the thread is guesswork; sending stays out (Phase E "not in this phase").
-- [ ] interview prep from the opportunity page (was Phase E 1d). Today the agent finds the opportunity from a name in the prompt, which is ambiguous: of 92 pipeline rows (2026-10-15), 9 have no company, 18 have no title or a TBD one, and one employer can hold two open roles. Started from the page, the id is given, not resolved. Sketch: `opportunity_id` on `AgentRunRequest` and on `agent_runs` (nullable, SET NULL), a scope line in the first user message (not the system prompt, which must stay byte-identical across runs for caching), and the page lists its own past runs next to its stored briefs. The `company` filter on `list_opportunities` covers the name lookup until then.
+
+---
+
+## Longer term
+
+- [ ] **Multi-user** — login, per-user config and data, security, scale. Not
+      needed for one user; required before this could serve anyone else. Also
+      the trigger for the terminology sweep below.
 
 ---
 
 ## Housekeeping
 
 - [ ] **Terminology sweep — one dedicated commit, not smeared across features.**
-      Going forward: code identifiers are always generic (`reference`, not
-      `matt_data`); doc prose says "the user" when describing behaviour, and
-      keeps "Matt" only where it's biographical (decision records, the PRD
+      Going forward: code identifiers are always generic (`reference`, not a
+      person's name); doc prose says "the user" when describing behaviour, and
+      keeps a name only where it's biographical (decision records, the PRD
       author line). The sweep back-fills older prose. Deliberately deferred —
       it's mechanical, low-risk, and would bury real changes in rename noise.
       Trigger: a second user, or sharing the repo more widely.
@@ -338,11 +396,14 @@ placeholder for them so much as the half that can be scripted.
       dependency and a script; it was held back because a toolchain addition is
       its own decision, not a rider on a feature commit.
 
-## Open technical questions
+---
 
-- [ ] **What do we actually RAG?** See `next_steps.md` §3 — the working set
-      currently fits in a context window, so retrieval may not be the first move.
-- [ ] Do we need an ingest queue + worker for document processing? See §4.
-- [ ] Where does a generated summary live? `ai_summary` is Granola-owned and would
-      be overwritten on re-sync — a generated one needs its own column or a
-      provenance-aware ownership rule (`Source.LLM` already exists).
+## Technical questions, answered
+
+- [x] **What do we actually RAG?** → measured in Phase C: retrieval halves
+      latency but costs more than the cached full context
+      (`next_steps.md` §3, `phase_c_plan.md`)
+- [x] Do we need an ingest queue + worker? → yes, a `tasks` table and a
+      polling worker, Phase E 0c (`processing_pipeline.md` §7)
+- [x] Where does a generated summary live? → its own table, Phase E 2.5
+      (see Sequenced)

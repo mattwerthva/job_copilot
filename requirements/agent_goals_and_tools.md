@@ -7,7 +7,7 @@ doc keeps the reasoning. One change on folding: `get_profile` takes no
 `doc=resume|skills` argument and returns an index instead (`phase_e_plan.md`
 Commit 1).
 
-Raw ideas: [`questions_tasks_for_agents.md`](./questions_tasks_for_agents.md).
+Raw ideas: [`TODO_features.md`](./TODO_features.md), which absorbed the original `questions_tasks_for_agents.md` (2026-11-25).
 
 The question this answers: **what are agents in this app *for*?** The tool set
 should follow from that. `phase_e_plan.md` picked its three tools to suit one

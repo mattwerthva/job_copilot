@@ -157,6 +157,20 @@ def enqueue(
     return Task.model_validate(row) if row else None
 
 
+def set_payload(task: Task, payload: dict) -> bool:
+    """Record what a running task is working on, for a later run to read.
+    Fenced like `complete`: a worker that lost its lease writes nothing."""
+    row = execute(
+        """
+        UPDATE tasks SET payload = %(payload)s, updated_at = now()
+        WHERE id = %(id)s AND status = 'running' AND attempts = %(attempts)s
+        RETURNING id
+        """,
+        {"id": task.id, "attempts": task.attempts, "payload": Jsonb(payload)},
+    )
+    return row is not None
+
+
 def claim(kind: TaskKind, limit: int, lease: timedelta) -> list[Task]:
     """Take up to `limit` due tasks of one kind. One statement, however many rows.
 

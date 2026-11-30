@@ -6,11 +6,21 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 
 ## Resume here
 
-**Next step: S5 — the sweep.** S1–S4 are done: decisions
-([§ Decisions (S1)](#decisions-s1-2026-11-25)), the batch read
-([§ Measured: S2](#measured-s2-2026-11-30)), stale mail
+**Next step: S5's live run, then S6.** S5's code is built and tested
+([§ Built: S5](#built-s5-2026-11-30)); its acceptance still needs one live
+sweep, the maintainer's decisions on what it filed, and the accept rate
+recorded there. Run it by hand (S6's button does not exist yet):
+
+```bash
+cd backend && uv run python -c "from app.enums import TaskKind; \
+from app.services import tasks; print(tasks.enqueue(TaskKind.AGENT_SWEEP, max_attempts=1))"
+```
+
+with the worker running (`make dev`), then read the run on `/agent`. S1–S4
+are done: decisions ([§ Decisions (S1)](#decisions-s1-2026-11-25)), the batch
+read ([§ Measured: S2](#measured-s2-2026-11-30)), stale mail
 ([§ Built: S3](#built-s3-2026-11-30)), and mail reads with email evidence
-([§ Built: S4](#built-s4-2026-11-30)). S5 builds on all four.
+([§ Built: S4](#built-s4-2026-11-30)).
 Update this section in
 the commit that finishes a step.
 
@@ -250,7 +260,7 @@ and needs no endpoint: it is a prompt over `review_pipeline`, saved on
 | ✅ S2 | `review_pipeline(status)` tool + service; `entered_status_at` on `ledger.load`; the brief as a saved prompt on `/agent` | tool tests (shape, per-stage detail, caps, pending suggestions); `test_chat` golden file unchanged; live: run 9's prompt re-run completes under the cap — calls, cost and wall time recorded here against run 9's 10 / $0.42 / 108s |
 | ✅ S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
 | ✅ S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
-| ⬜ S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
+| 🔶 S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
 | ⬜ S6 | Trigger: a "Run sweep" button on `/agent` (`POST /api/agent/sweep`); then the `cron` line | live: button → task → run on `/agent`; `cron` only after S5's accept rate is recorded |
 
 S2 first because the brief and the sweep both read it; S3 and S4 before S5
@@ -368,6 +378,58 @@ the allowlist. Same model, same cap, same prices.
   for. Not exercised live: the positive case (mail shows an application →
   `applied`); the unit tests cover the check, and S5's first run will
   exercise it across every bookmark.
+
+## Built: S5 (2026-11-30)
+
+Code and tests done; the live run is outstanding (see Resume here).
+
+- **Two halves, `services/sweep.py`.** Which opportunities: `nominate()`, a
+  rule over `ledger.load` rows — decision 1's table, as written. It is code
+  over the ledger's SQL-computed fields rather than one SQL `WHERE`, because
+  the applied clock (`max(last_inbound, entered_status_at)`) and the per-stage
+  branch read more plainly as a function, and the inputs are already computed
+  by the database; the model still decides nothing about selection. What to
+  file: one agent run, its prompt naming the candidates and the reason each
+  was picked, told to read them with one `review_pipeline` call.
+- **`review_pipeline(opportunity_ids)`.** The tool takes exactly one of
+  `status` or `opportunity_ids` (≤ 20), and summary detail now follows each
+  row's own stage, so a mixed set reads as each stage's review would. Rows
+  gained `status`; `summaries_per_opportunity` is gone (it was one number for
+  one stage). The status brief's calls are unchanged.
+- **Bookmark rule:** a candidate when it has any note or mail — there is no
+  quiet rule (decision 1), and evidence can only be in something to read.
+- **The bound is a queue, not a fixed top-N.** At most
+  `sweep_max_opportunities` (8) per run: `interviewing`, `screening`,
+  `bookmark`, `applied`, longest-waiting first. **Added beyond S1:** without
+  an exclusion, the same top eight would be re-read every night and the rest
+  starved — the dedup gate stops re-*filing*, not re-*reading*. So a role is
+  not nominated while it has a pending suggestion, or when a `done` sweep
+  examined it (ids in the task's `payload`) and nothing has happened since —
+  a note, mail in either direction, a status change — unless
+  `sweep_active_days` have passed. Known cost: a dismissed suggestion with no
+  news since is re-read once a week, and the gate skips it.
+- **Stale mail refuses** before any read: an `agent_runs` row with the new
+  status **`not_run`** and the reason ("mail is stale: last synced 9.0 h ago",
+  "mail has never synced"). An empty candidate list is `not_run` too. No model
+  call in either case. `not_run` is mirrored in `enums.ts` and shown on
+  `/agent`.
+- **`TaskKind.AGENT_SWEEP`** on the worker: enqueued, never derived; lease
+  900s; concurrency 1; **one attempt** (a retry re-pays the whole run, and the
+  next trigger is the retry); enabled with an Anthropic key; spend ceiling
+  `sweep_daily_limit` = 3 runs/day. An `error` run fails the task
+  (`SweepFailed`); `cap_hit` is an outcome and the task is `done`.
+- **Allowlist:** `review_pipeline`, `get_opportunity`, `get_note`,
+  `list_emails`, `get_email`, `suggest_action`. Not `search_notes` (19s in
+  two of two runs; the candidates are already named), `list_opportunities`,
+  `get_jd`, `get_profile`, `propose_field_change`. The system prompt is the
+  shared one; the sweep's instructions are its user prompt.
+- Tests (`tests/test_sweep.py`, 19): each stage's rule either side of its
+  threshold; the `entered_status_at` case; closed and `on_hold` never; order;
+  pending and already-examined exclusion, news re-arming it, the recheck
+  window, a failed sweep counting for nothing; stale and never-synced mail →
+  `not_run` with no model call; nothing due → `not_run`; a scripted run reads
+  its candidates in one batch, records the task, allowlist and payload; the
+  bound; an error run raises; `review_pipeline` by id and its one-scope rule.
 
 ## Not in this doc
 

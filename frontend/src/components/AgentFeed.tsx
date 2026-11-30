@@ -133,6 +133,7 @@ const STATUS_NOTE: Record<AgentRunStatus, { tone: string; text: string }> = {
   refused: { tone: "text-red-800 bg-red-50", text: "The model declined this request." },
   error: { tone: "text-red-800 bg-red-50", text: "The run ended in an error." },
   running: { tone: "text-slate-700 bg-slate-50", text: "Still running." },
+  not_run: { tone: "text-slate-700 bg-slate-50", text: "Did not run — no model call was made." },
 };
 
 export function StatusChip({ status }: { status: AgentRunStatus }) {

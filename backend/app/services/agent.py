@@ -265,6 +265,16 @@ def _finish_run(
     )
 
 
+def record_not_run(
+    prompt: str, allowlist: Sequence[str], reason: str, *, task_id: int | None = None
+) -> int:
+    """A run decided against before any model call — recorded as one, with the
+    reason, so it shows in run history rather than vanishing (026 S5)."""
+    run_id = _create_run(prompt, allowlist, 0, task_id)
+    _finish_run(run_id, AgentRunStatus.NOT_RUN, 0, Usage(), None, reason)
+    return run_id
+
+
 # ── reading the trace back (1c) ───────────────────────────────────────────────
 #
 # Beside the writes that produce the rows, so the shape written and the shape

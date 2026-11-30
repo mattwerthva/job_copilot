@@ -51,7 +51,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.enums import (
     EXTRACTABLE_FIELD_ENUMS,
@@ -203,19 +203,36 @@ REVIEW_NOTE_INDEX = 3
 REVIEW_SUMMARY_CAP = 2_500
 
 
+#: Opportunities one `review_pipeline(opportunity_ids)` call may name — the
+#: sweep's per-run bound with room to spare, so the batch stays one read.
+REVIEW_IDS_CAP = 20
+
+
 class ReviewPipelineInput(_Input):
-    status: Status
+    status: Status | None = None
+    opportunity_ids: list[int] | None = Field(default=None, min_length=1, max_length=REVIEW_IDS_CAP)
+
+    @model_validator(mode="after")
+    def _one_scope(self) -> "ReviewPipelineInput":
+        if (self.status is None) == (self.opportunity_ids is None):
+            raise ValueError("give exactly one of status or opportunity_ids")
+        return self
 
 
 def review_pipeline(args: ReviewPipelineInput) -> dict:
-    rows = ledger.load(statuses=[args.status.value])
+    """A whole stage, or a named set of opportunities (the sweep's candidates,
+    026 S5). Detail follows each row's OWN stage either way, so a mixed set
+    reads exactly as each row would in its stage's review."""
+    if args.status is not None:
+        rows = ledger.load(statuses=[args.status.value])
+    else:
+        rows = ledger.load(opportunity_ids=args.opportunity_ids)
     ids = [row["id"] for row in rows]
-    summaries = REVIEW_SUMMARIES.get(args.status, 0)
     notes_by = pipeline_review.newest_notes(ids, REVIEW_NOTE_INDEX)
     contacts_by = pipeline_review.contacts(ids)
     pending_by = pipeline_review.pending_suggestions(ids)
 
-    def note(n: dict) -> dict:
+    def note(n: dict, summaries: int) -> dict:
         out = {
             "note_id": n["id"],
             "kind": n["kind"],
@@ -231,10 +248,12 @@ def review_pipeline(args: ReviewPipelineInput) -> dict:
 
     def opportunity(row: dict) -> dict:
         newest = notes_by.get(row["id"], [])
+        summaries = REVIEW_SUMMARIES.get(Status(row["status"]), 0)
         return {
             "opportunity_id": row["id"],
             "company": row["company"],
             "job_title": row["job_title"],
+            "status": row["status"],
             "excitement": row["excitement"],
             "entered_status_at": _iso(row["entered_status_at"]),
             "last_inbound": _iso(row["last_inbound"]),
@@ -248,7 +267,7 @@ def review_pipeline(args: ReviewPipelineInput) -> dict:
                 for c in contacts_by.get(row["id"], [])
             ],
             "note_count": row["note_count"],
-            "newest_notes": [note(n) for n in newest],
+            "newest_notes": [note(n, summaries) for n in newest],
             "pending_suggestions": [
                 {"suggestion_id": s["id"], "kind": s["kind"], "title": s["title"]}
                 for s in pending_by.get(row["id"], [])
@@ -263,9 +282,8 @@ def review_pipeline(args: ReviewPipelineInput) -> dict:
         "as_of": _iso(ledger.today()),
         "mail_synced_at": _iso(mail.last_success_at),
         "mail_stale": mail.stale,
-        "status": args.status.value,
+        "status": args.status.value if args.status else None,
         "count": len(rows),
-        "summaries_per_opportunity": summaries,
         "opportunities": [opportunity(row) for row in rows],
     }
 
@@ -683,7 +701,8 @@ def _registry() -> dict[str, Tool]:
         Tool(
             name="review_pipeline",
             description=(
-                "Every opportunity in ONE stage, with what is needed to say where each "
+                "Every opportunity in ONE stage (or the opportunity_ids you name), with "
+                "what is needed to say where each "
                 "stands: the list_opportunities fields, entered_status_at (when it moved "
                 "into this stage), contacts, the newest notes (id, title, date), the "
                 "newest notes' summaries for the most active stages, and suggestions "
@@ -701,10 +720,16 @@ def _registry() -> dict[str, Tool]:
                     "status": {
                         "type": "string",
                         "enum": [s.value for s in Status],
-                        "description": "The stage to review.",
-                    }
+                        "description": "The stage to review. Give this or opportunity_ids.",
+                    },
+                    "opportunity_ids": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "minItems": 1,
+                        "maxItems": REVIEW_IDS_CAP,
+                        "description": "Review exactly these opportunities instead of a stage.",
+                    },
                 },
-                required=["status"],
             ),
             input_model=ReviewPipelineInput,
             run=review_pipeline,

@@ -414,6 +414,10 @@ class TaskKind(StrEnum):
     SYNC_GMAIL = "sync_gmail"
     #: Ingest I3. Per email: attached to an opportunity, body not yet read.
     FETCH_EMAIL_BODY = "fetch_email_body"
+    #: 026 S5. The unattended pipeline sweep: one agent run over the
+    #: opportunities a rule nominated. Enqueued, never derived — a button
+    #: (S6) or `cron` decides when, not the data.
+    AGENT_SWEEP = "agent_sweep"
 
 
 class TriageStatus(StrEnum):
@@ -490,6 +494,10 @@ class AgentRunStatus(StrEnum):
     * REFUSED    — `refusal`. Same rule: nothing from that turn is run.
     * ERROR      — anything else: an API error, an unexpected stop reason, a
                    bug in the loop, or the client going away mid-stream.
+    * NOT_RUN    — decided before any model call that the run should not
+                   happen: the sweep found its mail stale, or nothing to
+                   review (026 S5). `error` says why. Recorded, not skipped,
+                   so a sweep that did nothing is visible on /agent.
     """
 
     RUNNING = "running"
@@ -498,6 +506,7 @@ class AgentRunStatus(StrEnum):
     MAX_TOKENS = "max_tokens"
     REFUSED = "refused"
     ERROR = "error"
+    NOT_RUN = "not_run"
 
 
 class AgentStepKind(StrEnum):

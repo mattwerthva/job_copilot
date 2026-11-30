@@ -98,6 +98,7 @@ def test_enum_values_are_frozen() -> None:
         "extract_note",
         "sync_gmail",
         "fetch_email_body",
+        "agent_sweep",
     ]
     assert [s.value for s in enums.TaskStatus] == ["pending", "running", "done", "failed"]
     assert [s.value for s in enums.AgentRunStatus] == [
@@ -107,6 +108,7 @@ def test_enum_values_are_frozen() -> None:
         "max_tokens",
         "refused",
         "error",
+        "not_run",
     ]
     assert [s.value for s in enums.AgentStepKind] == ["model", "tool"]
     assert [s.value for s in enums.BriefStatus] == ["running", "completed", "error"]

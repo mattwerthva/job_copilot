@@ -52,7 +52,7 @@ from app.config import Settings, get_settings
 from app.enums import TaskKind
 from app.gmail_client import Gmail
 from app.models import Task
-from app.services import chunks, embeddings, gmail_sync, proposals, tasks
+from app.services import chunks, embeddings, gmail_sync, proposals, sweep, tasks
 
 #: Ceiling on the loop's backoff while the database (or anything else under
 #: `derive`/`fill`) keeps failing. Long enough not to spam the log through an
@@ -143,6 +143,23 @@ def build_handlers(settings: Settings) -> dict[TaskKind, Handler]:
             concurrency=settings.gmail_body_concurrency,
             max_attempts=settings.task_max_attempts,
             enabled=connected,
+        ),
+        # 026 S5. Enqueued, never derived: a button or `cron` says when.
+        TaskKind.AGENT_SWEEP: Handler(
+            run=lambda task: sweep.run(task, settings=settings),
+            owed=None,
+            owed_params={},
+            subject=tasks.NONE,
+            lease=timedelta(seconds=settings.sweep_lease_seconds),
+            concurrency=1,
+            # ONE attempt. A retry re-reads and re-pays for the whole run, and
+            # the gate would skip most of what it filed anyway; a failed sweep
+            # is recorded, and the next trigger is the retry.
+            max_attempts=1,
+            enabled=lambda: settings.anthropic_configured,
+            claim_limit=lambda: max(
+                0, settings.sweep_daily_limit - tasks.started_today(TaskKind.AGENT_SWEEP)
+            ),
         ),
     }
 

@@ -119,6 +119,26 @@ class Settings(BaseSettings):
     # error retry, and the forced answer now takes a call of its own.
     agent_max_iterations: int = 10
 
+    # --- the pipeline sweep (026 S5; decisions 1 and 6) ---
+    # A role in `interviewing`/`screening` is a candidate after this many days
+    # waiting: on the employer's reply when the ball is theirs, on anything
+    # from them when it is ours. Starting values, to tune against accept rate.
+    sweep_active_days: int = 7
+    # An `applied` role is a candidate this long after the later of its last
+    # inbound contact and the day it moved into `applied`.
+    sweep_applied_days: int = 21
+    # At most this many opportunities per run. Measured: run 10 reviewed 7
+    # `interviewing` roles in 6 of 10 calls. The rest wait for the next run;
+    # what a run examined is not re-read until something new happens or
+    # `sweep_active_days` pass (`services/sweep.py`).
+    sweep_max_opportunities: int = 8
+    # Lease: run 9 took 108s and run 10 81s; a run is at most the cap's 10
+    # calls. Doubled per attempt like every lease.
+    sweep_lease_seconds: int = 900
+    # SPEND CEILING, in runs per day (~$0.30–0.45 each, measured runs 9–10).
+    # A cron line runs it once; this bounds a button pressed repeatedly.
+    sweep_daily_limit: int = 3
+
     # --- Voyage (embeddings; Phase C Commit 5) ---
     # Anthropic does not serve an embeddings API, so this is the one second
     # vendor in the app. Optional like every other key: the whole app boots and

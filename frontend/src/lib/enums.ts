@@ -235,6 +235,7 @@ export const AGENT_RUN_STATUSES = [
   "max_tokens",
   "refused",
   "error",
+  "not_run",
 ] as const;
 export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
 

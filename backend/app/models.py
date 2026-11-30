@@ -604,6 +604,10 @@ class GmailSyncStatus(BaseModel):
     """`GET /api/gmail/sync` — the `sync_state` row, and what is waiting."""
 
     connected: bool
+    #: The last successful sync is older than 3× the sync interval, or there
+    #: has never been one: a reply may have arrived that is not stored, so
+    #: silence in the mail is not evidence of silence (026 S3).
+    stale: bool
     last_started_at: datetime | None = None
     last_success_at: datetime | None = None
     last_error: str | None = None

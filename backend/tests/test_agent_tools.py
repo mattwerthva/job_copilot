@@ -427,6 +427,25 @@ def test_review_pipeline_returns_a_whole_stage_with_newest_summaries() -> None:
     assert rows[globex]["newest_notes"] == [] and rows[globex]["note_count"] == 0
 
 
+def test_review_pipeline_says_whether_the_mail_is_current() -> None:
+    """Quiet is only quiet if the mail is synced (026 S3). The brief is not
+    refused when it is not — a person is reading — but it is told."""
+    _opportunity("Acme", status="applied")
+    db.execute("DELETE FROM sync_state")
+    result = _call("review_pipeline", {"status": "applied"})
+    assert result["mail_stale"] is True and result["mail_synced_at"] is None
+
+    db.execute(
+        "INSERT INTO sync_state (source, last_started_at, last_success_at) "
+        "VALUES ('gmail', now(), now())"
+    )
+    try:
+        result = _call("review_pipeline", {"status": "applied"})
+        assert result["mail_stale"] is False and result["mail_synced_at"] is not None
+    finally:
+        db.execute("DELETE FROM sync_state")
+
+
 def test_review_pipeline_gives_less_detail_further_down_the_pipeline() -> None:
     screening = _opportunity("Acme", status="screening")
     _note(screening, "first", day=1, summary="older")

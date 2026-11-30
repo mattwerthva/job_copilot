@@ -414,6 +414,8 @@ export interface IgnoreSenderResult {
 
 export interface GmailSyncStatus {
   connected: boolean;
+  /** Last successful sync older than 3× the sync interval, or none yet. */
+  stale: boolean;
   last_started_at: IsoDateTime | null;
   last_success_at: IsoDateTime | null;
   last_error: string | null;

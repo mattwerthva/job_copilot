@@ -6,9 +6,12 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 
 ## Resume here
 
-**Next step: S3 — mail staleness in the backend.** S1 (decisions, in
-[§ Decisions (S1)](#decisions-s1-2026-11-25)) and S2 (the batch read,
-[§ Measured: S2](#measured-s2-2026-11-30)) are done. Update this section in
+**Next step: S4 — email evidence on suggestions, and `list_emails` /
+`get_email`.** S1 (decisions, in [§ Decisions (S1)](#decisions-s1-2026-11-25))
+and S2 (the batch read, [§ Measured: S2](#measured-s2-2026-11-30)) are done.
+S3's code is in ([§ Built: S3](#built-s3-2026-11-30)); its live check —
+stop the worker, see the flag after 45 min — is outstanding: record the
+result there and mark S3 ✅ when it is done. It does not block S4. Update this section in
 the commit that finishes a step.
 
 A new session starts with the prompt below; it does not change from step to
@@ -245,7 +248,7 @@ and needs no endpoint: it is a prompt over `review_pipeline`, saved on
 |---|---|---|
 | ✅ S1 | Re-plan: measure the capped run; decide items 1–6; write the steps | decisions above, approved by the maintainer; no code |
 | ✅ S2 | `review_pipeline(status)` tool + service; `entered_status_at` on `ledger.load`; the brief as a saved prompt on `/agent` | tool tests (shape, per-stage detail, caps, pending suggestions); `test_chat` golden file unchanged; live: run 9's prompt re-run completes under the cap — calls, cost and wall time recorded here against run 9's 10 / $0.42 / 108s |
-| ⬜ S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
+| 🔶 S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
 | ⬜ S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
 | ⬜ S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
 | ⬜ S6 | Trigger: a "Run sweep" button on `/agent` (`POST /api/agent/sweep`); then the `cron` line | live: button → task → run on `/agent`; `cron` only after S5's accept rate is recorded |
@@ -290,6 +293,27 @@ the allowlist. Same model, same cap, same prices.
 - Run 10 filed a `status_change` because the prompt asked for one ("change
   status to NoResponse"); the **Status brief** button's prompt asks the
   model not to file anything. That button's prompt has not been run live.
+
+## Built: S3 (2026-11-30)
+
+- **One definition.** `gmail_sync.status()` sets `stale` when the last
+  *successful* sync is older than `STALE_AFTER_INTERVALS` (3) ×
+  `gmail_sync_interval_seconds` — 45 min at today's 900s — or there has
+  never been one. Measured from success, not start: a sync that keeps
+  starting and failing stores nothing, so its mail is as old as the last
+  one that worked. Computed against the database clock, like `SYNC_OWED`.
+- **The Mail page** shows "Mail is stale" in every phase, not only idle: a
+  worker that died mid-sync leaves the row "running" forever, and one that
+  never picks up **Sync now** leaves it "queued". When idle, the bar now
+  refetches every 5 min (was never), so a page left open notices.
+- **`review_pipeline`** returns `mail_synced_at` and `mail_stale`; the tool
+  description tells the model to say so in the answer before calling any
+  role quiet. The Status brief prompt is unchanged — the instruction lives
+  with the field, so the sweep (S5) inherits it.
+- Tests: the threshold either side of 3× (and never-synced, and the
+  interval read from settings); `review_pipeline` stale and fresh.
+- Live: `GET /api/gmail/sync` on the running app reads `stale: false`.
+  **Outstanding:** the stop-the-worker check.
 
 ## Not in this doc
 

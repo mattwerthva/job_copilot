@@ -341,7 +341,7 @@ match — that is the case one column cannot represent; a relay address is not.
 |---|---|---|
 | 0 | Restart `make dev` (now logging to disk); cause recorded in P1 | `tasks` gains rows; `sync_state.last_success_at` moves; `logs/latest/worker.log` exists |
 | I3d-0 | Worker loop survives errors in `derive`/`fill`, with backoff | test: a `derive` that raises once → loop logs, continues, next turn succeeds; live: `docker compose restart` with the worker up |
-| I3d-1 | Sync staleness on the Mail page | stop the worker, page flags it after 3× interval |
+| I3d-1 🔶 | Sync staleness on the Mail page — built in [026 S3](./026_sweep_and_status_brief.md#built-s3-2026-11-30) as `GmailSyncStatus.stale`, shared with the agent | stop the worker, page flags it after 3× interval (live check outstanding) |
 | I3d-2 | `make dev` exits when any child exits | `kill` the worker pid → whole recipe ends |
 | I3d-3 ✅ | Measure `in:sent` over the window (dry run, nothing stored) | counts recorded in P2 |
 | I3d-4 ⏸ | `sent` admission rule + owner-sent domain routing — deferred on I3d-3's numbers, trigger in P2 | fixture test: cold outbound to `acme.example` routes to Acme; unmatched outbound is not stored |

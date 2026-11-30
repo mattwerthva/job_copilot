@@ -488,6 +488,34 @@ def test_a_failed_sync_records_why() -> None:
     assert gmail_sync.status().last_error is None
 
 
+def test_mail_is_stale_past_three_sync_intervals() -> None:
+    """One definition of stale, read by the Mail page and the agent (026 S3).
+    Measured from the last SUCCESS: a sync that keeps starting and failing
+    stores nothing, so its mail is as old as the last one that worked."""
+    from app.config import Settings
+
+    settings = Settings(gmail_sync_interval_seconds=600)  # stale after 30 min
+
+    def synced(minutes_ago: int) -> bool:
+        db.execute(
+            """
+            INSERT INTO sync_state (source, last_started_at, last_success_at)
+            VALUES ('gmail', now(), now() - make_interval(mins => %(m)s))
+            ON CONFLICT (source) DO UPDATE
+              SET last_started_at = now(), last_success_at = excluded.last_success_at
+            """,
+            {"m": minutes_ago},
+        )
+        return gmail_sync.status(settings).stale
+
+    db.execute("DELETE FROM sync_state")
+    assert gmail_sync.status(settings).stale  # never synced is not "no news"
+    assert not synced(29)
+    assert synced(31)
+    # The interval is the setting's, not a constant.
+    assert not gmail_sync.status(Settings(gmail_sync_interval_seconds=900)).stale
+
+
 def test_attached_and_has_an_opportunity_are_one_fact() -> None:
     with pytest.raises(psycopg.errors.CheckViolation):
         db.execute(

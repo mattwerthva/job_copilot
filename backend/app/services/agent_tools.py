@@ -65,6 +65,7 @@ from app.enums import (
 from app.models import SuggestionEvidence
 from app.services import (
     brief,
+    gmail_sync,
     ledger,
     notes,
     opportunities,
@@ -251,8 +252,14 @@ def review_pipeline(args: ReviewPipelineInput) -> dict:
             ],
         }
 
+    # Quiet is only quiet if the mail is current (026 S3): a reply that has not
+    # been synced reads as silence. Interactive runs are not refused — a
+    # person is reading — so the fact goes in the result, for the answer.
+    mail = gmail_sync.status()
     return {
         "as_of": _iso(ledger.today()),
+        "mail_synced_at": _iso(mail.last_success_at),
+        "mail_stale": mail.stale,
         "status": args.status.value,
         "count": len(rows),
         "summaries_per_opportunity": summaries,
@@ -612,7 +619,10 @@ def _registry() -> dict[str, Tool]:
                 "when the question covers a whole stage — a status brief, or what is "
                 "owed across a stage; call it once per stage. Read a note with get_note "
                 "only when a summary is not enough, and do not re-file a pending "
-                f"suggestion. Stages: {_status_guide()}."
+                "suggestion. mail_stale = true means Gmail sync is behind "
+                "(mail_synced_at is the last good sync): a reply may have arrived that "
+                "is not stored, so say so in the answer before calling any role quiet. "
+                f"Stages: {_status_guide()}."
             ),
             input_schema=_schema(
                 {

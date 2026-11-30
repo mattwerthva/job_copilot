@@ -471,14 +471,34 @@ def body_text(payload: dict) -> str | None:
     return text[:MAX_BODY_CHARS] or None
 
 
-# ── status, for the triage page ───────────────────────────────────────────────
+# ── status, for the triage page and the agent ─────────────────────────────────
+
+#: Mail is stale when the last SUCCESSFUL sync is older than this many sync
+#: intervals. One missed sync is a slow backfill or a retry; three is a dead
+#: worker, an expired token or a laptop that slept. One definition, read by
+#: the Mail page, `review_pipeline` and the sweep (026 S3, closes I3d-1).
+STALE_AFTER_INTERVALS = 3
 
 
 def status(settings: Settings | None = None) -> GmailSyncStatus:
-    row = query_one("SELECT * FROM sync_state WHERE source = %(s)s", {"s": SOURCE}) or {}
+    """The `sync_state` row, plus whether the mail in the database can be
+    trusted to be current. Never synced counts as stale: no mail is not
+    the same as no news."""
+    settings = settings or get_settings()
+    row = (
+        query_one(
+            """
+            SELECT *, last_success_at < now() - make_interval(secs => %(after)s) AS overdue
+            FROM sync_state WHERE source = %(s)s
+            """,
+            {"s": SOURCE, "after": STALE_AFTER_INTERVALS * settings.gmail_sync_interval_seconds},
+        )
+        or {}
+    )
     unrouted = query_one("SELECT count(*) AS n FROM emails WHERE triage_status = 'unrouted'")
     return GmailSyncStatus(
         connected=is_connected(settings),
+        stale=row.get("last_success_at") is None or bool(row["overdue"]),
         last_started_at=row.get("last_started_at"),
         last_success_at=row.get("last_success_at"),
         last_error=row.get("last_error"),

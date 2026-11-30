@@ -233,7 +233,8 @@ the processing pipeline — reasoning and the task-queue design in
       the Mail page; mail the owner sends admitted and routed by recipient
       domain; triage shows the recipient of sent mail. `make dev` logs to
       `logs/` ✅; loop survives a DB outage (I3d-0) ✅; a scheduler's
-      address is never learned as a person's (I3d-6, P5) ✅; `in:sent`
+      address is never learned as a person's (I3d-6, P5) ✅; staleness
+      flag built in 026 S3, live check pending (I3d-1) 🔶; `in:sent`
       measured (I3d-3): 0 of 273 missing today ✅, so the `sent` admission
       rule is deferred with a trigger (I3d-4 ⏸)
       ([`mail_direction_fix.md`](./mail_direction_fix.md))

@@ -10,8 +10,15 @@
 //   failed   — last_error is set (a start clears it, so this is the latest run)
 //   idle     — otherwise; last_summary is what the last success did
 //
-// Polling only while queued or running: once idle, the 15-minute schedule is
-// the worker's business, and a page left open should not ask every few seconds.
+// Polling fast only while queued or running: once idle, the 15-minute schedule
+// is the worker's business, and a page left open should not ask every few
+// seconds. It still asks every few minutes, so a page left open notices when
+// the mail goes stale.
+//
+// Stale (026 S3, I3d-1) is the backend's call — `GmailSyncStatus.stale`, the
+// same flag the agent reads — and is shown in every phase: a worker that died
+// mid-sync leaves the row "running" forever, and one that never picks up a
+// "Sync now" leaves it "queued". Either way the mail stopped updating.
 
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -59,7 +66,7 @@ export default function GmailSyncBar() {
     refetchInterval: (query) => {
       const data = query.state.data;
       const phase = data ? syncPhase(data) : "idle";
-      return phase === "queued" || phase === "running" ? 3_000 : false;
+      return phase === "queued" || phase === "running" ? 3_000 : 5 * 60_000;
     },
   });
 
@@ -91,8 +98,20 @@ export default function GmailSyncBar() {
   const busy = phase === "queued" || phase === "running";
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
+    <div
+      className={`flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm ${
+        status.stale ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"
+      }`}
+    >
       <div className="text-slate-600">
+        {status.stale && (
+          <span
+            className="mr-2 rounded bg-amber-200 px-1.5 py-0.5 text-xs font-medium text-amber-900"
+            title="No successful sync for over 3× the sync interval. Mail that arrived since is not here, so a quiet role may not be quiet. Is the worker running?"
+          >
+            Mail is stale
+          </span>
+        )}
         {phase === "queued" && <span>Sync requested — waiting for the worker…</span>}
         {phase === "running" && <span>Syncing…</span>}
         {phase === "failed" && (

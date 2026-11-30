@@ -30,14 +30,17 @@ LLM, the agent) goes through one service layer.
 
 ## Measured, not assumed
 
-Every LLM feature shipped with a measurement against the real corpus.
+Every LLM feature shipped with a measurement against the real corpus. Each row
+is **one dated run, not a live counter** — the corpus has grown since, and these
+numbers are kept as recorded so a later implementation can be scored against
+them.
 
-| | result |
+| run | result |
 |---|---|
-| Extraction, retroactive pass | 93 notes for **$1.98** (Batch API); **193 accepted / 4 rejected** at the approval gate |
-| Retrieval recall | **92% @5** on a fixed question set; `@10` bought nothing, so `k=5` |
-| Retrieval vs. full context | **85% less context, but higher cost** ($8.91 vs $8.61): unique prefixes defeat prompt caching. It **halves time to first token** (12.4s vs 26.1s). Groundedness is a wash (0.73 vs 0.74) |
-| Agent vs. one-shot brief, same opportunity | agent $0.27 / 7 calls / 42s from summaries; brief $0.42 / 1 call / 53s from every transcript. Both useful, with different emphasis |
+| Extraction, retroactive pass · 2026-09-02 | 93 notes read for **$1.98** (Batch API); of 210 proposals, **193 accepted / 4 rejected** by hand |
+| Retrieval recall · 2026-09-03 | **92% @5** on a fixed question set; `@10` bought nothing, so `k=5` |
+| Retrieval vs. full context · 2026-09-03 | **85% less context, but higher cost** ($8.91 vs $8.61): unique prefixes defeat prompt caching. It **halves time to first token** (12.4s vs 26.1s). Groundedness is a wash (0.73 vs 0.74) |
+| Agent vs. one-shot brief, same opportunity · 2026-10-15 | agent $0.27 / 7 calls / 42s from summaries; brief $0.42 / 1 call / 53s from every transcript. Both useful, with different emphasis |
 
 The eval harness (`backend/evals/`) existed before retrieval did, so the
 baseline was recorded before there was anything to compare it with. Results
@@ -149,7 +152,7 @@ Verify: `curl http://localhost:8002/api/health`
 ## Tests
 
 ```bash
-cd backend && uv run pytest                                # ~540 tests
+cd backend && uv run pytest                                # ~560 tests
 cd backend && uv run ruff check && uv run ruff format --check
 cd frontend && npm run build                               # tsc + vite
 ```

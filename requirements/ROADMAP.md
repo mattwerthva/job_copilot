@@ -35,7 +35,7 @@ reason: a status file maintained separately is a status file that lies.
 4. **Phase F** — the E3 / E3b agent on LangGraph; an MCP server for the read
    tools after it
 
-Later, each on its own trigger: I5-3, I4, 2.5 (unless 026 pulls it forward),
+Later, each on its own trigger: I4, 2.5 (unless 026 pulls it forward),
 draft → send, I3d-5, multi-user. Process changes (spec-driven docs) wait until
 that process has settled elsewhere.
 
@@ -248,7 +248,8 @@ the processing pipeline — reasoning and the task-queue design in
     inbound (I5-1 ✅; chat keeps a combined column); `list_opportunities`
     returns both dates and `ball_in_court` (I5-2 ✅); follow-up suggestions
     re-arm on inbound only (I5-4 ✅); the prompt judges a follow-up by
-    `days_since_outbound` when it is the employer's turn (I5-5 ✅)
+    `days_since_outbound` when it is the employer's turn (I5-5 ✅);
+    `list_emails` / `get_email` built in 026 S4, live run pending (I5-3 🔶)
     ([`mail_direction_fix.md`](./mail_direction_fix.md) P3)
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
   endpoint a person's approval calls, on its own send-capable token. After

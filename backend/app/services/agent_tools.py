@@ -1,7 +1,7 @@
 """The agent's tools, and the dispatcher that runs them.
 
-Seven read tools (Commit 1, plus `review_pipeline` from 026 S2) and two write
-tools (Commit 2). The write tools file
+Nine read tools (Commit 1, plus `review_pipeline` from 026 S2 and the two mail
+tools from S4) and two write tools (Commit 2). The write tools file
 rows a person decides on — a proposal or a suggestion — and nothing else; see
 "write tools" below.
 
@@ -18,8 +18,10 @@ rung therefore returns the ids the next rung down needs, and nothing deeper:
     batch   review_pipeline      a whole stage: ledger facts + newest summaries
     index   get_opportunity      fields, contacts, history, a note INDEX
             get_profile          an index of the candidate's own documents
+            list_emails          one opportunity's mail: date, direction, subject
     detail  get_note             one part of one note, capped
             get_jd               the job description, capped
+            get_email            one email's body, capped
     search  search_notes         top-k chunks, each with its note id
 
 Reasoning: `requirements/agent_goals_and_tools.md` §2. The batch rung is the
@@ -65,6 +67,7 @@ from app.enums import (
 from app.models import SuggestionEvidence
 from app.services import (
     brief,
+    emails,
     gmail_sync,
     ledger,
     notes,
@@ -389,6 +392,75 @@ def get_jd(args: GetJdInput) -> dict:
     return {"opportunity_id": opp.id, "jd_url": opp.jd_url, **_window(opp.jd_text, args.offset)}
 
 
+# ── mail: an index rung and a detail rung (026 S4, planned as I5-3) ───────────
+
+#: Emails listed per opportunity. Measured 2026-11-30: the busiest opportunity
+#: has 43, the 90th percentile 15, so this cuts almost nothing — it is the
+#: bound every tool has, not a page size.
+EMAIL_INDEX_CAP = 50
+
+
+class ListEmailsInput(_Input):
+    opportunity_id: int
+
+
+def list_emails(args: ListEmailsInput) -> dict:
+    if opportunities.get_opportunity(args.opportunity_id) is None:
+        raise ToolError(f"no opportunity {args.opportunity_id}")
+    rows, total = emails.index(args.opportunity_id, EMAIL_INDEX_CAP)
+    return {
+        "opportunity_id": args.opportunity_id,
+        "count": total,
+        "truncated": total > len(rows),
+        "emails": [
+            {
+                "email_id": r["id"],
+                "date": _iso(r["effective_at"]),
+                "direction": "out" if r["sent"] else "in",
+                # Who is on the other side: the recipients of mail the owner
+                # sent, the sender of anything else (`mail_direction_fix.md` P4).
+                "counterpart": (
+                    ", ".join(r["to_addrs"]) if r["sent"] else (r["from_name"] or r["from_addr"])
+                ),
+                "subject": r["subject"],
+                "body_chars": r["body_chars"] or 0,
+            }
+            for r in rows
+        ],
+    }
+
+
+class GetEmailInput(_Input):
+    email_id: int
+    offset: int = Field(default=0, ge=0)
+
+
+def get_email(args: GetEmailInput) -> dict:
+    email = emails.get_email(args.email_id)
+    if email is None:
+        raise ToolError(f"no email {args.email_id}")
+    if email.opportunity_id is None:
+        # Triage mail is not pipeline mail until a person places it, and a
+        # message marked personal keeps nothing to read.
+        raise ToolError(f"email {email.id} is not attached to an opportunity")
+    text = email.body or email.snippet or ""
+    if args.offset and args.offset >= len(text):
+        raise ToolError(f"offset {args.offset} is past the end ({len(text)} chars)")
+    sent = emails.is_sent(email.id)
+    return {
+        "email_id": email.id,
+        "opportunity_id": email.opportunity_id,
+        "date": _iso(email.occurred_at or email.created_at),
+        "direction": "out" if sent else "in",
+        "from": email.from_name or email.from_addr,
+        "to": email.to_addrs,
+        "subject": email.subject,
+        # The body was never fetched; Gmail's one-line preview is all there is.
+        "preview_only": email.body is None and bool(email.snippet),
+        **_window(text, args.offset),
+    }
+
+
 # ── search ────────────────────────────────────────────────────────────────────
 
 
@@ -695,6 +767,41 @@ def _registry() -> dict[str, Tool]:
             run=get_jd,
         ),
         Tool(
+            name="list_emails",
+            description=(
+                "An index of one opportunity's email, newest first: email_id, date, "
+                "direction ('in' = from the employer's side, 'out' = the user sent it), "
+                "counterpart, subject and body length — no body text. Call this when "
+                "what happened is in mail rather than in a conversation, such as whether "
+                "an application was sent or a recruiter replied; then read the emails "
+                "you need with get_email."
+            ),
+            input_schema=_schema({"opportunity_id": _OPP_ID}, required=["opportunity_id"]),
+            input_model=ListEmailsInput,
+            run=list_emails,
+        ),
+        Tool(
+            name="get_email",
+            description=(
+                "One email: date, direction, from, to, subject and body. At most "
+                f"{TEXT_CAP} characters of body per call, with truncated and next_offset "
+                "like get_note. preview_only = true means the body was never fetched and "
+                "the text is Gmail's one-line preview."
+            ),
+            input_schema=_schema(
+                {
+                    "email_id": {
+                        "type": "integer",
+                        "description": "An email_id from list_emails.",
+                    },
+                    "offset": _OFFSET,
+                },
+                required=["email_id"],
+            ),
+            input_model=GetEmailInput,
+            run=get_email,
+        ),
+        Tool(
             name="search_notes",
             description=(
                 f"Semantic search over every conversation; returns the {SEARCH_K} closest "
@@ -750,8 +857,13 @@ def _registry() -> dict[str, Tool]:
                 "(set to_status; applied only if they accept, and never on a closed "
                 "opportunity), prep (prepare for a coming conversation). Give a short "
                 "title and the rationale. Evidence quotes, if any, must be verbatim from "
-                "this opportunity's notes; leave evidence empty when the reason is not a "
-                "quote, such as how long it has been quiet. File only what the material "
+                "one of this opportunity's notes (note_id) or emails (email_id) — one of "
+                "the two per item; leave evidence empty when the reason is not a quote, "
+                "such as how long it has been quiet. Moving a role to a later stage needs "
+                "evidence: an application confirmation or a sent application supports "
+                "applied; a recruiter or hiring manager arranging a call supports "
+                "screening. A message the user sent is not by itself evidence of an "
+                "application — it may be networking. File only what the material "
                 "supports. The result says whether it was filed or skipped and why."
             ),
             input_schema=_schema(
@@ -773,9 +885,10 @@ def _registry() -> dict[str, Tool]:
                             "type": "object",
                             "properties": {
                                 "note_id": {"type": "integer"},
+                                "email_id": {"type": "integer"},
                                 "quote": {"type": "string"},
                             },
-                            "required": ["note_id", "quote"],
+                            "required": ["quote"],
                             "additionalProperties": False,
                         },
                     },

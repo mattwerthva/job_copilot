@@ -274,6 +274,75 @@ def test_evidence_is_checked_against_this_opportunitys_notes() -> None:
     assert not error and result["outcome"] == "filed", "whitespace and case are not evidence"
 
 
+def _mail(opp: int, subject: str, body: str | None, snippet: str | None = None) -> int:
+    row = db.execute(
+        "INSERT INTO emails (opportunity_id, subject, body, snippet, occurred_at, labels) "
+        "VALUES (%s, %s, %s, %s, now() - interval '30 days', '{INBOX}') RETURNING id",
+        (opp, subject, body, snippet),
+    )
+    return row["id"]
+
+
+def test_evidence_may_quote_an_email_of_this_opportunity() -> None:
+    """026 S4: a bookmark's application is in mail, not a conversation, so an
+    email is evidence on the same terms as a note — verbatim, and its own."""
+    opp, _ = _acme(status="bookmark")
+    confirmation = _mail(
+        opp, "Your application to Acme", "Thanks for applying. We received your APPLICATION."
+    )
+    other = _opportunity("Globex", status="bookmark")
+    elsewhere = _mail(other, "Your application to Globex", "We received your application.")
+    applied = {**_status_change(opp, "applied"), "rationale": "Acme confirmed the application."}
+
+    error, text = _write(
+        "suggest_action",
+        {**applied, "evidence": [{"email_id": confirmation, "quote": "your offer letter"}]},
+    )
+    assert error and "not in email" in text
+
+    error, text = _write(
+        "suggest_action",
+        {**applied, "evidence": [{"email_id": elsewhere, "quote": "We received your"}]},
+    )
+    assert error and "not attached" in text
+
+    error, text = _write(
+        "suggest_action",
+        {**applied, "evidence": [{"email_id": confirmation, "note_id": 1, "quote": "Thanks"}]},
+    )
+    assert error and "exactly one" in text
+
+    error, result = _write(
+        "suggest_action",
+        {
+            **applied,
+            "evidence": [
+                # The subject is part of what get_email shows, so it is quotable.
+                {"email_id": confirmation, "quote": "your application to acme"},
+                {"email_id": confirmation, "quote": "we received  your application."},
+            ],
+        },
+    )
+    assert not error and result["outcome"] == "filed", text
+    [filed] = suggestions.list_suggestions(opp)
+    assert filed.evidence[0].email_id == confirmation and filed.evidence[0].note_id is None
+    stored = db.query("SELECT evidence FROM agent_suggestions WHERE id = %s", (filed.id,))
+    assert "note_id" not in stored[0]["evidence"][0], "no null keys stored"
+
+
+def test_email_evidence_matches_the_preview_when_no_body_was_fetched() -> None:
+    opp, _ = _acme(status="bookmark")
+    thin = _mail(opp, "Next steps", None, snippet="Can we talk Thursday at 2?")
+    error, result = _write(
+        "suggest_action",
+        {
+            **_status_change(opp, "screening"),
+            "evidence": [{"email_id": thin, "quote": "Can we talk Thursday"}],
+        },
+    )
+    assert not error and result["outcome"] == "filed"
+
+
 def test_to_status_belongs_to_status_change_only() -> None:
     opp, _ = _acme()
     error, text = _write("suggest_action", _follow_up(opp, to_status="no_response"))

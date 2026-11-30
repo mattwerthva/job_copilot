@@ -138,7 +138,7 @@ function SuggestionRow({
       <p className="mt-1 text-slate-700">{s.rationale}</p>
       {s.evidence.map((e, i) => (
         <p key={i} className="mt-1 text-xs italic text-slate-500">
-          “{e.quote}” — note {e.note_id}
+          “{e.quote}” — {e.email_id != null ? `email ${e.email_id}` : `note ${e.note_id}`}
         </p>
       ))}
       <div className="mt-2 flex items-center gap-2">

@@ -1095,8 +1095,11 @@ export function listBriefs(opportunityId: number): Promise<Brief[]> {
 // person marks one done; only a status change writes, through the same
 // service call as the form.
 
+/** Mirrors `SuggestionEvidence`: exactly one of `note_id` / `email_id` is set.
+ *  Email evidence (026 S4) is newer; older rows cite a note only. */
 export interface SuggestionEvidence {
-  note_id: number;
+  note_id: number | null;
+  email_id: number | null;
   quote: string;
 }
 

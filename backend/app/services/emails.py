@@ -66,6 +66,42 @@ def list_emails(opportunity_id: int | None) -> list[EmailOut]:
     return [EmailOut(**row) for row in rows]
 
 
+def index(opportunity_id: int, limit: int) -> tuple[list[dict], int]:
+    """One opportunity's mail as an index, newest first: no bodies.
+
+    The `list_emails` agent tool (026 S4, planned as I5-3). Direction is read
+    from Gmail's `SENT` label, the ledger's rule, so `sent` here and
+    `last_outbound` there cannot disagree. Returns up to `limit` rows and the
+    total, so the caller can say what it left out.
+    """
+    rows = query(
+        """
+        SELECT id, coalesce(occurred_at, created_at) AS effective_at,
+               'SENT' = ANY(labels) AS sent, from_name, from_addr, to_addrs, subject,
+               length(body) AS body_chars, count(*) OVER () AS total
+        FROM emails
+        WHERE opportunity_id = %(opp)s
+        ORDER BY coalesce(occurred_at, created_at) DESC, id DESC
+        LIMIT %(limit)s
+        """,
+        {"opp": opportunity_id, "limit": limit},
+    )
+    return rows, (rows[0]["total"] if rows else 0)
+
+
+def is_sent(email_id: int) -> bool:
+    """Whether the owner sent it — the same `SENT` label rule as `index`."""
+    row = query_one("SELECT 'SENT' = ANY(labels) AS sent FROM emails WHERE id = %s", (email_id,))
+    return bool(row and row["sent"])
+
+
+def readable_text(email: EmailOut) -> str:
+    """What an email says, as the agent reads it and as its evidence is checked:
+    the subject, then the body — or Gmail's preview line when no body was
+    fetched. One definition, so a quote copied from `get_email` always passes."""
+    return "\n".join(part for part in (email.subject, email.body or email.snippet) if part)
+
+
 def create_email(opportunity_id: int | None, payload: EmailCreate) -> EmailOut:
     """Insert a manually-logged email.
 

@@ -373,6 +373,93 @@ def test_get_jd_returns_text_in_windows_or_falls_back_to_the_url() -> None:
     }
 
 
+# ── mail: list_emails / get_email (026 S4) ────────────────────────────────────
+
+
+def _mail(opportunity_id: int | None, day: int, subject: str, **columns) -> int:
+    names = ["opportunity_id", "subject", "occurred_at", *columns]
+    row = db.execute(
+        f"INSERT INTO emails ({', '.join(names)}) "
+        f"VALUES ({', '.join(['%s'] * len(names))}) RETURNING id",
+        (opportunity_id, subject, _at(8, day), *columns.values()),
+    )
+    return row["id"]
+
+
+def test_list_emails_is_an_index_with_direction_and_no_bodies() -> None:
+    opp = _opportunity("Acme", status="bookmark")
+    sent = _mail(
+        opp,
+        3,
+        "Application: Staff Engineer",
+        labels=["SENT"],
+        from_addr="me@home.example",
+        to_addrs=["sam.ortiz@acme.example"],
+        body="Please find my application attached.",
+    )
+    reply = _mail(
+        opp,
+        5,
+        "Re: Application: Staff Engineer",
+        labels=["INBOX"],
+        from_name="Sam Ortiz",
+        from_addr="sam.ortiz@acme.example",
+        body="Thanks — let's set up a call.",
+    )
+    _mail(_opportunity("Globex"), 6, "elsewhere")
+
+    result = _call("list_emails", {"opportunity_id": opp})
+    assert result["count"] == 2 and result["truncated"] is False
+    newest, oldest = result["emails"]
+    assert newest == {
+        "email_id": reply,
+        "date": "2026-08-05",
+        "direction": "in",
+        "counterpart": "Sam Ortiz",
+        "subject": "Re: Application: Staff Engineer",
+        "body_chars": len("Thanks — let's set up a call."),
+    }
+    # Mail the owner sent names its recipients, not the owner (P4).
+    assert oldest["email_id"] == sent and oldest["direction"] == "out"
+    assert oldest["counterpart"] == "sam.ortiz@acme.example"
+    assert "application attached" not in json.dumps(result)
+
+
+def test_list_emails_caps_the_index_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agent_tools, "EMAIL_INDEX_CAP", 2)
+    opp = _opportunity("Acme")
+    for day in (1, 2, 3):
+        _mail(opp, day, f"update {day}")
+    result = _call("list_emails", {"opportunity_id": opp})
+    assert result["count"] == 3 and result["truncated"] is True
+    assert [e["subject"] for e in result["emails"]] == ["update 3", "update 2"]
+
+    assert dispatch("list_emails", {"opportunity_id": 999}, ALL).is_error
+
+
+def test_get_email_reads_a_body_in_windows_that_say_so() -> None:
+    opp = _opportunity("Acme")
+    long = _mail(opp, 4, "Offer details", body="x" * (TEXT_CAP + 10), labels=["INBOX"])
+    first = _call("get_email", {"email_id": long})
+    assert first["truncated"] is True and first["next_offset"] == TEXT_CAP
+    assert first["direction"] == "in" and first["preview_only"] is False
+    rest = _call("get_email", {"email_id": long, "offset": TEXT_CAP})
+    assert rest["text"] == "x" * 10 and rest["truncated"] is False
+
+
+def test_get_email_falls_back_to_the_preview_and_refuses_unplaced_mail() -> None:
+    opp = _opportunity("Acme")
+    thin = _mail(opp, 4, "Quick question", snippet="Are you free Thursday?")
+    result = _call("get_email", {"email_id": thin})
+    assert result["text"] == "Are you free Thursday?" and result["preview_only"] is True
+
+    triage = _mail(None, 4, "Unrouted", body="not pipeline mail yet", triage_status="unrouted")
+    outcome = dispatch("get_email", {"email_id": triage}, ALL)
+    assert outcome.is_error and "not attached" in outcome.content
+    assert dispatch("get_email", {"email_id": 999}, ALL).is_error
+    assert dispatch("get_email", {"email_id": thin, "offset": 500}, ALL).is_error
+
+
 # ── search ────────────────────────────────────────────────────────────────────
 
 

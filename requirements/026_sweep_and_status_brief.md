@@ -6,12 +6,15 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 
 ## Resume here
 
-**Next step: S4 — email evidence on suggestions, and `list_emails` /
-`get_email`.** S1 (decisions, in [§ Decisions (S1)](#decisions-s1-2026-11-25))
+**Next step: S5 — the sweep.** S1 (decisions, in [§ Decisions (S1)](#decisions-s1-2026-11-25))
 and S2 (the batch read, [§ Measured: S2](#measured-s2-2026-11-30)) are done.
-S3's code is in ([§ Built: S3](#built-s3-2026-11-30)); its live check —
-stop the worker, see the flag after 45 min — is outstanding: record the
-result there and mark S3 ✅ when it is done. It does not block S4. Update this section in
+S3 and S4 have their code in ([§ Built: S3](#built-s3-2026-11-30),
+[§ Built: S4](#built-s4-2026-11-30)); each has a live check outstanding —
+S3: stop the worker, see the flag after 45 min; S4: one `/agent` run that
+reads a thread and cites it. Record each result in its section and mark the
+step ✅ when it is done. Neither blocks S5, but S4's live run is worth doing
+first: S5's bookmark rule depends on the model using the mail tools.
+Update this section in
 the commit that finishes a step.
 
 A new session starts with the prompt below; it does not change from step to
@@ -249,7 +252,7 @@ and needs no endpoint: it is a prompt over `review_pipeline`, saved on
 | ✅ S1 | Re-plan: measure the capped run; decide items 1–6; write the steps | decisions above, approved by the maintainer; no code |
 | ✅ S2 | `review_pipeline(status)` tool + service; `entered_status_at` on `ledger.load`; the brief as a saved prompt on `/agent` | tool tests (shape, per-stage detail, caps, pending suggestions); `test_chat` golden file unchanged; live: run 9's prompt re-run completes under the cap — calls, cost and wall time recorded here against run 9's 10 / $0.42 / 108s |
 | 🔶 S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
-| ⬜ S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
+| 🔶 S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
 | ⬜ S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
 | ⬜ S6 | Trigger: a "Run sweep" button on `/agent` (`POST /api/agent/sweep`); then the `cron` line | live: button → task → run on `/agent`; `cron` only after S5's accept rate is recorded |
 
@@ -315,7 +318,48 @@ the allowlist. Same model, same cap, same prices.
 - Live: `GET /api/gmail/sync` on the running app reads `stale: false`.
   **Outstanding:** the stop-the-worker check.
 
+## Built: S4 (2026-11-30)
+
+- **Evidence may cite an email.** `SuggestionEvidence` carries exactly one
+  of `note_id` / `email_id` (a validator refuses both or neither); rows filed
+  before S4 cite a note and read unchanged. An email quote is checked like a
+  note's: the email must belong to the opportunity, and the quote must be in
+  `emails.readable_text` — the subject, then the body, or Gmail's preview
+  line when no body was fetched — under `extract.normalise`. That function
+  is also what `get_email` shows, so a quote copied from the tool passes.
+  Stored evidence omits the empty key; the API returns both, `null` for the
+  absent one (`api.ts` mirrors it), and the suggestion card says "email N".
+- **`list_emails(opportunity_id)`** — the index rung: `email_id`, date,
+  `direction` (`out` = Gmail's `SENT` label, the ledger's rule), counterpart
+  (recipients for sent mail, sender otherwise — `mail_direction_fix.md` P4),
+  subject, `body_chars`. No bodies. Capped at 50 with `count` / `truncated`;
+  measured today, the busiest opportunity has 43 emails, the 90th percentile 15.
+- **`get_email(email_id, offset)`** — the detail rung: the body in
+  `TEXT_CAP` windows with the same `truncated` / `next_offset` contract as
+  `get_note` (bodies: median 2.3k chars, p90 7.3k, max 35k). Falls back to
+  the preview with `preview_only: true` when no body is stored (23 of 798
+  routed emails; 18 have neither). Refuses mail not attached to an
+  opportunity — triage mail is not pipeline mail until a person places it.
+- **The evidence rule from decision 5** is in `suggest_action`'s
+  description, not the system prompt: an application confirmation or a sent
+  application → `applied`; someone arranging a call → `screening`; a sent
+  message alone is not an application. Same choice as S3 — the instruction
+  lives with the tool, so the sweep (S5) inherits it with its allowlist.
+- Both tools are read tools, so every allowlist built from the registry
+  (`READ_TOOLS`, `ALL_TOOLS`) holds them; nothing else enumerates tools.
+- Tests: index shape, direction and counterpart, no body text, the cap;
+  body windows, preview fallback, unplaced and missing mail refused;
+  an email quote files (subject and body, whitespace and case ignored), a
+  quote not in the email and an email from another opportunity are errors,
+  citing both a note and an email is an error, a preview-only email is
+  quotable.
+- **Outstanding:** the live run — a `/agent` prompt about a bookmark with
+  sent mail, checking that the trace shows `list_emails` → `get_email` and
+  any filing cites `email_id`. Not run in this session: it spends API
+  credit and files suggestions into the live pipeline.
+
 ## Not in this doc
 
-Triage-row expansion, 3b, Phase F, draft → send, I5-3, I4. See
+Triage-row expansion, 3b, Phase F, draft → send, I4. (I5-3 was pulled
+in as S4.) See
 [`ROADMAP.md`](./ROADMAP.md).

@@ -30,9 +30,9 @@ follow-up lands every morning and the list stops being read:
 And two that are errors, not skips, because the agent got something wrong and
 should be told so it can correct it in the same run:
 
-  * every evidence quote must appear verbatim in its note, and that note must
-    belong to this opportunity — the extraction check (`extract.normalise`),
-    applied to a suggestion;
+  * every evidence quote must appear verbatim in its note or email, and that
+    note or email must belong to this opportunity — the extraction check
+    (`extract.normalise`), applied to a suggestion;
   * no status change on an opportunity a person has closed. A terminal status
     is a human decision, and the agent does not reopen it.
 """
@@ -49,6 +49,7 @@ from app.enums import (
     is_terminal,
 )
 from app.models import OpportunityUpdate, SuggestionEvidence, SuggestionOut
+from app.services import emails as emails_service
 from app.services import extract
 from app.services import opportunities as opportunities_service
 
@@ -75,6 +76,9 @@ def dedup_key(kind: SuggestionKind, to_status: Status | None) -> str:
 
 def _check_evidence(opportunity_id: int, evidence: list[SuggestionEvidence]) -> None:
     for item in evidence:
+        if item.email_id is not None:
+            _check_email_evidence(opportunity_id, item.email_id, item.quote)
+            continue
         note = query_one(
             "SELECT id, opportunity_id, title, ai_summary, body, transcript "
             "FROM notes WHERE id = %(id)s",
@@ -93,6 +97,25 @@ def _check_evidence(opportunity_id: int, evidence: list[SuggestionEvidence]) -> 
                 f"the quote is not in note {item.note_id}; copy a span verbatim "
                 "from get_note, or leave evidence empty if the reason is not a quote"
             )
+
+
+def _check_email_evidence(opportunity_id: int, email_id: int, quote: str) -> None:
+    """The note rule, for mail (026 S4): the email belongs to this opportunity
+    and the quote is in its subject or body, as `get_email` showed them."""
+    email = emails_service.get_email(email_id)
+    if email is None or email.opportunity_id != opportunity_id:
+        raise SuggestionInvalid(
+            f"email {email_id} is not attached to opportunity {opportunity_id}; "
+            "cite emails from this opportunity's list_emails index"
+        )
+    quote = quote.strip()
+    if not quote or extract.normalise(quote) not in extract.normalise(
+        emails_service.readable_text(email)
+    ):
+        raise SuggestionInvalid(
+            f"the quote is not in email {email_id}; copy a span verbatim from "
+            "get_email, or leave evidence empty if the reason is not a quote"
+        )
 
 
 #: The newest moment anything happened on the opportunity. A note counts from
@@ -191,7 +214,7 @@ def suggest(
                     "key": key,
                     "title": title,
                     "rationale": rationale,
-                    "evidence": Jsonb([e.model_dump() for e in evidence]),
+                    "evidence": Jsonb([e.model_dump(exclude_none=True) for e in evidence]),
                     "payload": Jsonb({"to_status": to_status.value} if to_status else {}),
                 },
             ).fetchone()

@@ -1322,10 +1322,19 @@ class BriefOut(BaseModel):
 
 
 class SuggestionEvidence(BaseModel):
-    """One verbatim quote and the note it is in — checked before it is stored."""
+    """One verbatim quote and the note OR email it is in — checked before it is
+    stored. Email evidence is 026 S4: a bookmark's application is usually in
+    mail, not in a conversation. Rows filed before it carry `note_id` only."""
 
-    note_id: int
+    note_id: int | None = None
+    email_id: int | None = None
     quote: str
+
+    @model_validator(mode="after")
+    def _one_source(self) -> "SuggestionEvidence":
+        if (self.note_id is None) == (self.email_id is None):
+            raise ValueError("each evidence item cites exactly one of note_id or email_id")
+        return self
 
 
 class SuggestionOut(BaseModel):

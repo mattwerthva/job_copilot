@@ -396,3 +396,123 @@ def test_search_carries_note_ids_and_narrows_to_one_opportunity(
 
     _call("search_notes", {"query": "kafka"})
     assert seen[1][2] is None
+
+
+# ── batch: review_pipeline (026 S2) ───────────────────────────────────────────
+
+
+def test_review_pipeline_returns_a_whole_stage_with_newest_summaries() -> None:
+    """The point of the rung: one call says where every role in the stage
+    stands, so the model does not open them one by one (agent run 9)."""
+    acme = _opportunity("Acme", status="interviewing")
+    _note(acme, "recruiter screen", day=1, summary="screen went well")
+    _note(acme, "hiring manager", day=5, summary="HM round; panel next")
+    _note(acme, "panel", day=9, summary="panel done; decision Friday", transcript="t" * 50)
+    globex = _opportunity("Globex", status="interviewing")
+    other_stage = _opportunity("Initech", status="screening")
+
+    result = _call("review_pipeline", {"status": "interviewing"})
+    assert result["status"] == "interviewing" and result["count"] == 2
+    rows = {r["opportunity_id"]: r for r in result["opportunities"]}
+    assert set(rows) == {acme, globex} and other_stage not in rows
+
+    newest = rows[acme]["newest_notes"]
+    assert [n["title"] for n in newest] == ["panel", "hiring manager", "recruiter screen"]
+    # Two summaries for this stage; the third note is indexed, not summarised.
+    assert newest[0]["summary"] == "panel done; decision Friday"
+    assert newest[1]["summary"] == "HM round; panel next"
+    assert "summary" not in newest[2]
+    # Never a body or transcript on this rung.
+    assert "t" * 50 not in json.dumps(result)
+    assert rows[globex]["newest_notes"] == [] and rows[globex]["note_count"] == 0
+
+
+def test_review_pipeline_gives_less_detail_further_down_the_pipeline() -> None:
+    screening = _opportunity("Acme", status="screening")
+    _note(screening, "first", day=1, summary="older")
+    _note(screening, "second", day=2, summary="newer")
+    applied = _opportunity("Globex", status="applied")
+    _note(applied, "application", day=3, summary="sent it")
+
+    s = _call("review_pipeline", {"status": "screening"})["opportunities"][0]["newest_notes"]
+    assert s[0]["summary"] == "newer" and "summary" not in s[1]
+
+    a = _call("review_pipeline", {"status": "applied"})["opportunities"][0]["newest_notes"]
+    assert a == [
+        {
+            "note_id": a[0]["note_id"],
+            "kind": a[0]["kind"],
+            "title": "application",
+            "occurred_at": "2026-08-03",
+        }
+    ]
+
+
+def test_review_pipeline_caps_each_summary_and_says_so() -> None:
+    opp = _opportunity("Acme", status="interviewing")
+    long = "x" * (agent_tools.REVIEW_SUMMARY_CAP + 100)
+    _note(opp, "long", day=1, summary=long)
+
+    note = _call("review_pipeline", {"status": "interviewing"})["opportunities"][0]["newest_notes"][
+        0
+    ]
+    assert len(note["summary"]) == agent_tools.REVIEW_SUMMARY_CAP
+    assert note["summary_truncated"] is True and note["summary_chars"] == len(long)
+
+
+def test_review_pipeline_shows_contacts_and_pending_suggestions_only() -> None:
+    opp = _opportunity("Acme", status="screening")
+    sam = db.execute(
+        "INSERT INTO contacts (name, title) VALUES ('Sam Ortiz', 'Recruiter') RETURNING id"
+    )
+    dana = db.execute("INSERT INTO contacts (name) VALUES ('Dana Whitfield') RETURNING id")
+    for contact in (sam, dana):
+        db.execute(
+            "INSERT INTO opportunity_contacts (opportunity_id, contact_id) VALUES (%s, %s)",
+            (opp, contact["id"]),
+        )
+    db.execute("UPDATE opportunities SET primary_contact_id = %s WHERE id = %s", (sam["id"], opp))
+    for kind, status in (("follow_up", "pending"), ("prep", "done")):
+        db.execute(
+            "INSERT INTO agent_suggestions "
+            "(opportunity_id, kind, dedup_key, title, rationale, status) "
+            "VALUES (%s, %s, %s, %s, 'r', %s)",
+            (opp, kind, kind, f"{kind} title", status),
+        )
+
+    row = _call("review_pipeline", {"status": "screening"})["opportunities"][0]
+    assert row["contacts"] == [
+        {"contact_id": sam["id"], "name": "Sam Ortiz", "title": "Recruiter", "primary": True},
+        {"contact_id": dana["id"], "name": "Dana Whitfield", "title": None},
+    ]
+    assert [(s["kind"], s["title"]) for s in row["pending_suggestions"]] == [
+        ("follow_up", "follow_up title")
+    ]
+
+
+def test_entered_status_at_is_the_move_into_the_current_status_not_creation() -> None:
+    """026 decision 1: a role bookmarked long ago and applied to recently is
+    recently in `applied`, though `days_quiet` (from creation) is long."""
+    moved = _opportunity("Acme", status="applied")
+    db.execute("UPDATE opportunities SET created_at = current_date - 90 WHERE id = %s", (moved,))
+    for from_status, to_status, days_ago in (
+        (None, "bookmark", 90),
+        ("bookmark", "applied", 10),
+        ("applied", "screening", 5),
+        ("screening", "applied", 2),  # back again: the NEWEST move in counts
+    ):
+        db.execute(
+            "INSERT INTO status_changes (opportunity_id, from_status, to_status, changed_at) "
+            "VALUES (%s, %s, %s, current_date - %s)",
+            (moved, from_status, to_status, days_ago),
+        )
+    never_moved = _opportunity("Globex", status="applied")
+    db.execute(
+        "UPDATE opportunities SET created_at = current_date - 30 WHERE id = %s", (never_moved,)
+    )
+
+    rows = {r["id"]: r for r in ledger.load()}
+    today = ledger.today()
+    assert rows[moved]["days_quiet"] == 90  # unchanged: quiet is not about status
+    assert rows[moved]["entered_status_at"].date() == today - timedelta(days=2)
+    assert rows[never_moved]["entered_status_at"].date() == today - timedelta(days=30)

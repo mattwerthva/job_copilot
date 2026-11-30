@@ -6,10 +6,10 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 
 ## Resume here
 
-**Next step: S2 — the batch read, and the brief on it.** S1 is done: the
-decisions are in [§ Decisions (S1)](#decisions-s1-2026-11-25) and the steps
-below are the real ones. No code yet. Update this section in the commit that
-finishes a step.
+**Next step: S3 — mail staleness in the backend.** S1 (decisions, in
+[§ Decisions (S1)](#decisions-s1-2026-11-25)) and S2 (the batch read,
+[§ Measured: S2](#measured-s2-2026-11-30)) are done. Update this section in
+the commit that finishes a step.
 
 A new session starts with the prompt below; it does not change from step to
 step, because this doc holds the state.
@@ -244,7 +244,7 @@ and needs no endpoint: it is a prompt over `review_pipeline`, saved on
 | step | what | acceptance |
 |---|---|---|
 | ✅ S1 | Re-plan: measure the capped run; decide items 1–6; write the steps | decisions above, approved by the maintainer; no code |
-| ⬜ S2 | `review_pipeline(status)` tool + service; `entered_status_at` on `ledger.load`; the brief as a saved prompt on `/agent` | tool tests (shape, per-stage detail, caps, pending suggestions); `test_chat` golden file unchanged; live: run 9's prompt re-run completes under the cap — calls, cost and wall time recorded here against run 9's 10 / $0.42 / 108s |
+| ✅ S2 | `review_pipeline(status)` tool + service; `entered_status_at` on `ledger.load`; the brief as a saved prompt on `/agent` | tool tests (shape, per-stage detail, caps, pending suggestions); `test_chat` golden file unchanged; live: run 9's prompt re-run completes under the cap — calls, cost and wall time recorded here against run 9's 10 / $0.42 / 108s |
 | ⬜ S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
 | ⬜ S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
 | ⬜ S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
@@ -252,6 +252,44 @@ and needs no endpoint: it is a prompt over `review_pipeline`, saved on
 
 S2 first because the brief and the sweep both read it; S3 and S4 before S5
 because the sweep depends on both.
+
+## Measured: S2 (2026-11-30)
+
+Run 9's prompt, verbatim, re-run as agent run 10 with `review_pipeline` in
+the allowlist. Same model, same cap, same prices.
+
+| | run 9 (before) | run 10 (`review_pipeline`) |
+|---|---|---|
+| status / model calls | `cap_hit` / 10 | `completed` / 6 |
+| wall time / cost | 108s / ~$0.42 | 81s / ~$0.33 |
+| calls spent reading | 6 | 3 (1 batch read · 1 with two searches · 1 `get_opportunity`) |
+| read tool calls | 21 | 4 |
+| `get_note` calls | 10 | 0 |
+| read result text | ~46k chars | ~48k chars, 33.7k of it the one batch read |
+| filed | 4 follow-ups, 1 proposal; 2 skipped | 3 follow-ups, 1 prep, 1 `status_change` → `no_response`; 1 skipped (`resolved_recently`) |
+
+- **The fix held.** No `get_note` call at all: the newest two summaries were
+  enough for every `interviewing` role, so 2.5's trigger ("keeps descending
+  to older notes") did not fire. The one deeper read, `get_opportunity` on
+  a role with a single summarised note, followed a search about that role;
+  the trace does not record why (the model wrote no text that turn), and
+  what it adds over the batch row is the status history and own notes.
+- **Fewer calls, same text.** The run read about as much as run 9 but in one
+  result instead of twenty-one, so it re-sent it over five calls, not nine.
+  The cost drop is smaller than the call drop for that reason: the batch
+  result is written to cache once (~$0.17 of the $0.33) and read cheaply
+  after.
+- **The batch read is bigger than estimated:** 33.7k chars for 7 roles
+  (~4.8k each) against the S1 estimate of ~26k. The per-role overhead —
+  contacts, three note entries, pending suggestions — is larger than the
+  summaries alone. `screening` (16 roles, one summary each) has not been
+  measured; if it passes ~40k, cap the roles per call before S5 reads it.
+- **`search_notes` was slow again:** one of two calls took 19.3s, as in run 9
+  (18.9s). Two of two runs, so it is not a one-off; outside this doc's
+  scope, but it is now a quarter of the run's wall time.
+- Run 10 filed a `status_change` because the prompt asked for one ("change
+  status to NoResponse"); the **Status brief** button's prompt asks the
+  model not to file anything. That button's prompt has not been run live.
 
 ## Not in this doc
 

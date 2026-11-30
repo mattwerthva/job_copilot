@@ -1,6 +1,7 @@
 """The agent's tools, and the dispatcher that runs them.
 
-Six read tools (Commit 1) and two write tools (Commit 2). The write tools file
+Seven read tools (Commit 1, plus `review_pipeline` from 026 S2) and two write
+tools (Commit 2). The write tools file
 rows a person decides on — a proposal or a suggestion — and nothing else; see
 "write tools" below.
 
@@ -14,13 +15,18 @@ loop, so a transcript returned at step 2 is paid for again at steps 3–8. Each
 rung therefore returns the ids the next rung down needs, and nothing deeper:
 
     list    list_opportunities   one row per opportunity
+    batch   review_pipeline      a whole stage: ledger facts + newest summaries
     index   get_opportunity      fields, contacts, history, a note INDEX
             get_profile          an index of the candidate's own documents
     detail  get_note             one part of one note, capped
             get_jd               the job description, capped
     search  search_notes         top-k chunks, each with its note id
 
-Reasoning: `requirements/agent_goals_and_tools.md` §2.
+Reasoning: `requirements/agent_goals_and_tools.md` §2. The batch rung is the
+exception that proves the rule: when a question covers EVERY opportunity in a
+stage, descending two rungs per opportunity costs a model call per few roles
+(agent run 9: six of ten calls), so one call returns the stage's newest
+summaries — still never a body or transcript (`026_sweep_and_status_brief.md`).
 
 ── the dispatcher is where authority lives ──────────────────────────────────
 `dispatch` refuses any tool not on the run's allowlist, and turns every failure
@@ -62,6 +68,7 @@ from app.services import (
     ledger,
     notes,
     opportunities,
+    pipeline_review,
     proposals,
     retrieval,
     suggestions,
@@ -174,6 +181,82 @@ def list_opportunities(args: ListOpportunitiesInput) -> dict:
             }
             for row in rows
         ],
+    }
+
+
+# ── batch: a whole stage in one read (026 S2) ─────────────────────────────────
+
+#: Newest summaries returned per opportunity, by stage — the brief's "less
+#: detail further down". A stage not listed gets note titles only.
+REVIEW_SUMMARIES: dict[Status, int] = {Status.INTERVIEWING: 2, Status.SCREENING: 1}
+
+#: Newest notes indexed per opportunity (id, title, date), summarised or not.
+#: Older ones are counted, and reachable through get_opportunity.
+REVIEW_NOTE_INDEX = 3
+
+#: Characters of one summary. Above the measured average (~1.9K for
+#: `interviewing`), so most arrive whole; a long one says it was cut.
+REVIEW_SUMMARY_CAP = 2_500
+
+
+class ReviewPipelineInput(_Input):
+    status: Status
+
+
+def review_pipeline(args: ReviewPipelineInput) -> dict:
+    rows = ledger.load(statuses=[args.status.value])
+    ids = [row["id"] for row in rows]
+    summaries = REVIEW_SUMMARIES.get(args.status, 0)
+    notes_by = pipeline_review.newest_notes(ids, REVIEW_NOTE_INDEX)
+    contacts_by = pipeline_review.contacts(ids)
+    pending_by = pipeline_review.pending_suggestions(ids)
+
+    def note(n: dict) -> dict:
+        out = {
+            "note_id": n["id"],
+            "kind": n["kind"],
+            "title": n["title"],
+            "occurred_at": _iso(n["effective_at"]),
+        }
+        if n["rank"] <= summaries:
+            text = n["ai_summary"] or ""
+            out["summary"] = text[:REVIEW_SUMMARY_CAP] or None
+            out["summary_chars"] = len(text)
+            out["summary_truncated"] = len(text) > REVIEW_SUMMARY_CAP
+        return out
+
+    def opportunity(row: dict) -> dict:
+        newest = notes_by.get(row["id"], [])
+        return {
+            "opportunity_id": row["id"],
+            "company": row["company"],
+            "job_title": row["job_title"],
+            "excitement": row["excitement"],
+            "entered_status_at": _iso(row["entered_status_at"]),
+            "last_inbound": _iso(row["last_inbound"]),
+            "last_outbound": _iso(row["last_outbound"]),
+            "days_quiet": row["days_quiet"],
+            "days_since_outbound": row["days_since_outbound"],
+            "ball_in_court": row["ball_in_court"],
+            "contacts": [
+                {"contact_id": c["id"], "name": c["name"], "title": c["title"]}
+                | ({"primary": True} if c["is_primary"] else {})
+                for c in contacts_by.get(row["id"], [])
+            ],
+            "note_count": row["note_count"],
+            "newest_notes": [note(n) for n in newest],
+            "pending_suggestions": [
+                {"suggestion_id": s["id"], "kind": s["kind"], "title": s["title"]}
+                for s in pending_by.get(row["id"], [])
+            ],
+        }
+
+    return {
+        "as_of": _iso(ledger.today()),
+        "status": args.status.value,
+        "count": len(rows),
+        "summaries_per_opportunity": summaries,
+        "opportunities": [opportunity(row) for row in rows],
     }
 
 
@@ -517,6 +600,32 @@ def _registry() -> dict[str, Tool]:
             ),
             input_model=ListOpportunitiesInput,
             run=list_opportunities,
+        ),
+        Tool(
+            name="review_pipeline",
+            description=(
+                "Every opportunity in ONE stage, with what is needed to say where each "
+                "stands: the list_opportunities fields, entered_status_at (when it moved "
+                "into this stage), contacts, the newest notes (id, title, date), the "
+                "newest notes' summaries for the most active stages, and suggestions "
+                "already pending. Use it instead of opening opportunities one by one "
+                "when the question covers a whole stage — a status brief, or what is "
+                "owed across a stage; call it once per stage. Read a note with get_note "
+                "only when a summary is not enough, and do not re-file a pending "
+                f"suggestion. Stages: {_status_guide()}."
+            ),
+            input_schema=_schema(
+                {
+                    "status": {
+                        "type": "string",
+                        "enum": [s.value for s in Status],
+                        "description": "The stage to review.",
+                    }
+                },
+                required=["status"],
+            ),
+            input_model=ReviewPipelineInput,
+            run=review_pipeline,
         ),
         Tool(
             name="get_opportunity",

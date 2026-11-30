@@ -40,6 +40,16 @@ _BALL_IN_COURT = (
     f"CASE WHEN {_LAST_OUTBOUND} > coalesce({_LAST_INBOUND}, '-infinity') THEN 'them' ELSE 'us' END"
 )
 
+#: When the opportunity last moved INTO its current status — or when it was
+#: created, if it never moved. Not part of `days_quiet`: a status change is the
+#: owner's bookkeeping, not the employer speaking. It is the clock for rules
+#: about a stage, so a role bookmarked months ago and applied to yesterday is
+#: one day into `applied`, not months (026, decision 1).
+_ENTERED_STATUS_AT = """coalesce(
+    (SELECT max(s.changed_at) FROM status_changes s
+     WHERE s.opportunity_id = o.id AND s.to_status = o.status),
+    o.created_at)"""
+
 
 def load(
     opportunity_ids: Sequence[int] = (),
@@ -84,6 +94,9 @@ def load(
     `ball_in_court` filter and the reported value are one expression.
     DAYS SINCE OUTBOUND is how long the owner has waited on a reply, the
     number a follow-up should be judged by when the ball is in their court.
+
+    ENTERED STATUS AT is the newest status change into the current status, or
+    `created_at` if there is none — the clock for a rule about a stage (026).
 
     The keyword filters exist for the agent's `list_opportunities` tool and are
     evaluated by the database, not by a model scanning rows. Chat passes none of
@@ -140,6 +153,7 @@ def load(
                {_DAYS_SINCE_OUTBOUND} AS days_since_outbound,
                {_BALL_IN_COURT} AS ball_in_court,
                {_DAYS_QUIET} AS days_quiet,
+               {_ENTERED_STATUS_AT} AS entered_status_at,
                (SELECT count(*) FROM notes n
                 WHERE n.opportunity_id = o.id AND n.dismissed_at IS NULL) AS note_count
         FROM opportunities o

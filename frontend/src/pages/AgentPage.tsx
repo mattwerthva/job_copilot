@@ -37,6 +37,16 @@ import { useAgentStream } from "../lib/useAgentStream";
 
 const THIS_WEEK = "What should I do this week?";
 const INTERVIEW_PREP = "Prep me for my next interview with ";
+// The status brief (026 S2). Saved here rather than given its own endpoint:
+// it is a prompt over `review_pipeline`, and its answer is already stored,
+// dated, in run history. Asks the model to SAY what is owed, not file it —
+// filing is the sweep's job, and keeping the brief read-only keeps it cheap.
+const STATUS_BRIEF =
+  "Give me a status brief. For every role in interviewing: the last step, the next " +
+  "steps, what to prepare, and whether a follow-up is owed and by whom. Then screening, " +
+  "applied and bookmark in less detail — one line each, and only the ones that need " +
+  "something. End with the three things that matter most across the whole group. " +
+  "Say what is owed; do not file suggestions or proposals.";
 
 export default function AgentPage() {
   const agent = useAgentStream();
@@ -90,6 +100,17 @@ export default function AgentPage() {
             className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-50"
           >
             {THIS_WEEK}
+          </button>
+          <button
+            type="button"
+            disabled={running}
+            onClick={() => {
+              setDraft(STATUS_BRIEF);
+              submit(STATUS_BRIEF);
+            }}
+            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-50"
+          >
+            Status brief
           </button>
           <button
             type="button"

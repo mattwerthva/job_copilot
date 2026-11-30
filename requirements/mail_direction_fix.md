@@ -341,7 +341,7 @@ match — that is the case one column cannot represent; a relay address is not.
 |---|---|---|
 | 0 | Restart `make dev` (now logging to disk); cause recorded in P1 | `tasks` gains rows; `sync_state.last_success_at` moves; `logs/latest/worker.log` exists |
 | I3d-0 | Worker loop survives errors in `derive`/`fill`, with backoff | test: a `derive` that raises once → loop logs, continues, next turn succeeds; live: `docker compose restart` with the worker up |
-| I3d-1 🔶 | Sync staleness on the Mail page — built in [026 S3](./026_sweep_and_status_brief.md#built-s3-2026-11-30) as `GmailSyncStatus.stale`, shared with the agent | stop the worker, page flags it after 3× interval (live check outstanding) |
+| I3d-1 ✅ | Sync staleness on the Mail page — built in [026 S3](./026_sweep_and_status_brief.md#built-s3-2026-11-30) as `GmailSyncStatus.stale`, shared with the agent | stop the worker, page flags it after 3× interval ✅ (2026-11-30) |
 | I3d-2 | `make dev` exits when any child exits | `kill` the worker pid → whole recipe ends |
 | I3d-3 ✅ | Measure `in:sent` over the window (dry run, nothing stored) | counts recorded in P2 |
 | I3d-4 ⏸ | `sent` admission rule + owner-sent domain routing — deferred on I3d-3's numbers, trigger in P2 | fixture test: cold outbound to `acme.example` routes to Acme; unmatched outbound is not stored |
@@ -349,7 +349,7 @@ match — that is the case one column cannot represent; a relay address is not.
 | I3d-6 ✅ | Scheduler domains are shared senders (P5) | fixture test: an assigned Calendly notice teaches no address and no query term; a notice naming a company still routes by `company_name`; live: the next sync stores no new Calendly mail outside a company match |
 | I5-1 ✅ | Ledger `last_inbound` / `last_outbound`; `days_quiet` from inbound | unit test: outbound after inbound leaves `days_quiet` unchanged; chat keeps the combined `last_contact`, golden file unchanged (decided 2026-11-19, below) |
 | I5-2 ✅ | `list_opportunities` direction fields + `ball_in_court` | tool schema test; filter and value one SQL expression; the live run is I5-5's acceptance, after the prompt line |
-| I5-3 🔶 | `list_emails` / `get_email` — built in [026 S4](./026_sweep_and_status_brief.md#built-s4-2026-11-30), with email evidence on suggestions | tool tests ✅; live run reads a thread (outstanding) |
+| I5-3 ✅ | `list_emails` / `get_email` — built in [026 S4](./026_sweep_and_status_brief.md#built-s4-2026-11-30), with email evidence on suggestions | tool tests ✅; live run reads a thread ✅ (agent run 11) |
 | I5-4 ✅ | Last activity inbound-only for follow-ups (`suggestions._last_activity`) | test: sent mail or a status change after "done" does not re-arm; a reply does; `prep` still re-arms on any activity |
 | I5-5 ✅ | One prompt line on whose turn it is, plus `days_since_outbound` | live run on the original question no longer suggests the follow-up (run 8, below) |
 

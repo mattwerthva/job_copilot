@@ -6,14 +6,11 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 
 ## Resume here
 
-**Next step: S5 — the sweep.** S1 (decisions, in [§ Decisions (S1)](#decisions-s1-2026-11-25))
-and S2 (the batch read, [§ Measured: S2](#measured-s2-2026-11-30)) are done.
-S3 and S4 have their code in ([§ Built: S3](#built-s3-2026-11-30),
-[§ Built: S4](#built-s4-2026-11-30)); each has a live check outstanding —
-S3: stop the worker, see the flag after 45 min; S4: one `/agent` run that
-reads a thread and cites it. Record each result in its section and mark the
-step ✅ when it is done. Neither blocks S5, but S4's live run is worth doing
-first: S5's bookmark rule depends on the model using the mail tools.
+**Next step: S5 — the sweep.** S1–S4 are done: decisions
+([§ Decisions (S1)](#decisions-s1-2026-11-25)), the batch read
+([§ Measured: S2](#measured-s2-2026-11-30)), stale mail
+([§ Built: S3](#built-s3-2026-11-30)), and mail reads with email evidence
+([§ Built: S4](#built-s4-2026-11-30)). S5 builds on all four.
 Update this section in
 the commit that finishes a step.
 
@@ -251,8 +248,8 @@ and needs no endpoint: it is a prompt over `review_pipeline`, saved on
 |---|---|---|
 | ✅ S1 | Re-plan: measure the capped run; decide items 1–6; write the steps | decisions above, approved by the maintainer; no code |
 | ✅ S2 | `review_pipeline(status)` tool + service; `entered_status_at` on `ledger.load`; the brief as a saved prompt on `/agent` | tool tests (shape, per-stage detail, caps, pending suggestions); `test_chat` golden file unchanged; live: run 9's prompt re-run completes under the cap — calls, cost and wall time recorded here against run 9's 10 / $0.42 / 108s |
-| 🔶 S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
-| 🔶 S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
+| ✅ S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
+| ✅ S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
 | ⬜ S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
 | ⬜ S6 | Trigger: a "Run sweep" button on `/agent` (`POST /api/agent/sweep`); then the `cron` line | live: button → task → run on `/agent`; `cron` only after S5's accept rate is recorded |
 
@@ -316,7 +313,11 @@ the allowlist. Same model, same cap, same prices.
 - Tests: the threshold either side of 3× (and never-synced, and the
   interval read from settings); `review_pipeline` stale and fresh.
 - Live: `GET /api/gmail/sync` on the running app reads `stale: false`.
-  **Outstanding:** the stop-the-worker check.
+- **Live, the stop-the-worker check (2026-11-30):** the worker was stopped
+  after the last sync at 13:58 UTC and restarted at 14:57 — a 58-minute
+  gap in the `sync_gmail` task log, past the 45-minute threshold (about
+  14:44). The maintainer saw the Mail page flag it, and the flag clear once
+  syncing resumed (`stale: false` after the 21:28 sync).
 
 ## Built: S4 (2026-11-30)
 
@@ -353,10 +354,20 @@ the allowlist. Same model, same cap, same prices.
   quote not in the email and an email from another opportunity are errors,
   citing both a note and an email is an error, a preview-only email is
   quotable.
-- **Outstanding:** the live run — a `/agent` prompt about a bookmark with
-  sent mail, checking that the trace shows `list_emails` → `get_email` and
-  any filing cites `email_id`. Not run in this session: it spends API
-  credit and files suggestions into the live pipeline.
+- **Live (agent run 11, 2026-11-30):** a question about one bookmark —
+  had an application been sent? check its email. `completed` in 7 model
+  calls, 31s, ~$0.14 (cache read 54k, cache write 13k, output 1.5k tokens).
+  Three calls went to finding the role (the prompt named the recruiter, not
+  the company: `list_opportunities`, `search_notes`, `review_pipeline`),
+  then `list_emails` (2 emails, 378 chars) and both `get_email` reads in
+  one call. Filed one `follow_up` citing `email_id`; its quote spans a
+  double space and a line break from the original message, and the check
+  passed it. **No status change, correctly:** the only mail was the owner's
+  question and nothing came back, and the answer says so — the "a sent
+  message is not an application" line working on the case it was written
+  for. Not exercised live: the positive case (mail shows an application →
+  `applied`); the unit tests cover the check, and S5's first run will
+  exercise it across every bookmark.
 
 ## Not in this doc
 

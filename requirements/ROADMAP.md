@@ -234,7 +234,7 @@ the processing pipeline — reasoning and the task-queue design in
       domain; triage shows the recipient of sent mail. `make dev` logs to
       `logs/` ✅; loop survives a DB outage (I3d-0) ✅; a scheduler's
       address is never learned as a person's (I3d-6, P5) ✅; staleness
-      flag built in 026 S3, live check pending (I3d-1) 🔶; `in:sent`
+      flag on the Mail page, shared with the agent (I3d-1 ✅, 026 S3); `in:sent`
       measured (I3d-3): 0 of 273 missing today ✅, so the `sent` admission
       rule is deferred with a trigger (I3d-4 ⏸)
       ([`mail_direction_fix.md`](./mail_direction_fix.md))
@@ -249,7 +249,7 @@ the processing pipeline — reasoning and the task-queue design in
     returns both dates and `ball_in_court` (I5-2 ✅); follow-up suggestions
     re-arm on inbound only (I5-4 ✅); the prompt judges a follow-up by
     `days_since_outbound` when it is the employer's turn (I5-5 ✅);
-    `list_emails` / `get_email` built in 026 S4, live run pending (I5-3 🔶)
+    `list_emails` / `get_email`, and email evidence on suggestions (I5-3 ✅, 026 S4)
     ([`mail_direction_fix.md`](./mail_direction_fix.md) P3)
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
   endpoint a person's approval calls, on its own send-capable token. After

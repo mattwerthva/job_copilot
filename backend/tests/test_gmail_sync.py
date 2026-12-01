@@ -218,6 +218,30 @@ def test_a_matched_thread_brings_in_its_job_board_side() -> None:
     assert gmail.thread_reads == ["t1"] and summary.via_thread == 1
 
 
+def test_a_gmail_draft_is_never_stored(acme: int) -> None:
+    """027 S2: a draft has no `SENT` label, so stored it reads as inbound,
+    the employer replying. Admitted directly or brought in by its thread."""
+    draft = _raw("draft", sender=ME, to="sam.ortiz@acme.example", subject="Re: Hi", thread="t1")
+    draft["labelIds"] = ["DRAFT"]
+    gmail = FakeGmail(
+        {"to:sam.ortiz@acme.example": ["draft"], "from:sam.ortiz@acme.example": ["a"]},
+        {
+            "a": _raw("a", sender="sam.ortiz@acme.example", subject="Hi", thread="t1"),
+            "draft": draft,
+        },
+    )
+    summary = gmail_sync.sync(gmail)
+    assert set(_rows()) == {"a"}
+    assert gmail.thread_reads == ["t1"], "the thread was read, and its draft dropped"
+    assert (summary.new, summary.via_thread) == (1, 0)
+
+
+def test_the_queries_leave_drafts_out(acme: int) -> None:
+    index = mail_rules.load_index([ME])
+    qs = mail_rules.queries(index, datetime(2026, 8, 16), mail_rules.SYNC_RULES)
+    assert qs and all(" -in:drafts " in q for _, q in qs)
+
+
 def test_an_unmatched_thread_message_is_filtered_not_triaged() -> None:
     _opportunity("Globex")
     _opportunity("Globex")  # two open roles: the reply is ambiguous, so no thread match

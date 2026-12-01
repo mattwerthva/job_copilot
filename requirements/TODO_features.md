@@ -291,11 +291,13 @@ placeholder for them so much as the half that can be scripted.
       the newest ~3 emails per role as headers (date, direction, subject,
       ~200-char snippet), so "the mail is newer than the notes" is visible
       in the batch row. Measure the row size before and after.
-- [ ] **Gmail drafts are stored and read as inbound** (026 § Found: run 13).
+- [x] **Gmail drafts are stored and read as inbound** (026 § Found: run 13).
       Direction is "`SENT` = outbound, otherwise inbound", so a `DRAFT`-only
       row looks like the employer replying. Skip `DRAFT` at sync; a
       migration deletes the 14 stored ones (the sent copy is its own row).
       Small, and it corrupts the ledger the sweep is built on, so it goes first.
+      → **Done 2026-11-30** (027 S2, migration 0017): skipped at sync,
+      including in thread expansion; the stored rows deleted.
 - [ ] **LinkedIn recruiter messages can be filtered for good** (026 § Found:
       run 13). A "Message replied" notification whose subject names no
       tracked company is bulk and unmatched at sync, so it is `filtered`;

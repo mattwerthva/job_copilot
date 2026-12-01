@@ -24,9 +24,12 @@ worker, both derived:
    week once the tracker knows its sender. Then: a thread a person placed
    pulls its rule-owned messages to the person's opportunity; then the
    thread pass for whatever is still unrouted.
-5. Store. A new message is matched, unrouted, or a tombstone: `personal` for
-   an ignored sender, `filtered` for unmatched bulk mail that is not from an
-   ATS and not hand-labelled, or for a thread-expansion message that is still
+5. Store. A Gmail draft is never stored (027 S2): it has no `SENT` label, so
+   the ledger would read it as inbound, the employer replying. Its sent copy
+   is a message of its own, admitted like any other. A new message is
+   matched, unrouted, or a tombstone: `personal` for an ignored sender,
+   `filtered` for unmatched bulk mail that is not from an ATS and not
+   hand-labelled, or for a thread-expansion message that is still
    unmatched (it never passed D2, so it gets no row to triage).
 
 The sync never reads a body and never calls a model.
@@ -152,7 +155,8 @@ def _sync(gmail, workers: int) -> SyncSummary:
     raws: dict[str, dict] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for raw in pool.map(gmail.metadata, new_ids):
-            raws[raw["id"]] = raw
+            if not is_draft(raw):
+                raws[raw["id"]] = raw
     fresh = {mid: mail_rules.parse_message(raw, index.self_addresses) for mid, raw in raws.items()}
     summary.new = len(fresh)
 
@@ -165,7 +169,7 @@ def _sync(gmail, workers: int) -> SyncSummary:
     for thread_id in matched_threads:
         for raw in gmail.thread(thread_id):
             mid = raw["id"]
-            if mid in known or mid in fresh:
+            if mid in known or mid in fresh or is_draft(raw):
                 continue
             raws[mid] = raw
             fresh[mid] = mail_rules.parse_message(raw, index.self_addresses)
@@ -323,6 +327,14 @@ def _route(
         if len(placed) == 1:
             routed[m.id] = Match(next(iter(placed)), MatchMethod.THREAD.value)
     return mail_rules.thread_pass(messages, routed)
+
+
+def is_draft(raw: dict) -> bool:
+    """An unsent Gmail draft. Not stored, not even as a tombstone: a row is
+    never read again, and nothing is lost by reading the draft's headers
+    again while it waits. The queries already leave drafts out; threads.get
+    does not, so this is the check that holds."""
+    return "DRAFT" in raw.get("labelIds", [])
 
 
 def _status_for(

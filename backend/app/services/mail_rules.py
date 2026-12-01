@@ -386,7 +386,8 @@ def queries(
     """(rule, Gmail query) pairs. Each rule's queries are unioned by the caller,
     which remembers every rule that admitted a message."""
     wanted = set(rules)
-    prefix = f"after:{since:%Y/%m/%d}"
+    # Drafts are not mail yet (027 S2); the sync also drops any a thread brings in.
+    prefix = f"after:{since:%Y/%m/%d} -in:drafts"
     domains = sorted(index.domain_opps)
     out: list[tuple[str, str]] = [("label", f"{prefix} label:{LABEL}")] if "label" in wanted else []
     by_rule: list[tuple[str, list[str]]] = [

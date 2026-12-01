@@ -11,13 +11,16 @@ writes rows a person can undo.
 
 ## Resume here
 
-**Next step: S2 — stop storing Gmail drafts.** Read
-[§ Decisions (S1)](#decisions-s1-2026-11-30) item 8 and
-`026_sweep_and_status_brief.md` § Found: run 13 (the second finding). Skip
-messages labelled `DRAFT` at sync, and delete the stored ones in a
-migration. Then S3, the send credential.
+**Next step: S3 — the send credential.** Read
+[§ Decisions (S1)](#decisions-s1-2026-11-30) items 4 and 5, and D1 in
+`email_calendar_plan.md` (the read-only consent flow `make google-auth-send`
+copies, and its 7-day token). Build the `gmail.send` consent target, its
+token file, and a send module that builds a threaded MIME reply; add the
+import-boundary test. The live spike (one email to self, in an existing
+thread) is the maintainer's to run; S3 is not done until it has.
 
-S1 is done: the flow, the decisions and the steps are below.
+S1 decided the flow; S2 stopped storing Gmail drafts
+([§ Built: S2](#built-s2-2026-11-30)).
 
 Update this section in the commit that finishes a step.
 
@@ -222,6 +225,41 @@ sweep files follow_up ──► [Draft follow-up] ──► one streamed model c
    already covers what the draft step reads. It stays in
    `TODO_features.md`.
 
+## Built: S2 (2026-11-30)
+
+**The sync stores no Gmail draft.** `gmail_sync.is_draft` (the `DRAFT`
+label) drops one at both places a message is read: the headers of an
+admitted id, and thread expansion. The second is the one that matters,
+because `threads.get` returns a thread's drafts and has no query to filter
+them. The admission queries also carry `-in:drafts`, so an unsent draft is
+not re-read on every sync while it waits. A dropped draft gets no row, not
+even a tombstone: if Gmail ever kept the id when the draft is sent, a
+tombstone would hide the sent message for good.
+
+**Migration 0017 deletes the stored ones,** cascading to their
+`fetch_email_body` tasks. One case needed care. A draft a person attached
+by hand can be the only `assigned` row in its thread, and the sync routes
+the thread's other rows through it (`match_method = 'thread'`). Deleting it
+alone would let the next sync detach them. So in such a thread, the rows
+already on the draft's opportunity first become `assigned` / `human`. That
+is the placement the person made. Downgrade is a no-op.
+
+**Measured on dev before applying,** in a transaction that was rolled back:
+
+| | |
+|---|---|
+| draft rows deleted | 14 (13 `matched`, 1 `assigned`), on 13 opportunities |
+| rows promoted to `assigned` | 1: a sent reply attached only through the hand-placed draft |
+| `ball_in_court` changed | 0 of 13, the run-13 role included |
+| `last_inbound` moved earlier | 4: the draft was the newest "inbound" |
+
+`ball_in_court` did not change because every draft was followed by its own
+sent copy. The real harm was the one 026 run 13 described: a draft saved
+and *not* sent. The four earlier `last_inbound` values also make
+`days_quiet` longer on those roles, which is the correct reading.
+
+**Apply:** `make migrate` (or `make dev`, which migrates on start).
+
 ## Steps
 
 `✅ done · 🔶 in progress · ⬜ not started · ⏸ deferred`
@@ -229,7 +267,7 @@ sweep files follow_up ──► [Draft follow-up] ──► one streamed model c
 | step | what | acceptance |
 |---|---|---|
 | ✅ S1 | Talk the flow through with the maintainer; decide questions 1–8; write the steps below | decisions recorded here and approved by the maintainer; no code |
-| ⬜ S2 | `DRAFT` label: skip at sync; a migration deletes the stored draft rows | tests: a `DRAFT`-only message is not stored; live: draft rows gone, the run-13 role's `ball_in_court` unchanged or corrected |
+| ✅ S2 | `DRAFT` label: skip at sync; a migration deletes the stored draft rows | tests: a `DRAFT`-only message is not stored; live: draft rows gone, the run-13 role's `ball_in_court` unchanged or corrected |
 | ⬜ S3 | Send credential: `gmail.send` consent (`make google-auth-send`), its token file, a send module that builds a threaded MIME message; the import-boundary test | tests: the worker and agent import graphs do not reach the send module; MIME headers for a reply. **Live spike (maintainer runs it):** one email to self, replying in an existing thread. Check that it threads, and that Gmail keeps our `Message-ID` |
 | ⬜ S4 | `email_drafts` (migration ↔ `models.py` ↔ `api.ts`); context assembly; the streamed draft endpoint; spend counted | tests: the acceptance case: the context holds the owner's newest unanswered thread, and the reply target is that thread; live: a draft for the run-13 role is about the reset request |
 | ⬜ S5 | Send endpoint: `draft → sending` compare-and-set, recipient rule, threading headers, reconcile from `sending`, suggestion closes; the first step on D3's ladder | tests against a fake Gmail: double send → one call; a crash in `sending` → no resend; a sent draft's message attaches at sync |

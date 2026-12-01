@@ -33,8 +33,8 @@ reason: a status file maintained separately is a status file that lies.
    review, edit and send from the app; sent mail returns through Gmail sync,
    so the record updates itself. Pulled forward: the first sweep's five
    follow-ups were all right, and every one meant leaving the app to act.
-   [`027_draft_send.md`](./027_draft_send.md) — S1, a talk-through of the
-   flow with the maintainer, first.
+   [`027_draft_send.md`](./027_draft_send.md) — S1 (the flow) and S2 (Gmail
+   drafts no longer stored) done; S3, the send credential, next.
 3. **Triage rows expand** — full email, sender, thread, without leaving the app
 4. **E3b — revisit companies** as the multi-agent demo (needs a careers-page tool)
 5. **Phase F** — the E3 / E3b agent on LangGraph; an MCP server for the read

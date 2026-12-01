@@ -282,6 +282,26 @@ placeholder for them so much as the half that can be scripted.
       collecting enough unrouted bookings to be a chore (26 in one backfill,
       routed by hand on 2026-11-13).
 
+- [ ] **`review_pipeline` shows mail, not only mail dates** (026 § Found:
+      run 13). A role whose newest notes are older than its newest mail was
+      judged from the notes, and the sweep never called `list_emails`. Add
+      the newest ~3 emails per role as headers (date, direction, subject,
+      ~200-char snippet), so "the mail is newer than the notes" is visible
+      in the batch row. Measure the row size before and after.
+- [ ] **Gmail drafts are stored and read as inbound** (026 § Found: run 13).
+      Direction is "`SENT` = outbound, otherwise inbound", so a `DRAFT`-only
+      row looks like the employer replying. Skip `DRAFT` at sync; a
+      migration deletes the 14 stored ones (the sent copy is its own row).
+      Small, and it corrupts the ledger the sweep is built on, so it goes first.
+- [ ] **LinkedIn recruiter messages can be filtered for good** (026 § Found:
+      run 13). A "Message replied" notification whose subject names no
+      tracked company is bulk and unmatched at sync, so it is `filtered`;
+      a filtered row is tombstoned and never re-evaluated when the
+      opportunity is created later. Options: keep LinkedIn message
+      notifications `unrouted` instead of `filtered` (they are person-to-person,
+      even from a bulk sender), or re-evaluate filtered rows of a thread when
+      a later message in it routes.
+
 ---
 
 ## Finding roles

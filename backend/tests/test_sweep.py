@@ -18,7 +18,7 @@ import pytest
 from app import db
 from app.config import Settings
 from app.enums import Status, TaskKind
-from app.services import agent_tools, sweep, tasks
+from app.services import agent_tools, gmail_sync, sweep, tasks
 from tests.conftest import TEST_DATABASE_URL
 from tests.test_agent import _call as _tool_call
 from tests.test_agent import _model, _text, _turn
@@ -430,3 +430,68 @@ def test_the_route_refuses_without_a_key_or_past_the_limit(
     limited = Settings(database_url=TEST_DATABASE_URL, sweep_daily_limit=0)
     response = _sweep_route(monkeypatch, limited).post("/api/agent/sweep")
     assert response.status_code == 429 and "sweep_daily_limit" in response.json()["detail"]
+
+
+# ── held while mail syncs (S6, the wake-up race) ──────────────────────────────
+
+
+def _connected(monkeypatch: pytest.MonkeyPatch, connected: bool = True) -> None:
+    monkeypatch.setattr(gmail_sync, "is_connected", lambda settings=None: connected)
+
+
+def test_a_sweep_is_held_while_a_mail_sync_is_owed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _connected(monkeypatch)
+    _mail_synced(hours_ago=1)  # started an hour ago: past the 15-min interval → owed
+    assert sweep.held_for_mail(SETTINGS)
+    db.execute("DELETE FROM sync_state WHERE source = 'gmail'")
+    assert sweep.held_for_mail(SETTINGS)  # never synced is owed too
+
+
+def test_a_sweep_is_held_while_a_mail_sync_is_live(monkeypatch: pytest.MonkeyPatch) -> None:
+    _connected(monkeypatch)
+    _mail_synced()  # just synced: not owed
+    assert not sweep.held_for_mail(SETTINGS)
+    tasks.enqueue(TaskKind.SYNC_GMAIL)
+    assert sweep.held_for_mail(SETTINGS)
+    (sync,) = tasks.claim(TaskKind.SYNC_GMAIL, 1, timedelta(minutes=5))
+    assert sweep.held_for_mail(SETTINGS)  # running
+    tasks.complete(sync)
+    assert not sweep.held_for_mail(SETTINGS)
+
+
+def test_a_failed_sync_releases_the_sweep_to_record_its_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Held is not hidden: once no sync is live or due, a sweep starts, finds
+    the mail stale and records `not_run` — decision 2's visible refusal."""
+    _connected(monkeypatch)
+    db.execute(  # started 10 min ago (not owed), last success 2 h ago (stale)
+        "INSERT INTO sync_state (source, last_started_at, last_success_at) "
+        "VALUES ('gmail', now() - interval '10 minutes', now() - interval '2 hours')"
+    )
+    tasks.enqueue(TaskKind.SYNC_GMAIL, max_attempts=1)
+    (sync,) = tasks.claim(TaskKind.SYNC_GMAIL, 1, timedelta(minutes=5))
+    tasks.fail(sync, "HttpError: 503")
+    assert not sweep.held_for_mail(SETTINGS)
+    assert gmail_sync.status(SETTINGS).stale
+
+
+def test_nothing_is_held_when_gmail_is_not_connected(monkeypatch: pytest.MonkeyPatch) -> None:
+    _connected(monkeypatch, False)
+    assert not sweep.held_for_mail(SETTINGS)  # no sync_state at all: owed, but never coming
+
+
+def test_the_worker_claims_no_sweep_while_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.worker import build_handlers
+
+    _connected(monkeypatch)
+    settings = Settings(database_url=TEST_DATABASE_URL, anthropic_api_key="sk-ant-test")
+    limit = build_handlers(settings)[TaskKind.AGENT_SWEEP].claim_limit
+    assert limit is not None
+    sweep.request(settings)
+    tasks.enqueue(TaskKind.SYNC_GMAIL)
+    _mail_synced()
+    assert limit() == 0
+    (sync,) = tasks.claim(TaskKind.SYNC_GMAIL, 1, timedelta(minutes=5))
+    tasks.complete(sync)
+    assert limit() == settings.sweep_daily_limit

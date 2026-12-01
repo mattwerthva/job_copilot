@@ -267,6 +267,40 @@ def run(task: Task | None = None, *, settings: Settings | None = None, http_clie
 # would with nobody watching. Nothing runs in the request.
 
 
+def held_for_mail(settings: Settings | None = None) -> bool:
+    """Should the worker hold a queued sweep rather than start it now?
+
+    True while Gmail is connected and a sync is OWED or LIVE (pending,
+    running). The case is waking a laptop: the worker would claim the owed
+    sync and the sweep in one pass, and the sweep would find mail stale and
+    refuse (decision 2) with a sync seconds from finishing. Held, it starts
+    on the first pass after the sync, with fresh mail.
+
+    "Owed" as well as "live" because the sync task may not exist yet: the
+    worker derives at most once per poll interval, on a monotonic clock, and
+    on macOS that clock does not advance during sleep — so the first pass
+    after waking can claim before it derives.
+
+    This never hides a refusal. A sync that keeps failing leaves gaps where
+    no sync is live and the next is not yet due; the sweep starts in one,
+    finds mail stale, and records `not_run` with the age. Not connected → no
+    sync will ever run, so nothing is held.
+    """
+    settings = settings or get_settings()
+    if not gmail_sync.is_connected(settings):
+        return False
+    row = query_one(
+        f"""
+        SELECT ({gmail_sync.SYNC_OWED}) OR EXISTS (
+          SELECT 1 FROM tasks
+          WHERE kind = %(kind)s AND status IN ('pending', 'running')
+        ) AS held
+        """,
+        {"interval": settings.gmail_sync_interval_seconds, "kind": TaskKind.SYNC_GMAIL.value},
+    )
+    return bool(row and row["held"])
+
+
 class SweepLimitReached(RuntimeError):
     """Today's `sweep_daily_limit` is spent. Refused at the door rather than
     queued, because a queued task would sit until midnight and then run

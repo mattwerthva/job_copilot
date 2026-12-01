@@ -157,8 +157,12 @@ def build_handlers(settings: Settings) -> dict[TaskKind, Handler]:
             # is recorded, and the next trigger is the retry.
             max_attempts=1,
             enabled=lambda: settings.anthropic_configured,
-            claim_limit=lambda: max(
-                0, settings.sweep_daily_limit - tasks.started_today(TaskKind.AGENT_SWEEP)
+            # Held (0) while a mail sync is owed or running, so a sweep queued
+            # on waking reads fresh mail instead of refusing (026 S6).
+            claim_limit=lambda: (
+                0
+                if sweep.held_for_mail(settings)
+                else max(0, settings.sweep_daily_limit - tasks.started_today(TaskKind.AGENT_SWEEP))
             ),
         ),
     }

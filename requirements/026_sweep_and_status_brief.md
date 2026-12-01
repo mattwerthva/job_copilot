@@ -6,19 +6,20 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 
 ## Resume here
 
-**Next step: S6's live checks.** The trigger is built
-([§ Built: S6](#built-s6-2026-11-30)): a **Run sweep** button on `/agent`
-and `make sweep` for `cron`, both one `POST /api/agent/sweep`. Owed before
-S6 is ✅: one click → task → run on `/agent`, recorded there; then the
-crontab line installed by the maintainer. After S6: draft → send (its own
-`027_` doc, opening with a talk-through of the flow — ROADMAP). Follow-on
-requests from run 12 are in `TODO_features.md`.
+**All steps done.** S6, the trigger, is built and was run live from the
+button ([§ Built: S6](#built-s6-2026-11-30), run 13 in
+[§ Found: run 13](#found-run-13-2026-12-01)); the crontab line is the
+maintainer's to install. **Next: draft → send**, in its own `027_` doc,
+opening with a talk-through of the flow with the maintainer before any
+code (ROADMAP). Run 13's three findings are in `TODO_features.md` § Mail
+and data in; the `DRAFT` one corrupts the ledger and should go early.
 
 Earlier steps: decisions ([§ Decisions (S1)](#decisions-s1-2026-11-25)), the batch
 read ([§ Measured: S2](#measured-s2-2026-11-30)), stale mail
 ([§ Built: S3](#built-s3-2026-11-30)), mail reads with email evidence
-([§ Built: S4](#built-s4-2026-11-30)), and the sweep
-([§ Built: S5](#built-s5-2026-11-30)).
+([§ Built: S4](#built-s4-2026-11-30)), the sweep
+([§ Built: S5](#built-s5-2026-11-30)), and its trigger
+([§ Built: S6](#built-s6-2026-11-30)).
 Update this section in
 the commit that finishes a step.
 
@@ -259,7 +260,7 @@ and needs no endpoint: it is a prompt over `review_pipeline`, saved on
 | ✅ S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
 | ✅ S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
 | ✅ S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
-| 🔶 S6 | Trigger: a "Run sweep" button on `/agent` (`POST /api/agent/sweep`); then the `cron` line | built and tested; live owed: button → task → run on `/agent`; `cron` only after S5's accept rate is recorded (it is: 5 of 5) |
+| ✅ S6 | Trigger: a "Run sweep" button on `/agent` (`POST /api/agent/sweep`); then the `cron` line | live: button → task 3146 → run 13 on `/agent`; `cron` line written (`make sweep`), installed by the maintainer |
 
 S2 first because the brief and the sweep both read it; S3 and S4 before S5
 because the sweep depends on both.
@@ -473,7 +474,8 @@ Code, tests and one live run.
 
 ## Built: S6 (2026-11-30)
 
-Code and tests; the live click and the crontab line are owed.
+Code, tests, and one live click (task 3146 → run 13). The crontab line is
+the maintainer's to install.
 
 - **One trigger, two callers.** `POST /api/agent/sweep` →
   `sweep.request()` enqueues one `agent_sweep` task with one attempt, the
@@ -506,10 +508,9 @@ Code and tests; the live click and the crontab line are owed.
   task; status names the run a finished task started; past the limit is
   refused and nothing is queued; the route queues and reports; 503 without a
   key and 429 past the limit.
-- Live (read only): `GET /api/agent/sweep` on the running app returns S5's
-  task 3133 and run 12. The worker running now started after `0c131ff`, so
-  it holds the `agent_sweep` handler. A click has not been made: it spends
-  (~$0.46 at run 12's size).
+- **Live (2026-12-01):** **Run sweep** → task 3146 → run 13, `completed`,
+  visible in history and opened from "run N". What it filed is in
+  [§ Found: run 13](#found-run-13-2026-12-01).
 
 ### The `cron` line
 
@@ -524,12 +525,58 @@ Code and tests; the live click and the crontab line are owed.
 - **macOS `cron` skips a missed time** when the machine is asleep — it does
   not catch up on wake. That is the safe direction: a catch-up at wake time
   is when mail is most likely stale.
-- **Known race, not fixed:** within a minute of waking, the worker claims
-  the owed Gmail sync and the sweep together, and the sweep sees stale mail
-  and records `not_run`. It is a visible outcome, not a wrong suggestion,
-  and it spends one of the day's three. Pick an hour the laptop is
-  usually already awake. Fix if it recurs: have the sweep wait for an owed
-  sync to finish rather than refuse at once.
+- **The wake-up race, fixed: the worker holds the sweep while mail syncs.**
+  Within a minute of waking, the worker would claim the owed Gmail sync and
+  the sweep in one pass; the sweep found mail stale and recorded `not_run`
+  with a fresh sync seconds away, spending one of the day's three. Now the
+  sweep's `claim_limit` is 0 while Gmail is connected and a sync is owed or
+  live (`sweep.held_for_mail`), so it starts on the first pass after the
+  sync. "Owed" as well as "live", because the sync task may not exist yet:
+  the worker derives at most once per poll interval on a monotonic clock,
+  which on macOS does not advance during sleep. **Not a way to hide a
+  refusal:** a sync that keeps failing leaves gaps where none is live and
+  the next is not yet due; the sweep starts in one and records "mail is
+  stale" as before (tested). Not connected → nothing held, since no sync
+  will come. Rejected: retrying a refused sweep, which re-pays the whole run
+  and spends the day's budget on the refusal.
+
+## Found: run 13 (2026-12-01)
+
+The first sweep started from the button (task 3146): `completed` in 5 model
+calls, 86s, ~$0.35 (cache read 57k, cache write 25k, output 6.5k tokens);
+8 `suggest_action` calls, 7 filed, 1 skipped by the gate. The maintainer
+judged them right **except one**, and that one shows a gap in the batch read:
+
+- **An `interviewing` role was judged from its newest note, which was not
+  its newest event.** The row's three notes were all from one day's
+  meetings (end: "send the longer Calendly links"). Since then, the role had
+  moved on *in mail only*: an assessment invite, a missed deadline, and two
+  emails from the owner asking for a reset, unanswered. The model filed a
+  "nudge them to schedule" follow-up without calling `list_emails`. A
+  follow-up was owed; this one was about the wrong thing. The row shows mail
+  only as dates (`last_inbound`, `last_outbound`), so nothing in it said the
+  notes were stale. **Fix, not built:** `review_pipeline` carries the newest
+  few emails per role as headers (date, direction, subject, a ~200-char
+  snippet; no bodies), so mail newer than the newest note can be seen without
+  descending. Cost: roughly 0.5–1k chars a role against S2's 2.3–4.8k.
+- **Gmail drafts are stored, and counted as inbound.** The ledger's
+  direction rule is "not `SENT` = inbound", and a draft has only `DRAFT`. 14
+  draft rows exist, all attached. Harmless in this case (the draft was sent
+  minutes later), but a draft saved and not sent reads as the employer
+  replying, and moves `ball_in_court` to `us`. **Fix, not built:** skip
+  `DRAFT` at sync, and delete the stored ones in a migration.
+- **Checked and ruled out: a reply the app could not see.** Gmail itself
+  has nothing from the employer after the owner's last email. What did turn
+  up is a separate gap: the recruiter's two earlier LinkedIn messages were
+  `filtered` at sync (bulk sender, subject names no tracked company), and a
+  filtered row is never re-evaluated once the opportunity exists. Not the
+  cause here (nothing from LinkedIn after them), but recruiter messages over
+  LinkedIn whose subject names no company are dropped for good.
+
+All three are in `TODO_features.md` § Mail and data in. The first is
+2.5-adjacent (it is "the newest summary does not carry the state", counted
+in S5's terms: one in eight again), but it is fixable in the batch read
+without a summary table.
 
 ## Not in this doc
 

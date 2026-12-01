@@ -27,8 +27,7 @@ reason: a status file maintained separately is a status file that lies.
 
 ## Next up (set 2026-11-25; draft → send pulled forward 2026-11-30)
 
-1. **E3 — the sweep and the status brief:** follow-ups and status changes
-   filed as suggestions, plus "summarize everything in a status".
+1. ~~**E3 — the sweep and the status brief**~~ ✅ 2026-12-01 —
    [`026_sweep_and_status_brief.md`](./026_sweep_and_status_brief.md)
 2. **Draft → approve → send** — a follow-up suggestion becomes a draft to
    review, edit and send from the app; sent mail returns through Gmail sync,
@@ -258,12 +257,13 @@ the processing pipeline — reasoning and the task-queue design in
     ([`mail_direction_fix.md`](./mail_direction_fix.md) P3)
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
   endpoint a person's approval calls, on its own send-capable token
-  (`email_calendar_plan.md` §5). **Next after 3's S6** (2026-11-30)
+  (`email_calendar_plan.md` §5). **Next** — 3 is done (2026-12-01)
 - ⬜ 2.5 — `opportunity_summaries`, a `summarize_opportunity` task kind, and a
   `get_summary` tool
-- 🔶 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by
-  local `cron`, output as suggestions. S1–S5 done (first live run: 5 of 5
-  right); S6, the trigger, built — live click and crontab line owed. Forces a definition of "quiet" that
+- ✅ 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by
+  a button on `/agent` or local `cron` (`make sweep`), output as suggestions.
+  S1–S6 done (run 12: 5 of 5 right; run 13 from the button: one wrong
+  framing, three mail findings in `TODO_features.md`). Forces a definition of "quiet" that
   `6fbc0e8` left open on purpose. Now with the status brief, re-planned in
   [`026_sweep_and_status_brief.md`](./026_sweep_and_status_brief.md)
 - ⬜ triage rows expand — full email, sender and thread on the Mail page

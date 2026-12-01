@@ -256,8 +256,9 @@ the processing pipeline — reasoning and the task-queue design in
   ingest, before or alongside 3 (`email_calendar_plan.md` §5)
 - ⬜ 2.5 — `opportunity_summaries`, a `summarize_opportunity` task kind, and a
   `get_summary` tool
-- ⬜ 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by
-  local `cron`, output as suggestions. Forces a definition of "quiet" that
+- 🔶 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by
+  local `cron`, output as suggestions. S1–S5 done (first live run: 5 of 5
+  right); S6, the trigger, next. Forces a definition of "quiet" that
   `6fbc0e8` left open on purpose. Now with the status brief, re-planned in
   [`026_sweep_and_status_brief.md`](./026_sweep_and_status_brief.md)
 - ⬜ triage rows expand — full email, sender and thread on the Mail page

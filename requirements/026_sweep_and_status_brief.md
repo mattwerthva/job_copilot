@@ -6,18 +6,14 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 
 ## Resume here
 
-**Next step: S5's live run, then S6.** S5's code is built and tested
-([§ Built: S5](#built-s5-2026-11-30)); its acceptance still needs one live
-sweep, the maintainer's decisions on what it filed, and the accept rate
-recorded there. Run it by hand (S6's button does not exist yet):
+**Next step: S6 — the trigger.** S5 is done
+([§ Built: S5](#built-s5-2026-11-30)): one live sweep, five follow-ups,
+judged 5 of 5 right. **Restart `make dev` first:** a worker started before
+`0c131ff` has no `agent_sweep` handler and never claims the task. Follow-on
+requests from run 12 went to `TODO_features.md` (cite by date; close instead
+of nudge; Granola chores; draft → send); none blocks S6.
 
-```bash
-cd backend && uv run python -c "from app.enums import TaskKind; \
-from app.services import tasks; print(tasks.enqueue(TaskKind.AGENT_SWEEP, max_attempts=1))"
-```
-
-with the worker running (`make dev`), then read the run on `/agent`. S1–S4
-are done: decisions ([§ Decisions (S1)](#decisions-s1-2026-11-25)), the batch
+Earlier steps: decisions ([§ Decisions (S1)](#decisions-s1-2026-11-25)), the batch
 read ([§ Measured: S2](#measured-s2-2026-11-30)), stale mail
 ([§ Built: S3](#built-s3-2026-11-30)), and mail reads with email evidence
 ([§ Built: S4](#built-s4-2026-11-30)).
@@ -260,7 +256,7 @@ and needs no endpoint: it is a prompt over `review_pipeline`, saved on
 | ✅ S2 | `review_pipeline(status)` tool + service; `entered_status_at` on `ledger.load`; the brief as a saved prompt on `/agent` | tool tests (shape, per-stage detail, caps, pending suggestions); `test_chat` golden file unchanged; live: run 9's prompt re-run completes under the cap — calls, cost and wall time recorded here against run 9's 10 / $0.42 / 108s |
 | ✅ S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
 | ✅ S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
-| 🔶 S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
+| ✅ S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
 | ⬜ S6 | Trigger: a "Run sweep" button on `/agent` (`POST /api/agent/sweep`); then the `cron` line | live: button → task → run on `/agent`; `cron` only after S5's accept rate is recorded |
 
 S2 first because the brief and the sweep both read it; S3 and S4 before S5
@@ -381,7 +377,7 @@ the allowlist. Same model, same cap, same prices.
 
 ## Built: S5 (2026-11-30)
 
-Code and tests done; the live run is outstanding (see Resume here).
+Code, tests and one live run.
 
 - **Two halves, `services/sweep.py`.** Which opportunities: `nominate()`, a
   rule over `ledger.load` rows — decision 1's table, as written. It is code
@@ -430,6 +426,48 @@ Code and tests done; the live run is outstanding (see Resume here).
   `not_run` with no model call; nothing due → `not_run`; a scripted run reads
   its candidates in one batch, records the task, allowlist and payload; the
   bound; an error run raises; `review_pipeline` by id and its one-scope rule.
+
+- **Live (agent run 12, task 3133, 2026-11-30).** 42 roles were due; the
+  first eight by the order above (2 `interviewing`, 6 `screening`).
+  `completed` in 7 model calls, 82s, **~$0.46** (cache read 131k, cache
+  write 38k, output 6.3k tokens) — against run 10's 6 / 81s / $0.33 for a
+  brief over seven roles. Run by hand through the worker's calls (enqueue →
+  claim with lease → `sweep.run` → `complete`): the running worker predated
+  the commit.
+
+  | | |
+  |---|---|
+  | reads | 1 `review_pipeline` (8 ids, 18.5k chars — ~2.3k a role) · 6 `list_emails` · 5 `get_email` · 1 `get_note` |
+  | filed | 5 `follow_up`, 4 citing an email and 1 a note — every quote passed the check |
+  | skipped | 3 `resolved_recently` — both `interviewing` roles and one `screening` |
+  | errors | none |
+  | accept rate | **5 of 5** judged right by the maintainer (2026-11-30) |
+
+  - **Three of eight slots went to roles the gate then refused.** Each had a
+    follow-up done or dismissed with nothing inbound since. The exclusion
+    above covers *examined by a sweep*, but these were resolved from
+    interactive runs (9, 10), so the first sweep could not know. The model
+    still said in its answer that a nudge looked due on two of them, which
+    is right: dismissing a suggestion is not the same as sending the mail.
+    Candidate fix, not built: also exclude a role whose follow-up was
+    resolved after its last inbound activity — the gate's own rule, applied
+    at nomination. Not built: 5 of 5 filed were right, so the cost is
+    three wasted reads in the first run, not wrong suggestions.
+  - **"Accept" fits a nudge badly.** All five were judged right, but none
+    is acted on in the app: a follow-up means leaving it to draft and send,
+    so a suggestion stays `pending` until the mail goes out. The accept rate
+    above is the maintainer's judgment, not five clicks. Draft → send in the
+    app is what closes that loop (`TODO_features.md`).
+  - **Mail is where the evidence was.** Four of five filed suggestions quote
+    an email; the reads went to the mail rung (11 calls), not to notes. S4
+    was a prerequisite in practice, not just on paper.
+  - **2.5's trigger: one descent.** One `get_note`, on a `screening` role
+    whose single summary was not the note that held the latest recruiter
+    reply. One in eight; not yet the pattern the trigger asks for.
+  - **No status changes:** no `applied` or `bookmark` role was in the first
+    eight. The answer flagged three `screening` roles that never got as far as
+    a JD as `no_response` candidates if the nudges go unanswered — the
+    stage rule for `screening` has no such path yet.
 
 ## Not in this doc
 

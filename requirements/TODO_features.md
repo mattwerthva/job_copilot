@@ -56,6 +56,14 @@ How an item moves:
       the person reviews — a follow-up email from the thread, a prep document
       for an upcoming interview); and email monitoring that drafts responses.
       The follow-up list matters more than the draft.
+      → Asked again 2026-11-30, after the first sweep (026 run 12) filed five
+      follow-ups: "accept" does not fit a nudge, because acting on one means
+      leaving the app to draft and send it, then updating the tracker by
+      hand. A list of suggested emails with draft → review/edit → send in
+      the app removes both steps: mail sent through Gmail comes back through
+      sync as outbound, so `ball_in_court` and `days_since_outbound` update
+      themselves and sending marks the follow-up's work done. Needs the
+      send-capable token this item already calls for.
 - [ ] Opportunity summaries kept current, and where a generated summary lives
       (`ai_summary` is Granola-owned and overwritten on re-sync) → Phase E 2.5,
       `opportunity_summaries`.
@@ -99,6 +107,11 @@ How an item moves:
       does sync (`sam ortiz Tracker`) has a recording.
       → *This is what job_copilot's opportunity page is meant to replace (PRD §1).*
       Re-check if Granola ever exposes typed content.
+      → 2026-11-30: the hand-kept Tracker line "emailed the recruiter on
+      11/23" is now a fact Gmail sync records on its own (outbound mail,
+      `mail_direction_fix.md`). Of run 12's five evidence quotes, four came
+      from email. The case for keeping a hand-typed tracker in Granola is
+      shrinking to what mail cannot see: phone calls and LinkedIn messages.
 
 ---
 
@@ -197,6 +210,15 @@ placeholder for them so much as the half that can be scripted.
 
 ## Usability — small, high friction
 
+- [ ] **agent answers cite by date, not id** (2026-11-30) — the status brief
+      and sweep answers say "note 657", "email 696", but no page takes a
+      note or email id, so the id means nothing to the reader; the date
+      (and kind: "the 11/10 call", "your 11/23 email") is what places it.
+      Opportunity ids are fine — they have a page. A prompt change
+      (`agent.SYSTEM_PROMPT` says "Cite notes by note_id"; evidence rows
+      keep the ids, which the gate needs). Linking ids to the timeline entry
+      is the other way round, and is bigger.
+
 - [ ] **sync opportunity dropdown: typing should filter the list** — sorting
       alphabetically, with closed roles in their own group, done in I3c
 - [ ] **pipeline grid: sort by column header**
@@ -217,6 +239,18 @@ placeholder for them so much as the half that can be scripted.
 ---
 
 ## Mail and data in
+
+- [ ] **Granola backfill chores** (2026-11-30) — every state change the app
+      makes that Granola mirrors by hand (a status change → the note moves
+      to another folder; a new opportunity → a new folder) is a chore for the
+      owner, and grows with each writer the app gains. The app's Granola
+      API is read-only, so first: the sweep, or accepting a status change,
+      lists the Granola moves owed ("move the 11/10 call to the
+      no-response folder"). Worth checking first: Claude's Granola
+      connector lists folder-write tools (`add_note_to_folder`,
+      `create_folder`); if they work on these notes, the chore list could
+      become something an assistant session clears, outside the app.
+      Unverified.
 
 - [ ] "direct apply" is a lead source, not a person. A folder like
       `{company} - direct apply` prefills it as the POC, the Granola Sync
@@ -272,6 +306,14 @@ placeholder for them so much as the half that can be scripted.
 ---
 
 ## AI — features
+
+- [ ] **sweep: offer closing as the alternative to a nudge** (2026-11-30) —
+      run 12 filed follow-ups on three `screening` roles where a recruiter
+      opened a conversation and never sent the JD; the better move may be
+      `no_response`, not a third nudge. Today the sweep prompt gives
+      `screening` only a follow-up path (`sweep.build_prompt`). Either let
+      the model choose between follow-up and status change per role, or
+      file both and let the person pick. Ties to `026` decision 1's table.
 
 - [ ] **prefill "Attach new" from the email body** — company, role, location,
       onsite/hybrid/remote and pay read off a recruiter's message, and a hint

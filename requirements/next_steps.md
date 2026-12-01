@@ -1,8 +1,15 @@
-# Where we are, and what to build next
+# Strategy and sequencing decisions
 
-**Written 2026-08-16**, after the Granola sync work landed and Matt attached the
-backlog by hand. Priorities as stated: **1) useful to Matt, 2) possibly a
-marketable product, 3) AI learning** — assessed in that order.
+> **A decision record, written 2026-08-16 and last revised 2026-10-07.** It is
+> kept as written, because code comments and later plans cite its sections by
+> number. **It is not the current status:** where the project stands and what
+> comes next live in [`ROADMAP.md`](./ROADMAP.md). §1 (corpus counts as of
+> 08-21) and §5 (the phase sequence as first proposed) are historical; the
+> reasoning in §2–§4 and §6–§8 is what the rest of `requirements/` builds on.
+> Index of every design doc: [`README.md`](./README.md).
+
+Written after the Granola sync work landed and the backlog was attached by
+hand. Priority order: usefulness in daily use first.
 
 Backlog lives in [`TODO_features.md`](./TODO_features.md). Corpus measurements in
 [`rag_kickoff.md`](./rag_kickoff.md). Decision history in [`PRD.md`](./PRD.md) §12.
@@ -73,7 +80,7 @@ Manual entry is not keeping up, and was never going to.
 ## 2. What Granola can't do, and why that's the opening
 
 Granola is structurally **per-meeting**. It summarizes one conversation well. It
-cannot see across them, which means it cannot tell Matt:
+cannot see across them, which means it cannot tell the user:
 
 - this is round 3 with Northwind, and rounds 1–2 both circled systems-design depth
 - you've been asked about fintech experience in four interviews across three
@@ -84,7 +91,7 @@ cannot see across them, which means it cannot tell Matt:
 Teal has the resume and the posting but never heard the conversation. Granola
 heard the conversation but forgets it by the next one. **job_copilot is the only
 place both exist**, which makes *longitudinal, cross-opportunity reasoning* the
-defensible layer — and it happens to be exactly the list of questions Matt wrote.
+defensible layer — and it happens to be exactly the list of questions the user wrote.
 
 **Corollary:** don't rebuild per-meeting summarization. Granola wins that and it
 isn't the interesting part. Build the layer above it.

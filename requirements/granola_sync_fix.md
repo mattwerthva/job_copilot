@@ -1,6 +1,6 @@
 # Granola sync — diagnosis & fix plan
 
-**Status:** diagnosed, not yet implemented. Branch `fix_granola_sync`.
+**Status:** done 2026-08-13 (`d2b3584`, `9c0fb85`). Kept as the diagnosis record.
 **Investigated:** 2026-08-13, against the live workspace with the real `grn_` key.
 
 Symptom that started this: "Sync now" surfaces roughly one note at a time, then

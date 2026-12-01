@@ -251,7 +251,8 @@ requirements/         ROADMAP, per-phase plans, decision records
 | you want | read |
 |---|---|
 | status, what's next | [`requirements/ROADMAP.md`](requirements/ROADMAP.md) |
-| why the phases are in this order | [`requirements/next_steps.md`](requirements/next_steps.md) |
+| every design doc, with what it is and its status | [`requirements/README.md`](requirements/README.md) |
+| the strategy behind the phase order | [`requirements/next_steps.md`](requirements/next_steps.md) |
 | how a note becomes chunks and proposals | [`requirements/processing_pipeline.md`](requirements/processing_pipeline.md) |
 | the agent's tool set | [`requirements/agent_goals_and_tools.md`](requirements/agent_goals_and_tools.md) |
 | the sweep and the status brief | [`requirements/026_sweep_and_status_brief.md`](requirements/026_sweep_and_status_brief.md) |

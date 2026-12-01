@@ -1,7 +1,9 @@
 # Mail direction — diagnosis & fix plan
 
-**Status:** diagnosed, not yet implemented. Slots into the ingest track as
-**I3d** (admission + liveness) and an amendment to **I5** (agent read tools) in
+**Status:** mostly built (2026-11-12 → 11-30); P4 is open and P2's `sent`
+rule is deferred with a trigger. Step status is in §4 and ROADMAP. Slots into
+the ingest track as **I3d** (admission + liveness) and an amendment to **I5**
+(agent read tools) in
 [`email_calendar_plan.md`](./email_calendar_plan.md).
 **Investigated:** 2026-11-11, against the live database and mailbox, read-only.
 

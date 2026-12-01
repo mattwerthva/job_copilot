@@ -7,6 +7,7 @@ long document that disagrees with the other three.
 | you want to know | read |
 |---|---|
 | where we are, what's next | **this file** |
+| every design doc, numbered, with what it is | [`README.md`](./README.md) |
 | *why* the sequence is what it is | [`next_steps.md`](./next_steps.md) |
 | how to build the current phase | `phase_<n>_plan.md` |
 | how to build the current feature | `NNN_<slug>.md` — numbered from `026`; each opens with "Resume here" and a session prompt |

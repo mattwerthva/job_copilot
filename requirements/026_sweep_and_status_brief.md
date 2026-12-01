@@ -10,8 +10,9 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 ([§ Built: S5](#built-s5-2026-11-30)): one live sweep, five follow-ups,
 judged 5 of 5 right. **Restart `make dev` first:** a worker started before
 `0c131ff` has no `agent_sweep` handler and never claims the task. Follow-on
-requests from run 12 went to `TODO_features.md` (cite by date; close instead
-of nudge; Granola chores; draft → send); none blocks S6.
+requests from run 12 went to `TODO_features.md`: cite by date; close instead
+of nudge (its own feature); draft → send (next after S6 — ROADMAP). None
+blocks S6; keep S6 to the trigger.
 
 Earlier steps: decisions ([§ Decisions (S1)](#decisions-s1-2026-11-25)), the batch
 read ([§ Measured: S2](#measured-s2-2026-11-30)), stale mail

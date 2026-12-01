@@ -64,6 +64,7 @@ How an item moves:
       sync as outbound, so `ball_in_court` and `days_since_outbound` update
       themselves and sending marks the follow-up's work done. Needs the
       send-capable token this item already calls for.
+      → **Sequenced 2026-11-30:** next after 026 S6 (ROADMAP "Next up" 2).
 - [ ] Opportunity summaries kept current, and where a generated summary lives
       (`ai_summary` is Granola-owned and overwritten on re-sync) → Phase E 2.5,
       `opportunity_summaries`.
@@ -112,6 +113,10 @@ How an item moves:
       `mail_direction_fix.md`). Of run 12's five evidence quotes, four came
       from email. The case for keeping a hand-typed tracker in Granola is
       shrinking to what mail cannot see: phone calls and LinkedIn messages.
+      → **Decided 2026-11-30:** the Granola Tracker note is demoted to
+      optional first-triage notes. The record is the app: synced mail and
+      the opportunity brief. Adding a sent email to a Tracker note by hand
+      is allowed, never required, and nothing in the app depends on it.
 
 ---
 
@@ -240,7 +245,11 @@ placeholder for them so much as the half that can be scripted.
 
 ## Mail and data in
 
-- [ ] **Granola backfill chores** (2026-11-30) — every state change the app
+- [ ] ~~**Granola backfill chores**~~ — **not needed (decided 2026-11-30):**
+      Granola folders group a role's meetings and keep the "active" view
+      short; they do not record the stage, so a status change in the app
+      owes nothing in Granola. Tidying folders stays optional and by hand.
+      Kept for the reasoning. Original: every state change the app
       makes that Granola mirrors by hand (a status change → the note moves
       to another folder; a new opportunity → a new folder) is a chore for the
       owner, and grows with each writer the app gains. The app's Granola
@@ -314,6 +323,8 @@ placeholder for them so much as the half that can be scripted.
       `screening` only a follow-up path (`sweep.build_prompt`). Either let
       the model choose between follow-up and status change per role, or
       file both and let the person pick. Ties to `026` decision 1's table.
+      A separate feature from draft → send (decided 2026-11-30): one closes
+      a role, the other writes to someone.
 
 - [ ] **prefill "Attach new" from the email body** — company, role, location,
       onsite/hybrid/remote and pay read off a recruiter's message, and a hint

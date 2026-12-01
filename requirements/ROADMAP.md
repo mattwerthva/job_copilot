@@ -25,18 +25,23 @@ reason: a status file maintained separately is a status file that lies.
 
 `✅ done · 🔶 in progress · ⬜ not started · ⏸ deferred (with a trigger)`
 
-## Next up (set 2026-11-25)
+## Next up (set 2026-11-25; draft → send pulled forward 2026-11-30)
 
 1. **E3 — the sweep and the status brief:** follow-ups and status changes
    filed as suggestions, plus "summarize everything in a status".
    [`026_sweep_and_status_brief.md`](./026_sweep_and_status_brief.md)
-2. **Triage rows expand** — full email, sender, thread, without leaving the app
-3. **E3b — revisit companies** as the multi-agent demo (needs a careers-page tool)
-4. **Phase F** — the E3 / E3b agent on LangGraph; an MCP server for the read
+2. **Draft → approve → send** — a follow-up suggestion becomes a draft to
+   review, edit and send from the app; sent mail returns through Gmail sync,
+   so the record updates itself. Pulled forward: the first sweep's five
+   follow-ups were all right, and every one meant leaving the app to act.
+   Gets its own `027_` doc, opening with a re-plan step.
+3. **Triage rows expand** — full email, sender, thread, without leaving the app
+4. **E3b — revisit companies** as the multi-agent demo (needs a careers-page tool)
+5. **Phase F** — the E3 / E3b agent on LangGraph; an MCP server for the read
    tools after it
 
 Later, each on its own trigger: I4, 2.5 (unless 026 pulls it forward),
-draft → send, I3d-5, multi-user. Process changes (spec-driven docs) wait until
+I3d-5, multi-user. Process changes (spec-driven docs) wait until
 that process has settled elsewhere.
 
 ---
@@ -252,8 +257,8 @@ the processing pipeline — reasoning and the task-queue design in
     `list_emails` / `get_email`, and email evidence on suggestions (I5-3 ✅, 026 S4)
     ([`mail_direction_fix.md`](./mail_direction_fix.md) P3)
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
-  endpoint a person's approval calls, on its own send-capable token. After
-  ingest, before or alongside 3 (`email_calendar_plan.md` §5)
+  endpoint a person's approval calls, on its own send-capable token
+  (`email_calendar_plan.md` §5). **Next after 3's S6** (2026-11-30)
 - ⬜ 2.5 — `opportunity_summaries`, a `summarize_opportunity` task kind, and a
   `get_summary` tool
 - 🔶 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by
@@ -270,7 +275,7 @@ Tool set and the 0d / 2 / 2.5 additions:
 [`agent_goals_and_tools.md`](./agent_goals_and_tools.md) (folded in 2026-10-14).
 
 **Not in this phase:** deployment (no feature needs it — `cron` is a scheduled
-trigger), a broker, drafting or sending email, a framework (Phase D for
+trigger), a broker, a framework (Phase D for
 retrieval, Phase F for agents).
 
 ---

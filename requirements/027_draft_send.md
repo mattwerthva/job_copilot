@@ -11,12 +11,13 @@ writes rows a person can undo.
 
 ## Resume here
 
-**Next step: S1 — talk the flow through with the maintainer, then record
-the decisions.** No code. Walk the flow end to end (suggestion → draft →
-edit → approve → send → sync back), teach the parts that are new, recommend
-an answer to each question in [§ Open questions for S1](#open-questions-for-s1),
-and write the agreed answers under a `## Decisions (S1, <date>)` section.
-Then fill in the step table and stop for review.
+**Next step: S2 — stop storing Gmail drafts.** Read
+[§ Decisions (S1)](#decisions-s1-2026-11-30) item 8 and
+`026_sweep_and_status_brief.md` § Found: run 13 (the second finding). Skip
+messages labelled `DRAFT` at sync, and delete the stored ones in a
+migration. Then S3, the send credential.
+
+S1 is done: the flow, the decisions and the steps are below.
 
 Update this section in the commit that finishes a step.
 
@@ -106,15 +107,133 @@ reply in the owner's latest thread, not about scheduling. A draft step that
 only reads the suggestion's rationale fails this case. (The real suggestion
 is in the maintainer's private notes, not here.)
 
+## Decisions (S1, 2026-11-30)
+
+The three points under "Already settled" stand. The open questions are
+answered below.
+
+### The flow
+
+```
+sweep files follow_up ──► [Draft follow-up] ──► one streamed model call
+                                                (context built in code)
+                                                        │
+                              email_drafts row (draft) ◄┘
+                                        │  owner edits; each save is kept
+                                        ▼
+                   [Review & send]: the final To, Subject and thread shown
+                                        │  POST send, the only holder of the send token
+                                        ▼
+        draft → sending (conditional UPDATE) → Gmail messages.send → sent
+                                        │                              │
+                          suggestion marked done            gmail_message_id stored
+                                                                       │
+                     the next sync_gmail stores the SENT message, attached via the
+                     draft → ball_in_court / days_since_outbound update on their own
+```
+
+### Answers
+
+1. **A Draft button, on demand.** The sweep only flags (it files a
+   `follow_up` as today) and never writes a draft. The button runs **one
+   model call with no tools**, streamed into the editor from the request.
+   This is a workflow, not an agent: code already knows what the model must
+   read (item 3), so there is no choice left for a tool loop to make, and
+   run 13's failure was exactly a model choosing not to read. Not a worker
+   task, for the same reason: it is one interactive call, not a run. Its
+   spend is still counted under the daily ceiling; how it is recorded next
+   to `agent_runs` is settled in S4.
+   *Rejected:* drafting at sweep time (paid on dismissed suggestions, and
+   stale by the time it is read).
+2. **Its own table, `email_drafts`.** Columns: opportunity, suggestion
+   (nullable, because drafting replies to inbound mail later will not have
+   one), the email it replies to, To/Cc, subject, `body_generated` and
+   `body` (as edited), status `draft → sending → sent | failed | discarded`,
+   `gmail_message_id`, `sent_at`. Why a table rather than keeping the draft
+   in the browser until send:
+   - **One click sends one email.** The send endpoint moves the row from
+     `draft` to `sending` with a conditional `UPDATE … WHERE status =
+     'draft'`. Exactly one request wins, so a double-click, a retry or a
+     second tab gets "already sending". Gmail's send call has no idempotency
+     key, so this guarantee has to be ours.
+   - **Edits survive** a reload, and an expired send token found at send
+     time loses nothing.
+   - **Draft quality is measurable for free:** how far `body` moved from
+     `body_generated`.
+   - **The sent message links back** through `gmail_message_id` (item 6).
+   *Rejected:* no storage until send, with a browser-made idempotency key.
+   It is lighter, but loses edits on reload and has the same table in the
+   end (a record of sends).
+3. **Code builds the context; the model only writes.** Before the call:
+   the opportunity's mail index, the full bodies of its newest thread, its
+   newest notes, its status history, and the suggestion. **The reply target
+   is computed** (the newest thread on the opportunity), not chosen by the
+   model. *Rejected:* read tools with a prompt telling the model to use
+   them. That is what run 13 had, and it missed the mail one time in eight.
+   The acceptance case becomes a test on the context assembly.
+4. **`gmail.send` only.** It is narrower than `gmail.compose`, which can
+   also read mail and create drafts in the mailbox. A separate token file
+   and a `make google-auth-send` target, beside D1's read-only one. The
+   draft panel test-refreshes the token **when it opens**, so an expired
+   token shows before anything is written, not after. D1's 7-day expiry
+   applies here too. S3 is the moment to try D1's open question
+   (publishing the project, then re-consenting).
+   **Enforced, not just stated:** a test asserts that nothing the worker or
+   the agent imports reaches the send module.
+5. **Sending safely.**
+   - **No automatic retry from `sending`.** A crash after Gmail accepted the
+     message but before the row says `sent` leaves it in `sending`. The fix
+     is to reconcile, never resend: we set our own `Message-ID` header
+     before sending and look it up in Gmail. If it is there, mark the row
+     `sent`; if not, the owner decides. A duplicate email is worse than a
+     stuck row. *To verify in S3:* that Gmail keeps a client-set
+     `Message-ID`.
+   - **Threading** needs three things: the `threadId` on the API call,
+     `In-Reply-To` and `References` set to the parent's `Message-ID`, and a
+     matching subject (`Re: …`). I3 stores all of them.
+   - **Recipients.** A reply goes to the thread's counterpart. When the last
+     message in the thread was the owner's (the acceptance case), it goes to
+     that message's recipients. The model may only propose addresses already
+     seen on this opportunity's mail or contacts; the owner can type any
+     address.
+   - **No undo delay.** A delayed send means something sends later
+     unattended (a timer or the worker), which would have to hold the send
+     token. That breaks the guarantee in "Already settled". The confirm step
+     shows the final To, Subject and thread instead.
+6. **A successful send closes the suggestion.** When Gmail returns a
+   message id, the draft is `sent` and its suggestion `done`, immediately.
+   Waiting for sync would leave it pending for a minute for no added proof.
+   Sync stays the ledger's source: a new **first step on D3's ladder** says
+   that a Gmail id held by a sent draft attaches to that draft's
+   opportunity. Replies would match by thread anyway, but a message that
+   starts a new thread might match nothing and land in triage. P3b already
+   keeps the owner's own sent mail from re-filing the follow-up.
+7. **`follow_up` only.** A prep document is not an email: no send, no
+   credential, no threading. It is a separate feature.
+   **Attachments are deferred**, and so is creating a Gmail-side draft to
+   attach files to. Links (a scheduling page, for example) are plain text
+   and need neither. Attachments are rarely needed, and copying the draft
+   into Gmail covers those cases. A Gmail-side draft would also need
+   `gmail.compose`, which item 4 rejects.
+8. **The `DRAFT`-label fix goes first** (S2). The draft step reads
+   direction from the ledger, so a draft saved in Gmail must not read as
+   the employer replying. **The `review_pipeline` mail-headers fix is not a
+   prerequisite**: it improves which follow-ups the sweep files, and item 3
+   already covers what the draft step reads. It stays in
+   `TODO_features.md`.
+
 ## Steps
 
 `✅ done · 🔶 in progress · ⬜ not started · ⏸ deferred`
 
 | step | what | acceptance |
 |---|---|---|
-| ⬜ S1 | Talk the flow through with the maintainer; decide questions 1–8; write the steps below | decisions recorded here and approved by the maintainer; no code |
-
-S1 adds the rest of the steps.
+| ✅ S1 | Talk the flow through with the maintainer; decide questions 1–8; write the steps below | decisions recorded here and approved by the maintainer; no code |
+| ⬜ S2 | `DRAFT` label: skip at sync; a migration deletes the stored draft rows | tests: a `DRAFT`-only message is not stored; live: draft rows gone, the run-13 role's `ball_in_court` unchanged or corrected |
+| ⬜ S3 | Send credential: `gmail.send` consent (`make google-auth-send`), its token file, a send module that builds a threaded MIME message; the import-boundary test | tests: the worker and agent import graphs do not reach the send module; MIME headers for a reply. **Live spike (maintainer runs it):** one email to self, replying in an existing thread. Check that it threads, and that Gmail keeps our `Message-ID` |
+| ⬜ S4 | `email_drafts` (migration ↔ `models.py` ↔ `api.ts`); context assembly; the streamed draft endpoint; spend counted | tests: the acceptance case: the context holds the owner's newest unanswered thread, and the reply target is that thread; live: a draft for the run-13 role is about the reset request |
+| ⬜ S5 | Send endpoint: `draft → sending` compare-and-set, recipient rule, threading headers, reconcile from `sending`, suggestion closes; the first step on D3's ladder | tests against a fake Gmail: double send → one call; a crash in `sending` → no resend; a sent draft's message attaches at sync |
+| ⬜ S6 | UI on `/agent`: Draft follow-up, the editor (saved on edit), review & send, the expired-token banner | live: one real follow-up sent from the app, synced back as outbound, and the suggestion done |
 
 ## Not in this doc
 

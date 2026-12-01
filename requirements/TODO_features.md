@@ -65,6 +65,9 @@ How an item moves:
       themselves and sending marks the follow-up's work done. Needs the
       send-capable token this item already calls for.
       → **Sequenced 2026-11-30:** next after 026 S6 (ROADMAP "Next up" 2).
+      → **Decided 2026-11-30** in `027_draft_send.md` § Decisions (S1):
+      `follow_up` only, drafted on demand from a button, sent from the app.
+      Attachments and Gmail-side drafts deferred (see there).
 - [ ] Opportunity summaries kept current, and where a generated summary lives
       (`ai_summary` is Granola-owned and overwritten on re-sync) → Phase E 2.5,
       `opportunity_summaries`.

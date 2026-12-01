@@ -33,7 +33,8 @@ reason: a status file maintained separately is a status file that lies.
    review, edit and send from the app; sent mail returns through Gmail sync,
    so the record updates itself. Pulled forward: the first sweep's five
    follow-ups were all right, and every one meant leaving the app to act.
-   Gets its own `027_` doc, opening with a re-plan step.
+   [`027_draft_send.md`](./027_draft_send.md) — S1, a talk-through of the
+   flow with the maintainer, first.
 3. **Triage rows expand** — full email, sender, thread, without leaving the app
 4. **E3b — revisit companies** as the multi-agent demo (needs a careers-page tool)
 5. **Phase F** — the E3 / E3b agent on LangGraph; an MCP server for the read
@@ -257,7 +258,8 @@ the processing pipeline — reasoning and the task-queue design in
     ([`mail_direction_fix.md`](./mail_direction_fix.md) P3)
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
   endpoint a person's approval calls, on its own send-capable token
-  (`email_calendar_plan.md` §5). **Next** — 3 is done (2026-12-01)
+  (`email_calendar_plan.md` §5). **Next** — 3 is done (2026-12-01);
+  [`027_draft_send.md`](./027_draft_send.md)
 - ⬜ 2.5 — `opportunity_summaries`, a `summarize_opportunity` task kind, and a
   `get_summary` tool
 - ✅ 3 — the autonomous sweep, as a task kind on the 0c worker, triggered by

@@ -9,9 +9,9 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 **All steps done.** S6, the trigger, is built and was run live from the
 button ([§ Built: S6](#built-s6-2026-11-30), run 13 in
 [§ Found: run 13](#found-run-13-2026-12-01)); the crontab line is the
-maintainer's to install. **Next: draft → send**, in its own `027_` doc,
-opening with a talk-through of the flow with the maintainer before any
-code (ROADMAP). Run 13's three findings are in `TODO_features.md` § Mail
+maintainer's to install. **Next: draft → send**, in
+[`027_draft_send.md`](./027_draft_send.md), opening with a talk-through of
+the flow with the maintainer before any code. Run 13's three findings are in `TODO_features.md` § Mail
 and data in; the `DRAFT` one corrupts the ledger and should go early.
 
 Earlier steps: decisions ([§ Decisions (S1)](#decisions-s1-2026-11-25)), the batch

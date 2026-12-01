@@ -92,7 +92,8 @@ def test_enum_values_are_frozen() -> None:
         # in a way only a human reading both would notice.
         "already_proposed",
     ]
-    # Not mirrored in enums.ts: no endpoint serves tasks yet (models.Task).
+    # TaskKind is not mirrored in enums.ts: no endpoint serves a task's kind.
+    # TaskStatus is — `GET /api/agent/sweep` (026 S6), as TASK_STATUSES.
     assert [s.value for s in enums.TaskKind] == [
         "embed_note",
         "extract_note",

@@ -6,18 +6,19 @@ unnumbered docs that preceded this one. Existing docs keep their names.
 
 ## Resume here
 
-**Next step: S6 — the trigger.** S5 is done
-([§ Built: S5](#built-s5-2026-11-30)): one live sweep, five follow-ups,
-judged 5 of 5 right. **Restart `make dev` first:** a worker started before
-`0c131ff` has no `agent_sweep` handler and never claims the task. Follow-on
-requests from run 12 went to `TODO_features.md`: cite by date; close instead
-of nudge (its own feature); draft → send (next after S6 — ROADMAP). None
-blocks S6; keep S6 to the trigger.
+**Next step: S6's live checks.** The trigger is built
+([§ Built: S6](#built-s6-2026-11-30)): a **Run sweep** button on `/agent`
+and `make sweep` for `cron`, both one `POST /api/agent/sweep`. Owed before
+S6 is ✅: one click → task → run on `/agent`, recorded there; then the
+crontab line installed by the maintainer. After S6: draft → send (its own
+`027_` doc, opening with a talk-through of the flow — ROADMAP). Follow-on
+requests from run 12 are in `TODO_features.md`.
 
 Earlier steps: decisions ([§ Decisions (S1)](#decisions-s1-2026-11-25)), the batch
 read ([§ Measured: S2](#measured-s2-2026-11-30)), stale mail
-([§ Built: S3](#built-s3-2026-11-30)), and mail reads with email evidence
-([§ Built: S4](#built-s4-2026-11-30)).
+([§ Built: S3](#built-s3-2026-11-30)), mail reads with email evidence
+([§ Built: S4](#built-s4-2026-11-30)), and the sweep
+([§ Built: S5](#built-s5-2026-11-30)).
 Update this section in
 the commit that finishes a step.
 
@@ -258,7 +259,7 @@ and needs no endpoint: it is a prompt over `review_pipeline`, saved on
 | ✅ S3 | `GmailSyncStatus.stale` in `gmail_sync.status()`; the Mail page flags it (closes I3d-1); `review_pipeline` returns `mail_synced_at` / `mail_stale` | unit test on the threshold; live: stop the worker, the page flags it after 3× interval |
 | ✅ S4 | Email evidence on suggestions; `list_emails` / `get_email` (I5-3) | tests: an email quote passes, a quote not in the email and an email from another opportunity are errors; live: a run reads a thread and cites it |
 | ✅ S5 | The sweep: candidate rules (item 1) in SQL, `AGENT_SWEEP` task kind with its own prompt and allowlist, refuses on stale mail, at most N opportunities per run | tests: candidate selection per stage incl. the `entered_status_at` case; stale mail → recorded refusal, no model call; live: one run, suggestions filed and their accept rate recorded here |
-| ⬜ S6 | Trigger: a "Run sweep" button on `/agent` (`POST /api/agent/sweep`); then the `cron` line | live: button → task → run on `/agent`; `cron` only after S5's accept rate is recorded |
+| 🔶 S6 | Trigger: a "Run sweep" button on `/agent` (`POST /api/agent/sweep`); then the `cron` line | built and tested; live owed: button → task → run on `/agent`; `cron` only after S5's accept rate is recorded (it is: 5 of 5) |
 
 S2 first because the brief and the sweep both read it; S3 and S4 before S5
 because the sweep depends on both.
@@ -469,6 +470,66 @@ Code, tests and one live run.
     eight. The answer flagged three `screening` roles that never got as far as
     a JD as `no_response` candidates if the nudges go unanswered — the
     stage rule for `screening` has no such path yet.
+
+## Built: S6 (2026-11-30)
+
+Code and tests; the live click and the crontab line are owed.
+
+- **One trigger, two callers.** `POST /api/agent/sweep` →
+  `sweep.request()` enqueues one `agent_sweep` task with one attempt, the
+  handler's own setting. The button on `/agent` and `make sweep` (curl to the
+  same route) take that one path, so a scheduled sweep and a clicked one
+  differ only in who asked. Nothing runs in the request: the worker runs it
+  under the lease, fencing and spend ceiling, as decision 6 requires.
+- **Idempotent while live.** A request while a sweep is `pending` or
+  `running` returns that task, not a second one; the live-task index
+  (`tasks_one_live_idx`, `NULLS NOT DISTINCT`) makes it so even for two
+  requests at once.
+- **Refused past the daily limit (429), not queued.** The worker's
+  `claim_limit` would hold a queued task until midnight and then run it
+  unannounced — a sweep at an hour nobody chose. So the refusal is at the
+  door, with the count ("3 of 3 sweeps already run today"), and the button
+  is disabled with the same count under it. **503** without an Anthropic
+  key: the handler is disabled then, and a queued task would wait forever.
+- **`GET /api/agent/sweep`** — `SweepStatus`: the newest sweep task's status
+  and error, the agent run it started (`run_id`), and `started_today` /
+  `daily_limit`. `TaskStatus` is now served, so it is mirrored in
+  `enums.ts` (`TASK_STATUSES`); `TaskKind` still is not.
+- **`SweepBar` on `/agent`**, modelled on the Mail page's `GmailSyncBar`:
+  polls every 3s while `pending` / `running`, once a minute otherwise (so a
+  `cron` sweep shows up on a page left open); "run N" opens the run in the
+  history replay; the run list and suggestions refetch when the task ends.
+  A `pending` task reads "waiting for the worker" whether the worker is slow
+  or not running — the page cannot tell, and does not guess.
+- Tests (`tests/test_sweep.py`, 7 more): empty status; a request queues one
+  single-attempt task; a second request while pending or running is the same
+  task; status names the run a finished task started; past the limit is
+  refused and nothing is queued; the route queues and reports; 503 without a
+  key and 429 past the limit.
+- Live (read only): `GET /api/agent/sweep` on the running app returns S5's
+  task 3133 and run 12. The worker running now started after `0c131ff`, so
+  it holds the `agent_sweep` handler. A click has not been made: it spends
+  (~$0.46 at run 12's size).
+
+### The `cron` line
+
+```cron
+# job_copilot: the pipeline sweep, weekdays 08:30 (needs `make dev` running)
+30 8 * * 1-5  cd /path/to/job_copilot && make sweep >> logs/sweep-cron.log 2>&1
+```
+
+- **It only asks.** `make sweep` POSTs to the running backend; if `make dev`
+  is down, curl fails and the log says so. Nothing is queued, so nothing
+  runs late.
+- **macOS `cron` skips a missed time** when the machine is asleep — it does
+  not catch up on wake. That is the safe direction: a catch-up at wake time
+  is when mail is most likely stale.
+- **Known race, not fixed:** within a minute of waking, the worker claims
+  the owed Gmail sync and the sweep together, and the sweep sees stale mail
+  and records `not_run`. It is a visible outcome, not a wrong suggestion,
+  and it spends one of the day's three. Pick an hour the laptop is
+  usually already awake. Fix if it recurs: have the sweep wait for an owed
+  sync to finish rather than refuse at once.
 
 ## Not in this doc
 

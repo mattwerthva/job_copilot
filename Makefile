@@ -34,7 +34,7 @@ COMPOSE := docker compose -p job_copilot
 BACKEND_PORT := 8002
 FRONTEND_PORT := 5175
 
-.PHONY: help dev db migrate stop clean-logs embed extract google-auth google-whoami mail-dryrun
+.PHONY: help dev db migrate stop clean-logs embed extract google-auth google-whoami mail-dryrun sweep
 
 # Default target: `make` with no arguments explains itself rather than doing
 # something. Starting servers is a thing you should have to ask for by name.
@@ -51,6 +51,7 @@ help:
 	@echo "  make google-auth    sign in to Google once (read-only Gmail + Calendar)"
 	@echo "  make google-whoami  check the stored Google token; reads the profile only"
 	@echo "  make mail-dryrun    measure the mail rules on real headers; stores nothing"
+	@echo "  make sweep          queue one pipeline sweep for the worker (needs make dev running)"
 	@echo "  make profile        the candidate's own docs, as the model sees them"
 	@echo "                      ARGS=\"--full\" prints the text; ARGS=\"dismiss 99\" retires one"
 	@echo ""
@@ -130,6 +131,15 @@ mail-dryrun: db
 ## why this is a CLI rather than a page.
 profile: db
 	@cd backend && uv run python -m app.profile $(ARGS)
+
+## The pipeline sweep's trigger (026 S6) — the same POST as "Run sweep" on
+## /agent, so a scheduled sweep and a clicked one take one path: queued, run by
+## the worker, refused past `sweep_daily_limit` (429) or without a key (503).
+## Needs `make dev` up: it asks the running backend, and the worker runs it.
+## `--fail-with-body` exits non-zero on a refusal AND prints why, which is what
+## a cron log needs. The crontab line is in requirements/026 § Built: S6.
+sweep:
+	@curl -sS --fail-with-body -X POST http://localhost:$(BACKEND_PORT)/api/agent/sweep; echo
 
 ## Stop the containers, keep the volume. Postgres holds the real pipeline data,
 ## so there is deliberately no `make clean` that would take the volume with it —

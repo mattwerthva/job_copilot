@@ -355,3 +355,78 @@ def test_review_pipeline_by_id_gives_each_row_its_own_stages_detail() -> None:
 def test_review_pipeline_takes_exactly_one_scope(tool_input: dict) -> None:
     outcome = agent_tools.dispatch("review_pipeline", tool_input, agent_tools.ALL_TOOLS)
     assert outcome.is_error and outcome.error == "invalid_input"
+
+
+# ── the trigger (S6) ──────────────────────────────────────────────────────────
+
+
+def test_no_sweep_requested_yet_is_an_empty_status_with_the_budget() -> None:
+    s = sweep.status(SETTINGS)
+    assert s.task_id is None and s.task_status is None and s.run_id is None
+    assert (s.started_today, s.daily_limit) == (0, SETTINGS.sweep_daily_limit)
+
+
+def test_a_request_queues_one_single_attempt_task() -> None:
+    s = sweep.request(SETTINGS)
+    assert s.task_status == "pending" and s.run_id is None
+    row = db.query_one("SELECT kind, max_attempts FROM tasks WHERE id = %s", (s.task_id,))
+    assert row == {"kind": "agent_sweep", "max_attempts": 1}
+
+
+def test_a_second_request_while_one_is_live_is_the_same_task() -> None:
+    first = sweep.request(SETTINGS)
+    assert sweep.request(SETTINGS).task_id == first.task_id
+    (task,) = tasks.claim(TaskKind.AGENT_SWEEP, 1, timedelta(minutes=15))
+    running = sweep.request(SETTINGS)
+    assert running.task_id == first.task_id and running.task_status == "running"
+    assert db.query_one("SELECT count(*) AS n FROM tasks")["n"] == 1
+
+
+def test_status_names_the_run_a_finished_task_started() -> None:
+    _mail_synced()  # then nothing is due: a not_run, no model call
+    task = _sweep_task()
+    run_id = sweep.run(task, settings=SETTINGS, http_client=_never_called([]))
+    tasks.complete(task)
+    s = sweep.status(SETTINGS)
+    assert (s.task_id, s.task_status, s.run_id) == (task.id, "done", run_id)
+    assert s.started_today == 1
+
+
+def test_a_request_past_the_daily_limit_is_refused_not_queued() -> None:
+    settings = Settings(database_url=TEST_DATABASE_URL, sweep_daily_limit=1)
+    task = _sweep_task()
+    tasks.complete(task)
+    with pytest.raises(sweep.SweepLimitReached, match="1 of 1"):
+        sweep.request(settings)
+    assert db.query_one("SELECT count(*) AS n FROM tasks")["n"] == 1
+
+
+def _sweep_route(monkeypatch: pytest.MonkeyPatch, settings: Settings, key: str = "sk-ant-test"):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.routers import agent as agent_router
+
+    keyed = settings.model_copy(update={"anthropic_api_key": key})
+    monkeypatch.setattr(agent_router, "get_settings", lambda: keyed)
+    monkeypatch.setattr(sweep, "get_settings", lambda: keyed)
+    return TestClient(app)
+
+
+def test_the_route_queues_and_reports(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _sweep_route(monkeypatch, SETTINGS)
+    assert client.get("/api/agent/sweep").json()["task_status"] is None
+    body = client.post("/api/agent/sweep").json()
+    assert body["task_status"] == "pending" and body["daily_limit"] == SETTINGS.sweep_daily_limit
+    assert client.get("/api/agent/sweep").json()["task_id"] == body["task_id"]
+
+
+def test_the_route_refuses_without_a_key_or_past_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert _sweep_route(monkeypatch, SETTINGS, key="").post("/api/agent/sweep").status_code == 503
+    assert db.query_one("SELECT count(*) AS n FROM tasks")["n"] == 0
+
+    limited = Settings(database_url=TEST_DATABASE_URL, sweep_daily_limit=0)
+    response = _sweep_route(monkeypatch, limited).post("/api/agent/sweep")
+    assert response.status_code == 429 and "sweep_daily_limit" in response.json()["detail"]

@@ -37,9 +37,9 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime
 
 from app.config import Settings, get_settings
-from app.db import query
-from app.enums import AgentRunStatus, Status
-from app.models import Task
+from app.db import query, query_one
+from app.enums import AgentRunStatus, Status, TaskKind
+from app.models import SweepStatus, Task
 from app.services import agent, gmail_sync, ledger, tasks
 
 #: What the sweep may call. The batch read, the rungs below it for a role whose
@@ -258,3 +258,65 @@ def run(task: Task | None = None, *, settings: Settings | None = None, http_clie
         case agent.Failed(run_id=run_id, message=message):
             raise SweepFailed(f"run {run_id}: {message}")
     raise SweepFailed("the run ended without a terminal event")
+
+
+# ── the trigger (026 S6) ──────────────────────────────────────────────────────
+#
+# A button and a `cron` line both land here, and both only ENQUEUE: the worker
+# runs the sweep under its lease, fencing and spend ceiling, exactly as it
+# would with nobody watching. Nothing runs in the request.
+
+
+class SweepLimitReached(RuntimeError):
+    """Today's `sweep_daily_limit` is spent. Refused at the door rather than
+    queued, because a queued task would sit until midnight and then run
+    unannounced — a sweep nobody asked for at the hour they asked for it."""
+
+
+def status(settings: Settings | None = None) -> SweepStatus:
+    """The newest sweep task, its run if one started, and today's budget."""
+    settings = settings or get_settings()
+    row = query_one(
+        """
+        SELECT t.id, t.status, t.last_error, t.created_at, t.updated_at,
+               (SELECT max(r.id) FROM agent_runs r WHERE r.task_id = t.id) AS run_id
+        FROM tasks t
+        WHERE t.kind = %(kind)s
+        ORDER BY t.id DESC
+        LIMIT 1
+        """,
+        {"kind": TaskKind.AGENT_SWEEP.value},
+    )
+    budget = {
+        "started_today": tasks.started_today(TaskKind.AGENT_SWEEP),
+        "daily_limit": settings.sweep_daily_limit,
+    }
+    if row is None:
+        return SweepStatus(**budget)
+    return SweepStatus(
+        task_id=row["id"],
+        task_status=row["status"],
+        task_error=row["last_error"],
+        requested_at=row["created_at"],
+        updated_at=row["updated_at"],
+        run_id=row["run_id"],
+        **budget,
+    )
+
+
+def request(settings: Settings | None = None) -> SweepStatus:
+    """Ask the worker for one sweep. Idempotent while one is waiting or
+    running: the live-task index makes a second request a no-op, not a second
+    run. Raises `SweepLimitReached` when today's budget is spent."""
+    settings = settings or get_settings()
+    current = status(settings)
+    live = current.task_status in ("pending", "running")
+    if not live and current.started_today >= settings.sweep_daily_limit:
+        raise SweepLimitReached(
+            f"{current.started_today} of {settings.sweep_daily_limit} sweeps already "
+            "run today (sweep_daily_limit)"
+        )
+    if not live:
+        # One attempt, matching the handler: a retry re-pays the whole run.
+        tasks.enqueue(TaskKind.AGENT_SWEEP, max_attempts=1)
+    return status(settings)

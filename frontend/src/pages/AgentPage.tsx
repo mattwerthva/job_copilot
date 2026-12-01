@@ -26,12 +26,17 @@
 //    are listed below the feed; field proposals go to the opportunity's own
 //    proposal queue, where the before → after diff lives.
 //
+// 5. THE SWEEP IS NOT A STREAM (026 S6). "Run sweep" queues a worker task —
+//    the same path `cron` takes — and `SweepBar` polls it. Its run appears in
+//    history like any other, because it is one.
+//
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AgentFeed, RunSummary, StatusChip, stepsToFeed } from "../components/AgentFeed";
 import SuggestionsPanel from "../components/SuggestionsPanel";
+import SweepBar from "../components/SweepBar";
 import { getAgentRun, listAgentRuns, queryKeys, type AgentRun } from "../lib/api";
 import { useAgentStream } from "../lib/useAgentStream";
 
@@ -125,6 +130,10 @@ export default function AgentPage() {
             Prep me for an interview…
           </button>
         </div>
+
+        {/* The sweep (026 S6) is queued for the worker, not streamed here; its
+            run joins the history, and "run N" replays it like any other. */}
+        <SweepBar onView={setViewing} />
 
         <form
           className="space-y-2"

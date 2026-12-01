@@ -26,6 +26,7 @@ import type {
   SuggestionKind,
   SuggestionStatus,
   SyncStatus,
+  TaskStatus,
   TriageStatus,
   WorkMode,
 } from "./enums";
@@ -1046,6 +1047,28 @@ export function getAgentRun(id: number): Promise<AgentRunDetail> {
   return request<AgentRunDetail>(`/agent/runs/${id}`);
 }
 
+// ── The sweep's trigger (026 S6) ──────────────────────────────────────────────
+// Not streamed: POST only queues the sweep for the worker. Its run, once
+// started, is an ordinary entry in run history (`run_id`).
+
+/** Mirrors `SweepStatus` in models.py. `task_status` null = never requested. */
+export interface SweepStatus {
+  task_id: number | null;
+  task_status: TaskStatus | null;
+  task_error: string | null;
+  requested_at: IsoDateTime | null;
+  updated_at: IsoDateTime | null;
+  run_id: number | null;
+  started_today: number;
+  daily_limit: number;
+}
+
+export const getSweep = () => get<SweepStatus>(`/agent/sweep`);
+
+/** Queue one sweep. A no-op while one is waiting or running; 429 past the
+ *  daily limit, 503 without an Anthropic key. */
+export const requestSweep = () => post<SweepStatus>(`/agent/sweep`);
+
 export interface AgentErrorFrame {
   /** null when the run failed before it could be recorded. */
   run_id: number | null;
@@ -1160,5 +1183,6 @@ export const queryKeys = {
     (opportunityId === undefined ? ["suggestions"] : ["suggestions", opportunityId]) as readonly unknown[],
   agentRuns: ["agent-runs"] as const,
   agentRun: (id: number) => ["agent-run", id] as const,
+  sweep: ["agent-sweep"] as const,
   chatMessages: (id: number) => ["chat-messages", id] as const,
 };

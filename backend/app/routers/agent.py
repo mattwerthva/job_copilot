@@ -20,6 +20,10 @@ what it returned.
 
 Run history (1c) is two plain JSON reads of that trace: `GET /runs` (newest
 first, no steps) and `GET /runs/{id}` (the run and every step, results in full).
+
+The sweep (026 S6) is not streamed: `POST /sweep` only enqueues it and returns
+at once, because the sweep is the unattended path — the worker runs it, and
+its run lands in the same history. `GET /sweep` is what the page polls.
 """
 
 from collections.abc import Iterator
@@ -30,9 +34,9 @@ from fastapi import status as http_status
 from fastapi.responses import StreamingResponse
 
 from app.config import get_settings
-from app.models import AgentRunDetail, AgentRunOut, AgentRunRequest
+from app.models import AgentRunDetail, AgentRunOut, AgentRunRequest, SweepStatus
 from app.routers.brief import _frame
-from app.services import agent, agent_tools
+from app.services import agent, agent_tools, sweep
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
 
@@ -121,3 +125,31 @@ def get_run(run_id: int) -> AgentRunDetail:
     if run is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="run")
     return run
+
+
+# ── the sweep's trigger (026 S6) ─────────────────────────────────────────────
+
+
+@router.get("/sweep")
+def sweep_status() -> SweepStatus:
+    return sweep.status()
+
+
+@router.post("/sweep")
+def request_sweep() -> SweepStatus:
+    """Queue one sweep for the worker; a no-op while one is already waiting or
+    running. The button on `/agent` and the `cron` line (`make sweep`) both
+    call this."""
+    if not get_settings().anthropic_configured:
+        # The worker's handler is disabled without a key, so a queued task
+        # would wait forever. Same 503 as an interactive run.
+        raise HTTPException(
+            status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ANTHROPIC_API_KEY not configured — add an sk-ant- key to backend/.env",
+        )
+    try:
+        return sweep.request()
+    except sweep.SweepLimitReached as exc:
+        raise HTTPException(
+            status_code=http_status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)
+        ) from exc

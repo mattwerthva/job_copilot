@@ -239,6 +239,11 @@ export const AGENT_RUN_STATUSES = [
 ] as const;
 export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
 
+/** `tasks.status` — mirrors `TaskStatus`. Served only by the sweep's trigger
+ *  (`GET /api/agent/sweep`, 026 S6): the one task a person starts by hand. */
+export const TASK_STATUSES = ["pending", "running", "done", "failed"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
 /** `agent_steps.kind` — mirrors `AgentStepKind`. Served by the run-history
  *  detail endpoint (Phase E, 1c). */
 export const AGENT_STEP_KINDS = ["model", "tool"] as const;

@@ -1265,6 +1265,28 @@ class AgentRunDetail(AgentRunOut):
     steps: list[AgentStepOut]
 
 
+class SweepStatus(BaseModel):
+    """`GET` / `POST /api/agent/sweep` — the newest sweep task and today's
+    budget (026 S6). The task is the trigger's half; its run, once the worker
+    has started one, is in run history under `run_id`.
+
+    `task_status` is null when no sweep has ever been requested. A `pending`
+    task the worker has not claimed reads the same whether the worker is slow
+    or not running at all — the page says "waiting for the worker" either way.
+    """
+
+    task_id: int | None = None
+    task_status: TaskStatus | None = None
+    #: Why the task failed (`SweepFailed`, or a crash); null otherwise.
+    task_error: str | None = None
+    requested_at: datetime | None = None
+    updated_at: datetime | None = None
+    run_id: int | None = None
+    #: Paid attempts today, in flight included (`tasks.started_today`).
+    started_today: int
+    daily_limit: int
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Stored prep briefs (migration 0013)
 # ═══════════════════════════════════════════════════════════════════════════

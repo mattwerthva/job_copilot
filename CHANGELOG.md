@@ -42,6 +42,29 @@ Plan: [`requirements/phase_e_plan.md`](requirements/phase_e_plan.md)
   that admit job-related threads and match them to opportunities by employer
   domain, contact address, then contact name; a Mail page for triage (attach,
   pass, mark personal) and synced mail on the timeline.
+- **Worker resilience.** The worker survives a database outage (back off,
+  resume) instead of exiting; failed attempts count against the daily
+  extraction cap; `make dev` writes logs to `logs/<run>/`.
+  Plan: [`mail_direction_fix.md`](requirements/mail_direction_fix.md) P1.
+- **Mail has a direction.** "Days quiet" counts only from the employer's side;
+  the agent sees whose turn it is (`ball_in_court`). Scheduler addresses are
+  never learned as a person's.
+  Plan: [`mail_direction_fix.md`](requirements/mail_direction_fix.md) P2–P5.
+- **Merge a duplicate opportunity** into the keeper, with a dry-run preview;
+  nothing attached is lost.
+  Plan: [`opportunity_merge.md`](requirements/opportunity_merge.md).
+- **Agent reads a stage in one call, and reads mail.** `review_pipeline`,
+  `list_emails` / `get_email`, email evidence on suggestions, a stale-mail
+  flag, and a "Status brief" button.
+  Plan: [`026_sweep_and_status_brief.md`](requirements/026_sweep_and_status_brief.md).
+- **The pipeline sweep.** An unattended agent run as a worker task: rules pick
+  the quiet roles, the model files suggestions through the gate. Triggered by
+  "Run sweep" or `make sweep` on cron; 3 runs/day.
+  Plan: [`026_sweep_and_status_brief.md`](requirements/026_sweep_and_status_brief.md).
+- **Gmail drafts are not stored (migration `0017`).** First step of
+  draft → send. Plan: [`027_draft_send.md`](requirements/027_draft_send.md).
+- **Housekeeping.** Frontend mock fallbacks and build-scaffolding comments
+  removed; `LICENSE` drops "confidential".
 - **Stage rename (migration 0014).** `applying` → `applied`, `applied` →
   `screening`. **Reading older material:** in docs, commit messages and the
   Phase C/D eval sheets from before 2026-10-15, `applied` means today's

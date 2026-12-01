@@ -147,4 +147,8 @@ and the per-phase build plans.
   commit here *after the maintainer approves the drafted message*, and never push.
   Don't restate the rule in this file; one source of truth, same reason migrations
   beat editing `schema.sql`.
+- **CHANGELOG travels with the change.** A `feat`/`fix` commit, or one that adds a
+  migration, adds its own bullet under "Unreleased" in `CHANGELOG.md` in the same
+  commit. Batching it into a later docs pass is how the published changelog fell a
+  month and 18 commits behind (caught up 2026-12-01).
 - **Keep changes focused** — this is a real app grown incrementally, not a monolith rewrite.

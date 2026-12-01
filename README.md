@@ -19,13 +19,14 @@ LLM, the agent) goes through one service layer.
 
 | | |
 |---|---|
-| **Pipeline + tracker** | Funnel by stage, an opportunity grid, inline-editable detail pages, contacts, JD capture, and one timeline merging meetings, notes, mail and status changes. |
+| **Pipeline + tracker** | Funnel by stage, an opportunity grid, inline-editable detail pages, contacts, JD capture, and one timeline merging meetings, notes, mail and status changes. A duplicate opportunity merges into the keeper, with a dry-run preview of what moves. |
 | **Granola ingest** | Read-only sync of meetings, transcripts and typed notes. Folder names (`{company} - {contact}`) auto-match to opportunities or propose new ones. Human-owned columns are never overwritten by a re-sync. |
-| **Gmail ingest** | Read-only OAuth. Job-related threads are admitted by rules, matched to opportunities by domain and contact, and land in a triage queue (attach, pass, mark personal). |
+| **Gmail ingest** | Read-only OAuth. Job-related threads are admitted by rules, matched to opportunities by domain and contact, and land in a triage queue (attach, pass, mark personal). Mail has a direction: "days quiet" counts only from the employer's side, and stale sync is flagged. |
 | **Extract → approve** (Phase B) | The model reads notes and proposes field values (salary, work mode, JD URL, company blurb…), each with an evidence quote. Nothing is written until a person accepts it, field by field. |
 | **Prep brief** (Phase C) | A streamed (SSE) brief for one opportunity, built from every note and transcript behind a cached prompt prefix. Stored with a fingerprint of what it read. |
 | **Corpus chat** (Phase C) | Ask across the whole pipeline. Per question: send the full scoped context, or retrieve the top-k chunks (Voyage embeddings in pgvector). |
-| **Agent** (Phase E) | A hand-written tool-use loop over read tools (list → detail → search) plus two write tools that only file **proposals and suggestions** for a person to accept. Iteration cap, per-run tool allowlist, every step traced and replayable. |
+| **Agent** (Phase E) | A hand-written tool-use loop over read tools (list → detail → search, a whole stage in one `review_pipeline` call, and the role's mail) plus two write tools that only file **proposals and suggestions** for a person to accept, with evidence quoted from a note or an email. Iteration cap, per-run tool allowlist, every step traced and replayable. |
+| **Pipeline sweep** (Phase E) | The agent run with nobody watching: code picks the roles that have gone quiet by a per-stage rule, and the model decides what is owed and files suggestions. It runs as a worker task from a "Run sweep" button or `make sweep` on cron, capped at 3 runs a day, and refuses on stale mail. |
 | **Background worker** | A Postgres-backed task table and a polling worker for embedding, extraction and mail sync. Tasks are derived from data state, retried with backoff, and capped by a daily spend limit. |
 
 ## Measured, not assumed
@@ -41,6 +42,8 @@ them.
 | Retrieval recall · 2026-09-03 | **92% @5** on a fixed question set; `@10` bought nothing, so `k=5` |
 | Retrieval vs. full context · 2026-09-03 | **85% less context, but higher cost** ($8.91 vs $8.61): unique prefixes defeat prompt caching. It **halves time to first token** (12.4s vs 26.1s). Groundedness is a wash (0.73 vs 0.74) |
 | Agent vs. one-shot brief, same opportunity · 2026-10-15 | agent $0.27 / 7 calls / 42s from summaries; brief $0.42 / 1 call / 53s from every transcript. Both useful, with different emphasis |
+| Status brief, per-role reads vs. one batch read · 2026-11-30 | hit the 10-call cap at 108s / ~$0.42; with `review_pipeline`, **6 calls / 81s / ~$0.33**, 4 reads instead of 21 |
+| First unattended sweep · 2026-11-30 | 8 rule-picked roles, 7 calls / 82s / ~$0.46; 5 follow-ups filed (4 citing email), all 5 judged right on review |
 
 The eval harness (`backend/evals/`) existed before retrieval did, so the
 baseline was recorded before there was anything to compare it with. Results
@@ -152,7 +155,7 @@ Verify: `curl http://localhost:8002/api/health`
 ## Tests
 
 ```bash
-cd backend && uv run pytest                                # ~560 tests
+cd backend && uv run pytest                                # ~630 tests
 cd backend && uv run ruff check && uv run ruff format --check
 cd frontend && npm run build                               # tsc + vite
 ```
@@ -226,6 +229,7 @@ backend/app/
     brief.py chat.py  streamed brief and corpus chat (SSE, cached prefixes)
     chunking.py embeddings.py retrieval.py   the RAG arm, behind a Retriever seam
     agent.py agent_tools.py suggestions.py   the tool loop, its tools, its write target
+    ledger.py pipeline_review.py sweep.py    per-role quiet/direction, the batch read, the sweep
     tasks.py          the task table the worker drains
     granola.py gmail_sync.py mail_rules.py   ingest and matching
   worker.py           polling worker: derives due tasks from data state
@@ -250,6 +254,7 @@ requirements/         ROADMAP, per-phase plans, decision records
 | why the phases are in this order | [`requirements/next_steps.md`](requirements/next_steps.md) |
 | how a note becomes chunks and proposals | [`requirements/processing_pipeline.md`](requirements/processing_pipeline.md) |
 | the agent's tool set | [`requirements/agent_goals_and_tools.md`](requirements/agent_goals_and_tools.md) |
+| the sweep and the status brief | [`requirements/026_sweep_and_status_brief.md`](requirements/026_sweep_and_status_brief.md) |
 | Granola sync behaviour and limits | [`requirements/granola_integration.md`](requirements/granola_integration.md) |
 | the original product spec | [`requirements/PRD.md`](requirements/PRD.md) |
 

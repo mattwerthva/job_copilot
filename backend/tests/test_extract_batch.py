@@ -124,7 +124,7 @@ def test_batch_request_carries_the_same_schema_the_sync_path_sends() -> None:
 
 def test_effort_is_omitted_when_unset_rather_than_sent_empty() -> None:
     """claude-haiku-4-5 rejects `output_config.effort` outright, and it is one
-    of the models `phase_b_model_cost.md` §6 says to benchmark."""
+    of the models `006_phase_b_model_cost.md` §6 says to benchmark."""
     seen: list = []
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(

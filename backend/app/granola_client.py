@@ -12,7 +12,7 @@ Base URL: `settings.granola_base_url` (default https://public-api.granola.ai/v1)
 There is no write path in this file and there never will be — Granola's public
 API is read-only and writing back is an explicit non-goal (PRD §1).
 
-CONTRACT CORRECTION (authorized, see requirements/spike_findings_granola.md):
+CONTRACT CORRECTION (authorized, see requirements/001_spike_findings_granola.md):
 the frozen docstrings above named the wrong resource/params. The live probe
 (SPIKE-1/SPIKE-2) proved:
   * The resource is "notes", not "documents" — `GET /notes` (list),
@@ -23,7 +23,7 @@ the frozen docstrings above named the wrong resource/params. The live probe
     boundary) (NOT `since` — silently ignored).
   * Pagination envelope: `{"notes": [...], "hasMore": <bool>, "cursor": <str|null>}`
     — `cursor` is an opaque token, round-tripped via `?cursor=<token>`.
-Re-probed 2026-08-15 (see the banner in spike_findings_granola.md):
+Re-probed 2026-08-15 (see the banner in 001_spike_findings_granola.md):
   * Transcripts ARE exposed — the spike's `/notes/{id}/transcript` → 404 was
     wrong. `?include=transcript` embeds them inline with no extra request.
   * `/notes/{id}/transcript` pages at 50 segments behind the same

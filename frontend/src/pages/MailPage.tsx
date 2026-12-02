@@ -1,5 +1,5 @@
 // Mail — Gmail sync status and the triage list (ingest I3b,
-// `requirements/email_calendar_plan.md` D3).
+// `requirements/016_email_calendar_plan.md` D3).
 //
 // Most synced mail never appears here: the rules attach it to an opportunity
 // and it shows on that opportunity's timeline. This page is for what they

@@ -42,7 +42,7 @@ Phase C's category D runs (2026-09-03) show the same failure in both arms:
   'open' is my inference from the last note in each thread"*
 
 Category D was designed to catch exactly this ("this class of question needs a
-tool call" — `phase_c_plan.md` §3). It caught something narrower first: **the
+tool call" — `007_phase_c_plan.md` §3). It caught something narrower first: **the
 questions were not answerable at all, because the structured data was never in
 the context.** That has to be fixed before D can say anything about tools.
 
@@ -155,7 +155,7 @@ the ledger alone is enough.
 `build_context` is shared by the stuff arm and the retrieval arm, and the
 LangChain arm changes only the retriever, so all three pick it up by
 construction. D already re-runs every arm because the corpus moved
-(`phase_d_baseline.md`), so this does not break a join that still exists.
+(`009_phase_d_baseline.md`), so this does not break a join that still exists.
 
 Landing it *after* Commit 5 would mean D's category-D numbers describe a context
 known to be missing the data — measured, then immediately obsolete.
@@ -254,7 +254,7 @@ retrieval layer changes.
 - **Part 1 removes most of the pain for this question class** at a fraction of
   the work. What remains — filter then search — is real but not urgent at 9 open
   roles.
-- **The sequencing already recorded holds** (`next_steps.md` §5 item 8,
+- **The sequencing already recorded holds** (`strategy.md` §5 item 8,
   `TODO_features.md` stale-state sweep): tool use raw first, then its framework
   pass, after the retriever's framework pass is finished.
 

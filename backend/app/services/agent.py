@@ -3,7 +3,7 @@
 The first place in this app where the MODEL decides what happens next. Phase B
 and C made one call and took back text or fields; here the model is handed a
 menu of tools and a loop, and each turn it either asks for tools or says it is
-done. Design: `requirements/phase_e_plan.md` Commit 1.
+done. Design: `requirements/012_phase_e_plan.md` Commit 1.
 
 ── the loop, and the four rules that make it valid ──────────────────────────
     for each iteration up to the cap:
@@ -305,7 +305,7 @@ def get_run(run_id: int) -> AgentRunDetail | None:
 #: The last call of a run is made with tools switched off, so a run that hits
 #: the cap still ends with an answer from what it read. Measured reason: run 3
 #: filed five suggestions, used its eighth and last call on a retry, and ended
-#: with no answer at all (`requirements/phase_e_plan.md`, Commit 2).
+#: with no answer at all (`requirements/012_phase_e_plan.md`, Commit 2).
 #:
 #: The cost: changing `tool_choice` invalidates the cached MESSAGE blocks (tools
 #: and system stay cached), so that one call re-writes the conversation to the

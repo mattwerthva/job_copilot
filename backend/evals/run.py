@@ -3,7 +3,7 @@
     uv run python -m evals.run --arm stuff            # the control
     uv run python -m evals.run --arm stuff --dry-run  # cost first, no API calls
 
-WHY THIS EXISTS BEFORE RETRIEVAL DOES (`phase_c_plan.md` Commit 4). Running the
+WHY THIS EXISTS BEFORE RETRIEVAL DOES (`007_phase_c_plan.md` Commit 4). Running the
 baseline while there is only ONE arm means the control numbers get recorded
 without knowing what they will be compared against, and "quality was defined
 before results" stays true rather than becoming a claim. It also means that if
@@ -307,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
         # in the direction that talks you out of running the control group,
         # which is the one thing this phase cannot skip.
         #
-        # This is the same fact as `phase_c_plan.md` §1: retrieval's real
+        # This is the same fact as `007_phase_c_plan.md` §1: retrieval's real
         # competitor is prompt caching, not naive stuffing. Here it shows up
         # inside the harness's own cost model.
         by_scope: dict[tuple, list] = {}

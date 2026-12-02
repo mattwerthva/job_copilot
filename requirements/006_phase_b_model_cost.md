@@ -1,7 +1,7 @@
 # Phase B — model choice and cost analysis
 
 **Purpose:** the full working behind the model recommendation in
-[`phase_b_plan.md`](./phase_b_plan.md) §"Model choice, and the cost of the whole
+[`005_phase_b_plan.md`](./005_phase_b_plan.md) §"Model choice, and the cost of the whole
 thing". That section states the conclusion; this one shows the arithmetic, names
 every assumption, and marks which ones are measured and which are guesses.
 
@@ -22,7 +22,7 @@ any figure here as current.
 ## 1. The workload
 
 Phase B makes **one extraction call per note**, over the corpus measured in
-`phase_b_plan.md` §0.
+`005_phase_b_plan.md` §0.
 
 | quantity | value | source |
 |---|---|---|
@@ -49,7 +49,7 @@ instructions and the output schema. At ~1K tokens apiece that is ~80K on top:
 ```
 
 Per-call overhead is invisible in a corpus measurement and is a fifth of the
-input bill. The original estimate in `phase_b_plan.md` omitted it.
+input bill. The original estimate in `005_phase_b_plan.md` omitted it.
 
 ### Output depends on a setting, not just the task
 
@@ -141,7 +141,7 @@ more than dropping two model tiers would.
 
 ## 5. Recommendation: keep `claude-opus-5`
 
-The conclusion in `phase_b_plan.md` stands. The reasoning behind it changes.
+The conclusion in `005_phase_b_plan.md` stands. The reasoning behind it changes.
 
 ### The lifetime figure, not the per-pass figure
 
@@ -160,7 +160,7 @@ effort spent optimising it is worth more than the saving.
 ### What is actually scarce
 
 Review attention. Every wrong proposal costs a rejection, and a reviewer who
-stops reading is the precise failure mode `phase_b_plan.md` §Commit 2 is built
+stops reading is the precise failure mode `005_phase_b_plan.md` §Commit 2 is built
 to avoid — it is why proposals are per-field rather than per-note, and why a
 rejected value is never re-proposed.
 
@@ -185,7 +185,7 @@ measurement rather than an argument.
 ## 6. How to settle it on evidence
 
 The mechanism already exists. `field_proposals` stamps `model` and
-`prompt_version` on every row (`phase_b_plan.md` §Commit 2), so the comparison
+`prompt_version` on every row (`005_phase_b_plan.md` §Commit 2), so the comparison
 is a query, not an experiment to design:
 
 1. Run a sample of notes — 10–15 is enough to see a gap — through Opus 5,

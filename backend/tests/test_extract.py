@@ -131,7 +131,7 @@ def test_typed_notes_sit_between_summary_and_transcript_each_labelled() -> None:
 
 
 def test_a_url_only_in_the_typed_notes_produces_a_jd_url() -> None:
-    """THE HOLE THIS SECTION CLOSES (`processing_pipeline.md` §2). Pasted links
+    """THE HOLE THIS SECTION CLOSES (`013_processing_pipeline.md` §2). Pasted links
     live in `body`; a source text without it rejects a correct quote as
     NO_EVIDENCE, and the URL never reaches `opportunities`."""
     url = "https://boards.example/acme/jobs/4417"
@@ -259,7 +259,7 @@ def test_effort_is_sent_explicitly_because_the_default_is_not_free(
 ) -> None:
     """On claude-opus-5 an omitted `thinking` runs adaptive at `high` effort,
     and thinking bills as output — so leaving it to the default is an unbounded
-    output bill. See `requirements/phase_b_model_cost.md` §3."""
+    output bill. See `requirements/006_phase_b_model_cost.md` §3."""
     fake = Settings(anthropic_api_key="", anthropic_model="claude-opus-5", extraction_effort="low")
     monkeypatch.setattr(anthropic_client, "get_settings", lambda: fake)
     monkeypatch.setattr(extract, "get_settings", lambda: fake)
@@ -276,7 +276,7 @@ def test_an_empty_effort_omits_the_parameter_for_models_that_reject_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`claude-haiku-4-5` rejects `output_config.effort` outright, and it is one
-    of the models `phase_b_model_cost.md` §6 says to benchmark. Sending an empty
+    of the models `006_phase_b_model_cost.md` §6 says to benchmark. Sending an empty
     `output_config` instead of omitting it would 400 that whole arm."""
     fake = Settings(anthropic_api_key="", anthropic_model="claude-haiku-4-5", extraction_effort="")
     monkeypatch.setattr(anthropic_client, "get_settings", lambda: fake)

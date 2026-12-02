@@ -1,6 +1,6 @@
 """LLM extraction — read a note, PROPOSE field values, never write.
 
-The loop this sits at the head of (requirements/phase_b_plan.md §3):
+The loop this sits at the head of (requirements/005_phase_b_plan.md §3):
 
     a synced note  ->  extract candidate field values  (LLM, structured output)
                    ->  store as PROPOSALS, never as writes   (Commit 2)
@@ -116,7 +116,7 @@ def build_source_text(note: dict) -> str:
 
     All three, not just the transcript: Granola REWRITES what you type into its
     summary, so a fact can be stated cleanly in the summary and only obliquely
-    in the raw transcript (`next_steps.md` §4c — extraction, not template
+    in the raw transcript (`strategy.md` §4c — extraction, not template
     parsing). A quote from any one is real evidence.
 
     `body` (what the candidate typed or pasted) sits between the other two,
@@ -124,7 +124,7 @@ def build_source_text(note: dict) -> str:
     `brief._render_notes` — a rewrite, typed text and speech are three kinds of
     evidence, and a reader that cannot tell them apart cannot weigh them. It is
     where pasted links and job descriptions live: without it a correct quote of
-    a URL fails the evidence check (`processing_pipeline.md` §2).
+    a URL fails the evidence check (`013_processing_pipeline.md` §2).
 
     The labels are part of the haystack, so a quote may straddle one. Harmless:
     a label is our text, not a fact, and no field value can be built from it.

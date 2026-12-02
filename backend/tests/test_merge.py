@@ -1,5 +1,5 @@
 """Tests for `services.opportunities.merge_opportunity` and its endpoint —
-`requirements/opportunity_merge.md` §3, step M1.
+`requirements/018_opportunity_merge.md` §3, step M1.
 
 Child rows are inserted with raw SQL rather than through their services: what
 is under test is where each row ends up, and a fixture that runs extraction or

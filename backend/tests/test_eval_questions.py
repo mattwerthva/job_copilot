@@ -8,12 +8,12 @@ from evals import questions
 
 
 def test_example_set_loads_and_has_the_agreed_shape() -> None:
-    """Counts were fixed in `phase_c_plan.md` §3 BEFORE anything was built.
+    """Counts were fixed in `007_phase_c_plan.md` §3 BEFORE anything was built.
 
     A question set that grows to fit whichever arm is winning is not a test, so
     the agreed distribution is asserted rather than left to drift.
 
-    D-05 was added on 2026-09-16 (`requirements/pipeline_ledger.md`). It is a
+    D-05 was added on 2026-09-16 (`requirements/011_pipeline_ledger.md`). It is a
     category D question, so the scored headline set is unchanged at 16.
     """
     qs = questions.load(questions.EXAMPLE_PATH)
@@ -42,7 +42,7 @@ def test_structured_questions_are_excluded_from_the_headline() -> None:
 
 def test_the_committed_set_uses_the_fictional_cast_only() -> None:
     """This repo is shared. The committed file carries the SHAPE; the real
-    values live in the gitignored local file (`phase_c_plan.md` §3)."""
+    values live in the gitignored local file (`007_phase_c_plan.md` §3)."""
     allowed = {"Acme", "Globex", "Initech", "Northwind", "Contoso", "Helix Systems"}
     for q in questions.load(questions.EXAMPLE_PATH):
         for name in q.scope_opportunity_names:

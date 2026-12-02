@@ -215,7 +215,7 @@ the brain dump, lightly organized):
 
 *`no_response` and `negotiating` swapped sides on 2026-09-16: stalled is not
 finished, and `negotiating` had never held a row — see
-[`no_response_column.md`](./no_response_column.md).*
+[`010_no_response_column.md`](./010_no_response_column.md).*
 
 - Funnel bar across the top shows counts per pipeline status (+ a collapsed "other" bucket for terminal/parked).
 - Grid default: all opportunities **except** terminal/parked.
@@ -369,7 +369,7 @@ Cloned from `react_boiler`, matching the sibling POCs.
    (`/notes/{id}/transcript` → 404) and that conclusion was **wrong** — it returns
    200, and `?include=transcript` embeds them inline. `notes.transcript` sat empty
    for weeks because of it. See the SUPERSEDED banner in
-   `spike_findings_granola.md`. *Lesson: a negative API finding deserves a re-probe
+   `001_spike_findings_granola.md`. *Lesson: a negative API finding deserves a re-probe
    before it becomes a design constraint.*
 2. ✅ **[SPIKE-2] — RESOLVED (2026-08-07), one correction 2026-08-15.** Endpoints,
    `page_size`, `updated_after`, and the `{hasMore, cursor}` envelope all confirmed.
@@ -442,8 +442,8 @@ one is *how to run it*. Deliberately not duplicated.
 *Amends §4 (`notes`), §8 (Granola integration), §10 (Phase 2), §11 (spikes).*
 
 Four defects and two missed capabilities, found while chasing "Sync now only
-finds one note at a time". Full diagnosis in `requirements/granola_sync_fix.md`;
-corrected API facts in `requirements/spike_findings_granola.md`.
+finds one note at a time". Full diagnosis in `requirements/002_granola_sync_fix.md`;
+corrected API facts in `requirements/001_spike_findings_granola.md`.
 
 **The cursor was measured on the wrong clock.** `sync_state.last_synced_at` was
 set from local wall-clock at run start and compared against Granola's

@@ -44,6 +44,6 @@ backups/
 # `make dev` logs — request paths, email ids, error text from real data.
 logs/
 
-# Phase C: the real question set names real companies (phase_c_plan.md §3)
+# Phase C: the real question set names real companies (007_phase_c_plan.md §3)
 backend/evals/questions.local.json
 backend/evals/results/

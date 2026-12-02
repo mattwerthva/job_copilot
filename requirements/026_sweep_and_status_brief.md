@@ -1,8 +1,8 @@
 # 026 — the pipeline sweep and the status brief
 
 **Phase E, Commit 3 (plus 2.5's role in it).** The first numbered feature doc:
-new feature and phase docs are `NNN_slug.md`, numbered on from the 25
-unnumbered docs that preceded this one. Existing docs keep their names.
+new feature and phase docs are `NNN_slug.md`. The older docs were numbered
+`001`–`018` on 2026-12-01; see [`README.md`](./README.md).
 
 ## Resume here
 
@@ -57,8 +57,8 @@ brief can be re-read later with its date; staleness is visible, not hidden.
 
 | | |
 |---|---|
-| the sweep as planned | [`phase_e_plan.md`](./phase_e_plan.md) Commit 3, and Commit 2.5 (summaries) |
-| whose turn it is | [`mail_direction_fix.md`](./mail_direction_fix.md) P3, P3b |
+| the sweep as planned | [`012_phase_e_plan.md`](./012_phase_e_plan.md) Commit 3, and Commit 2.5 (summaries) |
+| whose turn it is | [`017_mail_direction_fix.md`](./017_mail_direction_fix.md) P3, P3b |
 | the ledger SQL | `backend/app/services/ledger.py` |
 | the tools and the gate | `backend/app/services/agent_tools.py`, `suggestions.py`, `agent.py` |
 
@@ -93,7 +93,7 @@ S1 turns each of these into a decision recorded here.
 
 Prompt: a table of every `interviewing` role — where it stands, next steps,
 actions owed, and whether a follow-up or a status change is due. Prices as in
-`phase_e_plan.md` § Measurement.
+`012_phase_e_plan.md` § Measurement.
 
 | | |
 |---|---|
@@ -118,7 +118,7 @@ the cap (10) stay.
 
 Candidate selection is a **workflow**, not a judgement: SQL picks the
 opportunities that meet a rule, then the model reads them and decides what,
-if anything, to file. That is the test from `phase_e_plan.md` §0 — whether a
+if anything, to file. That is the test from `012_phase_e_plan.md` §0 — whether a
 role is quiet does not depend on reading anything; whether a follow-up is
 really owed does.
 
@@ -341,7 +341,7 @@ the allowlist. Same model, same cap, same prices.
   absent one (`api.ts` mirrors it), and the suggestion card says "email N".
 - **`list_emails(opportunity_id)`** — the index rung: `email_id`, date,
   `direction` (`out` = Gmail's `SENT` label, the ledger's rule), counterpart
-  (recipients for sent mail, sender otherwise — `mail_direction_fix.md` P4),
+  (recipients for sent mail, sender otherwise — `017_mail_direction_fix.md` P4),
   subject, `body_chars`. No bodies. Capped at 50 with `count` / `truncated`;
   measured today, the busiest opportunity has 43 emails, the 90th percentile 15.
 - **`get_email(email_id, offset)`** — the detail rung: the body in

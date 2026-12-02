@@ -1,16 +1,16 @@
 # Agent goals → tools — working backwards from the questions
 
 **Status: folded in, 2026-10-14.** Written as a proposal alongside an
-in-progress Phase E session, then folded into `phase_e_plan.md` (Commits 1, 0d,
+in-progress Phase E session, then folded into `012_phase_e_plan.md` (Commits 1, 0d,
 2, 2.5, 3, 3b and Phase F) and `ROADMAP.md`. Those are now authoritative; this
 doc keeps the reasoning. One change on folding: `get_profile` takes no
-`doc=resume|skills` argument and returns an index instead (`phase_e_plan.md`
+`doc=resume|skills` argument and returns an index instead (`012_phase_e_plan.md`
 Commit 1).
 
 Raw ideas: [`TODO_features.md`](./TODO_features.md), which absorbed the original `questions_tasks_for_agents.md` (2026-11-25).
 
 The question this answers: **what are agents in this app *for*?** The tool set
-should follow from that. `phase_e_plan.md` picked its three tools to suit one
+should follow from that. `012_phase_e_plan.md` picked its three tools to suit one
 task ("top opportunities this week"). This doc starts from all the goals and
 works out the tools they share.
 
@@ -18,7 +18,7 @@ works out the tools they share.
 
 ## 1. Sort the goals by shape first
 
-Not every goal needs an agent. `phase_e_plan.md` §0 has the test: **does the
+Not every goal needs an agent. `012_phase_e_plan.md` §0 has the test: **does the
 next step depend on reading the last result?** If it doesn't, code decides the
 path, and it's a query or a workflow.
 
@@ -26,14 +26,14 @@ path, and it's a query or a workflow.
 |---|---|---|
 | Which opportunities need a follow-up (quiet 1–2 weeks)? | **query** | A `WHERE` clause on last activity, status and contact. No LLM needed. It becomes a *tool* that agents call |
 | Summarize an opportunity's status/history when something changes | **workflow**, event-triggered | Fixed steps: load → one LLM call → store. Runs on the 0c worker after extraction |
-| Which JDs match my goals? (per JD) | **workflow** | One structured call per JD against the profile docs. No ground truth (`possible_app_flow.md` #7) |
+| Which JDs match my goals? (per JD) | **workflow** | One structured call per JD against the profile docs. No ground truth |
 | Tailor a resume / cover letter to a JD | **workflow** | JD + resume → draft. A draft written to Drive is an outward-facing side effect, so it needs its own gate (same reason email drafts are parked) |
 | Ingest emails and associate them with opportunities | **ingest pipeline** | A new writer, with the LLM used only for matching. Its own phase |
 | **What should I do this week?** | **agent** | It has to see the ledger before it knows which opportunities to open, and read those before it knows what to propose |
 | **Prep me for the next interview with X** | **agent** | Which earlier rounds, which interviewer, and which JD gaps matter all depend on what the first reads turn up |
 | **What skills should I focus on, given the roles?** | **agent → multi-agent** | Read every open JD (long), extract requirements, compare against the skills doc. A natural fit for map/reduce with sub-agents (§4) |
 | **Keep my pipeline tidy without being asked** | **autonomous agent** | A scheduled run that picks its own targets and leaves suggestions. This is Commit 3 |
-| Find new matching postings, recommend, apply | **agent**, parked | A new ingest source, bot-blocked boards, no ground truth. `phase_e_plan.md` already parks it |
+| Find new matching postings, recommend, apply | **agent**, parked | A new ingest source, bot-blocked boards, no ground truth. `012_phase_e_plan.md` already parks it |
 
 Two corrections to the mental model:
 
@@ -133,7 +133,7 @@ Design rules that go with it:
 
 ## 3. The gap: write tools have nowhere to put a suggestion
 
-`phase_e_plan.md` Commit 2 gives the agent `propose_field_change`, and Commit 3
+`012_phase_e_plan.md` Commit 2 gives the agent `propose_field_change`, and Commit 3
 "files proposals". But `ExtractableField` deliberately excludes `status`
 (`enums.py`: *"a pipeline decision, not a fact. The human owns it."*). So the
 things the sweep is *for* have no home: "follow up with Sam Ortiz", "this has
@@ -198,7 +198,7 @@ Why it earns its place:
   `updated_at` + last status change). The summary is owed when the fingerprint
   moves. That's the 0c pattern: a `summarize_opportunity` task kind the worker
   derives, bounded by a daily ceiling like extraction. It also answers
-  `possible_app_flow.md` #9 (persist and refresh the brief).
+  how the brief is persisted and refreshed.
 - **It's a workflow, not an agent.** Load → one structured call → insert.
 
 Shape: `id, opportunity_id, created_at, input_fingerprint, model,

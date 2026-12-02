@@ -4,7 +4,7 @@ Revision ID: 0015
 Revises: 0014
 Create Date: 2026-10-15
 
-Phase E Commit 2 (`requirements/phase_e_plan.md`). The agent gets two write
+Phase E Commit 2 (`requirements/012_phase_e_plan.md`). The agent gets two write
 tools, and neither writes pipeline state. Each writes a row a human decides on.
 
 ── field_proposals.agent_run_id ─────────────────────────────────────────────

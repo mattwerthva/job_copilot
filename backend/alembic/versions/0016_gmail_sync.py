@@ -4,7 +4,7 @@ Revision ID: 0016
 Revises: 0015
 Create Date: 2026-10-22
 
-Ingest I3 (`requirements/email_calendar_plan.md` D2, D3, D5).
+Ingest I3 (`requirements/016_email_calendar_plan.md` D2, D3, D5).
 
 ── emails: thin records, then a body after a match ──────────────────────────
 A synced message is first stored THIN: the headers matching and threading

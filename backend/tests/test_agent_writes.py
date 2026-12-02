@@ -219,7 +219,7 @@ def _email(opp: int, labels: list[str]) -> None:
 
 
 def test_a_follow_up_re_arms_on_the_employers_side_only() -> None:
-    """`mail_direction_fix.md` P3b: mark "follow up" done, send it, and the
+    """`017_mail_direction_fix.md` P3b: mark "follow up" done, send it, and the
     sent message itself must not be the news that files it again."""
     opp, _ = _acme()
     _, filed = _write("suggest_action", _follow_up(opp))

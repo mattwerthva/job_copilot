@@ -4,11 +4,11 @@
 closed the data gaps; this fills the columns that are still empty, using an LLM
 to read what has already been said and propose values a human accepts.
 
-**Strategy lives in [`next_steps.md`](./next_steps.md)** — §4 (why no queue
+**Strategy lives in [`strategy.md`](./strategy.md)** — §4 (why no queue
 yet), §4c (extract, don't parse templates), §5 (the phase order), §6 (build the
 mechanism before the abstraction). This file is the *how*. Decision history is
 [`PRD.md`](./PRD.md) §12; Phase A's build plan is
-[`phase_a_plan.md`](./phase_a_plan.md); the version history is
+[`004_phase_a_plan.md`](./004_phase_a_plan.md); the version history is
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 **Ships as `v0.4.0`.**
@@ -138,7 +138,7 @@ never push, draft the message to a file and wait for approval. Drafts go to
 
 ### The roadmap was re-sequenced, and Phase B got smaller
 
-Retrieval and chat moved **up**, into Phase C (`next_steps.md` §5). Two
+Retrieval and chat moved **up**, into Phase C (`strategy.md` §5). Two
 consequences for this file:
 
 - The **per-opportunity prep brief** is no longer a Phase B commit. It moved to
@@ -242,7 +242,7 @@ already learned that from folders), anything on `contacts`.
 
 ### Every proposal carries its evidence, and that replaces a confidence score
 
-`next_steps.md` lists "confidence/uncertainty representation" as an open
+`strategy.md` lists "confidence/uncertainty representation" as an open
 sub-decision. **The answer is a quote, not a number.**
 
 Each extracted field must come back with an `evidence` string: the span of the
@@ -272,7 +272,7 @@ them to audit a number whose scale nobody knows.
 ### Model choice, and the cost of the whole thing
 
 The full working — every assumption named, and a list of what to challenge — is
-[`phase_b_model_cost.md`](./phase_b_model_cost.md). The summary:
+[`006_phase_b_model_cost.md`](./006_phase_b_model_cost.md). The summary:
 
 Default to the current flagship (`claude-opus-5`). Cost of a full pass over all
 81 notes:
@@ -369,7 +369,7 @@ case, not the exception. Whole-note approval forces the human to reject four
 correct fields to avoid one bad one, and they will stop reading.
 
 ### Re-extraction: the `force_refresh` problem in a new costume
-`next_steps.md` flags this and it is the subtlest decision here. Rules:
+`strategy.md` flags this and it is the subtlest decision here. Rules:
 
 1. **Never re-propose a rejected value.** A rejected `(note, field, value)` is a
    decision. Re-offering it every run trains the human to stop reading, which is
@@ -396,7 +396,7 @@ Kept apart in the schema so neither drifts into the other:
 
 Uniqueness is per-NOTE and not per-opportunity **on purpose.** Collapsing
 pending proposals across the notes of one opportunity is *supersession*, and
-supersession is exactly what `next_steps.md` §7 parks for Phase C — it needs the
+supersession is exactly what `strategy.md` §7 parks for Phase C — it needs the
 assemble-an-opportunity's-full-history machinery the prep brief needs. Per-note
 data with per-opportunity uniqueness would be half-building the parked feature
 and calling it an index.
@@ -438,7 +438,7 @@ Decided rows are the human's, not the model's batch.
   trigger nothing in Commit 2 can create a proposal from the UI and the only way
   to verify it is hand-inserted rows. Commit 3's bulk pass then loops the thing
   that already exists rather than being a second code path. It is *not* the
-  per-opportunity extraction parked in `next_steps.md` §7 — same per-note call
+  per-opportunity extraction parked in `strategy.md` §7 — same per-note call
   Commit 1 built, only human-invoked
 - UI: a review panel on the opportunity detail page — field, current → proposed,
   the evidence quote, accept / reject; full width under the header, and rendering
@@ -452,7 +452,7 @@ Decided rows are the human's, not the model's batch.
 One real note (10.3K chars, an early-stage screen) at `claude-opus-5` /
 `effort: medium`: 5,756 input + 573 output tokens, **all six fields proposed,
 none dropped**, every one a fill against an empty column. Consistent with
-`phase_b_model_cost.md` §8's calibration and with the stage-tracks-yield
+`006_phase_b_model_cost.md` §8's calibration and with the stage-tracks-yield
 finding — this was an early note.
 
 Rejecting one field and re-extracting the same note confirmed rule 1
@@ -500,7 +500,7 @@ A one-shot run over the existing corpus is the whole point.
 - prints a summary: notes processed, proposals created, fields skipped and
   dropped — **each naming its field**, see the measured section
 - **back up first.** `alembic/env.py` dumps before migrations, but this run
-  creates hundreds of rows with no DDL. `next_steps.md` §4 already wants a
+  creates hundreds of rows with no DDL. `strategy.md` §4 already wants a
   data-growth backup trigger; this is the commit that needs it.
 
 ### The Batch API is a different surface, and one step is not shared
@@ -594,7 +594,7 @@ measuring this, once on `job_title` and once on the 85K note. Reviewing bulk
 output without the stage in view means "fixing" a prompt that is working, and it
 spends the reviewer attention Commit 2 is built to protect.
 
-Until a stage field exists (`next_steps.md` §7), sort the bulk review by
+Until a stage field exists (`strategy.md` §7), sort the bulk review by
 `occurred_at` within each opportunity and read it as a progression. The earliest
 notes should carry the field values; the latest should mostly be quiet.
 
@@ -685,7 +685,7 @@ folder; every figure in this section is deliberately nameless.
   opportunity in the rehearsal produced five `job_title` proposals, three
   `company_blurb` and two `salary`, each from a different conversation.
   Uniqueness is per-NOTE by design, so they coexist and accepting two is a
-  silent last-write-wins. This is the supersession case `next_steps.md` §7
+  silent last-write-wins. This is the supersession case `strategy.md` §7
   parks for Phase C, and the rehearsal has now produced it on real data.
 - **One of those blurb sets described two different organisations** — a staffing
   firm and the end client it placed the role at. Every quote was accurate; the
@@ -713,7 +713,7 @@ what.
 ## Already decided — do not re-litigate
 
 - **Extraction, not template parsing** — Granola rewrites what you type
-  (`next_steps.md` §4c)
+  (`strategy.md` §4c)
 - **Propose, never auto-write** — the third such feature; same shape as
   attach/dismiss and Phase A's folder proposals
 - **No queue or worker** — §4. Idempotent reprocessing and a processing-state
@@ -721,7 +721,7 @@ what.
 - **Retrieval is Phase C, not deferred indefinitely** — §3's triggers 1 and 3
   fire the moment chat exists, and §5 sequences the baseline before the retrieval
 - **The framework pass is Phase D** — same feature, one level of abstraction up
-  (`next_steps.md` §6). Structured output → tool use → agents, in that order
+  (`strategy.md` §6). Structured output → tool use → agents, in that order
 - **`voyageai` stays out** — that is the embedding dependency; embedding is
   Phase C
 
@@ -750,11 +750,11 @@ cd backend && uv run python -c "from app import dbsafety; print(dbsafety.dump('p
 ## Suggested prompt for the new session
 
 **Phase B is closed and tagged `v0.4.0`.** The next session PLANS Phase C — it
-writes `requirements/phase_c_plan.md` and does not build. Same shape as this
+writes `requirements/007_phase_c_plan.md` and does not build. Same shape as this
 file: what to build, in what order, what was rejected and why.
 
 ```
-Plan Phase C for job_copilot and write requirements/phase_c_plan.md. Do not
+Plan Phase C for job_copilot and write requirements/007_phase_c_plan.md. Do not
 build anything this session — the deliverable is the plan.
 
 WHERE THINGS STAND
@@ -767,11 +767,11 @@ So the structured columns are populated for the first time, which matters
 because Phase C's features read them.
 
 READ FIRST
-- requirements/next_steps.md §3 (when RAG becomes the right tool — note
+- requirements/strategy.md §3 (when RAG becomes the right tool — note
   trigger 2 is already retired), §5 (the phase sequence), §6 (build the
   mechanism before the abstraction), §7 (open decisions, incl. parked
   supersession)
-- requirements/phase_b_plan.md — especially Commit 3's measured sections.
+- requirements/005_phase_b_plan.md — especially Commit 3's measured sections.
   The useful part is not the extraction detail, it is how a phase plan is
   written here: decisions with their rejected alternatives, and figures
   that were measured rather than assumed.
@@ -781,7 +781,7 @@ READ FIRST
 - CHANGELOG.md v0.4.0 for the measured outcome.
 
 THE SEQUENCE, AND IT IS NOT NEGOTIABLE
-next_steps.md §5 items 4, 5, 6, in that order, ALL THREE. Do not compress
+strategy.md §5 items 4, 5, 6, in that order, ALL THREE. Do not compress
 or skip item 5 — that is an explicit decision (2026-09-02), not an
 oversight to optimise away.
 
@@ -821,7 +821,7 @@ DECIDE THESE EXPLICITLY IN THE PLAN
 
 CONSTRAINTS
 - Do not build. If a decision needs a fact, MEASURE it against the live
-  database and record the query, the way phase_b_plan.md §0 does.
+  database and record the query, the way 005_phase_b_plan.md §0 does.
 - No real company or human names in the plan or in commit messages — the
   repo is shared. Human names matter most.
 - Docs here are engineering decision records for maintainers. Anything

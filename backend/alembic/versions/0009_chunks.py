@@ -4,7 +4,7 @@ Revision ID: 0009
 Revises: 0008
 Create Date: 2026-09-03
 
-Phase C Commit 5 (`requirements/phase_c_plan.md`). `pgvector` has been installed
+Phase C Commit 5 (`requirements/007_phase_c_plan.md`). `pgvector` has been installed
 and unused since the baseline (`schema.sql:25`, "unused in MVP; the AI phase
 needs it"). This is the AI phase.
 
@@ -14,7 +14,7 @@ that model's output width must equal this column's. Changing the embedding model
 is therefore a NEW MIGRATION plus a full re-embed — never a config change.
 
 `embedding_model` and `embedding_version` are stored per row so "what still
-needs embedding?" is a query rather than a guess. That is `next_steps.md` §4's
+needs embedding?" is a query rather than a guess. That is `strategy.md` §4's
 processing-state column, and the identical lesson to `notes.extraction_version`:
 the gate cannot see our own pipeline changing, so version the pipeline.
 

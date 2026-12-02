@@ -30,7 +30,7 @@ same row by construction. See `services/extract.py` §Orchestration.
 
 BACK UP FIRST. `alembic/env.py` dumps before migrations, but this run creates
 hundreds of rows with no DDL, so nothing fires automatically — it is the commit
-`next_steps.md` §4 ("backups cover migrations, not the data that actually
+`strategy.md` §4 ("backups cover migrations, not the data that actually
 accrues") was written about:
 
     uv run python -c "from app import dbsafety; \\
@@ -62,7 +62,7 @@ from app.services import proposals as proposals_service
 #: come back in ANY order, so this — never position — is the join key.
 _CUSTOM_ID_PREFIX = "note-"
 
-#: Measured, not estimated: `phase_b_model_cost.md` §8 calibrated both figures
+#: Measured, not estimated: `006_phase_b_model_cost.md` §8 calibrated both figures
 #: against real `usage` on this corpus (chars/token came out at 3.20, not the
 #: assumed 4.00; per-call overhead at 1,589 tokens, not the assumed ~1,000 —
 #: the derived JSON Schema is 1,077 of it, and schemas tokenise badly).
@@ -411,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if not args.yes:
-        # This writes to the database holding the real pipeline. `next_steps.md`
+        # This writes to the database holding the real pipeline. `strategy.md`
         # §8 parks the dev/prod split and says why backup-before / restore-after
         # is adequate at this size — but only if the backup actually happened.
         answer = input("\nsubmit this batch? (did you back up first?) [y/N] ").strip().lower()

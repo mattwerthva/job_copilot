@@ -11,7 +11,7 @@ transcript, ~494K tokens measured. The alternatives were rejected for reasons
 worth keeping:
 
   * SUMMARIES ONLY (82K tokens) is cheaper and loses exactly the detail
-    `next_steps.md` §3 trigger 1 is about. Answering "who asked about Kafka"
+    `strategy.md` §3 trigger 1 is about. Answering "who asked about Kafka"
     from summaries is answering it from the wrong source.
   * ROUTE-BY-QUESTION is retrieval with a hand-written retriever — Phase C item
     6 built early, badly, and with no control group to measure it against.
@@ -140,7 +140,7 @@ def resolve(scope: ChatScope) -> ResolvedScope:
 # The STRUCTURED half of the corpus. Before this existed, corpus chat sent no
 # column from `opportunities` at all, and "which applied roles have gone quiet"
 # was answered by guessing status from note text — Phase C's category D runs
-# say so in both arms. Design and measurements: `requirements/pipeline_ledger.md`.
+# say so in both arms. Design and measurements: `requirements/011_pipeline_ledger.md`.
 #
 # ~3K tokens for the whole pipeline, so it rides in the cached prefix beside
 # the notes rather than behind a tool call.

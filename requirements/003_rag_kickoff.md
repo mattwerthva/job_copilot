@@ -2,7 +2,7 @@
 
 **Not a design.** Facts a design conversation needs, plus the questions worth
 deciding deliberately. Design decisions belong in the PRD (§10 Phase 4) once
-made. Sequencing lives in [`next_steps.md`](./next_steps.md), which supersedes
+made. Sequencing lives in [`strategy.md`](./strategy.md), which supersedes
 this file where they disagree.
 
 **Measured 2026-08-17** (fixture rows removed, corpus is all real).

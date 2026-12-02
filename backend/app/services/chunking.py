@@ -5,7 +5,7 @@ which is what lets the strategy be tuned against fixtures instead of against a
 bill.
 
 ── the obvious strategy is wrong, and the corpus says so ────────────────────
-`next_steps.md` §3 recommended turn-boundary splits: "the stored `Me:` /
+`strategy.md` §3 recommended turn-boundary splits: "the stored `Me:` /
 `Them:` format already gives natural boundaries". Measured against the real
 corpus on 2026-09-02, ONE CHUNK PER TURN FAILS IN BOTH DIRECTIONS AT ONCE:
 
@@ -32,7 +32,7 @@ check whether the retrieved chunk contains the QUESTION turn or only the answer.
 If only the answer, this number is too small.
 
 ── how we will know this was wrong ──────────────────────────────────────────
-Five checks, in `phase_c_plan.md` Commit 5. The one that makes a failure
+Five checks, in `007_phase_c_plan.md` Commit 5. The one that makes a failure
 attributable is recording NOTE-LEVEL and SPAN-LEVEL hits separately: the right
 note retrieved but not the chunk holding the answer means CHUNKING is wrong; no
 chunk from the right note at all means EMBEDDING or the query is. One number

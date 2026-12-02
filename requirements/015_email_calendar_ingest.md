@@ -1,15 +1,15 @@
 # Email and calendar ingest — read-only, before the sweep
 
 **Status: sequenced 2026-10-15; build plan decided 2026-10-20 in
-[`email_calendar_plan.md`](./email_calendar_plan.md).** Placed after Phase E
+[`016_email_calendar_plan.md`](./016_email_calendar_plan.md).** Placed after Phase E
 Commit 2 and before Commit 3 (`ROADMAP.md`). This doc records why it moved, what
 it covers, and the design questions with a leaning on each. Where the plan
 departs from a leaning here (§3.4 matching, §3.5 settled as its own table), the
 plan says why.
 
 Raw ideas: [`TODO_features.md`](./TODO_features.md), which absorbed the original `questions_tasks_for_agents.md` (2026-11-25).
-Earlier position: [`possible_app_flow.md`](./possible_app_flow.md) #10 (a new
-ingest source is its own phase; drafts need their own gate). The first half of
+Earlier position (an app-flow brainstorm, since removed): a new ingest
+source is its own phase, and drafts need their own gate. The first half of
 that is revised here; the second is unchanged.
 
 ---
@@ -51,7 +51,7 @@ agents through new read tools.
 
 **Out, unchanged:** drafting or sending email, creating calendar events. Writing
 something a human then sends is the first outward-facing side effect in this
-app and keeps its own gate (`possible_app_flow.md` #10). When it comes, a draft
+app and keeps its own gate (now [`027_draft_send.md`](./027_draft_send.md)). When it comes, a draft
 is a suggestion with a payload in Commit 2's `agent_suggestions` inbox; sending
 stays human.
 

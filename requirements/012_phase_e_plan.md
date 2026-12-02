@@ -5,11 +5,11 @@ we chose. Tool use inverts the control flow — the model decides *which* functi
 to call, with what arguments, and reads the result before deciding again. Phase B
 and C gave the model text and took back values; E gives it a menu and a loop.
 
-Sequence, unchanged from `next_steps.md` §5: structured output → tool use →
+Sequence, unchanged from `strategy.md` §5: structured output → tool use →
 agents. Phase D is deferred, not cancelled — see `ROADMAP.md` for its triggers.
 
 Prerequisites and the queue they need are in
-[`processing_pipeline.md`](./processing_pipeline.md). Read that first; the holes
+[`013_processing_pipeline.md`](./013_processing_pipeline.md). Read that first; the holes
 it records are why this phase has a step 0.
 
 ---
@@ -54,7 +54,7 @@ that way.
 ## Commit 0a — extraction can see the typed text, and has JD fields
 
 ### The decision
-Fix the two holes in `processing_pipeline.md` §2–§3 before anything else, because
+Fix the two holes in `013_processing_pipeline.md` §2–§3 before anything else, because
 every later step reads the fields they populate.
 
 ### Work
@@ -166,7 +166,7 @@ the prompt version moved.
 
 ## Commit 0c — per-unit functions, a task table, and a worker
 
-Design and rejected alternatives: `processing_pipeline.md` §7, revised
+Design and rejected alternatives: `013_processing_pipeline.md` §7, revised
 2026-10-06 in review — the worker derives its own tasks, the lease is set at
 claim time, and handlers carry per-kind policy over shared mechanics. Summary of
 work:
@@ -207,7 +207,7 @@ so each diff stays reviewable: **1a** the loop, tools, traces and SSE endpoint
 (exercised with `curl -N`); **1b** the UI that shows the tool calls.
 
 Revised 2026-10-14 from three coarse tools to the tiered set below — reasoning
-in [`agent_goals_and_tools.md`](./agent_goals_and_tools.md) §2. The coarse
+in [`014_agent_goals_and_tools.md`](./014_agent_goals_and_tools.md) §2. The coarse
 `get_opportunity` wrapped `timeline.get_opportunity_detail`, which returns every
 note body; a tool result is context the model re-reads on every later
 iteration, so a transcript returned at step 2 is paid for again at steps 3–8.
@@ -332,7 +332,7 @@ also the cheapest place to read a run's per-iteration cost curve.
 ## Commit 0d — rename the two pre-interview stages
 
 ### The decision
-Decided 2026-10-14 ([`agent_goals_and_tools.md`](./agent_goals_and_tools.md)
+Decided 2026-10-14 ([`014_agent_goals_and_tools.md`](./014_agent_goals_and_tools.md)
 §1). Lands **after Commit 1, before Commit 3**: the sweep's quiet rule is defined
 per stage. In an agent app status words are prompt text, and `applying` reads as
 "still drafting".
@@ -366,7 +366,7 @@ Two write tools, neither of which changes pipeline state.
 
 `suggest_action(opportunity_id, kind, title, rationale, evidence, payload?)`
 writes an `agent_suggestions` row — the agent-side twin of `field_proposals`.
-Added 2026-10-14 ([`agent_goals_and_tools.md`](./agent_goals_and_tools.md) §3):
+Added 2026-10-14 ([`014_agent_goals_and_tools.md`](./014_agent_goals_and_tools.md) §3):
 `ExtractableField` excludes `status` on purpose, so without it "follow up with
 the contact", "quiet 21 days, mark `no_response`?" and "prep for Thursday" have
 nowhere to go, and Commit 3 would be an extraction pass with extra steps.
@@ -389,7 +389,7 @@ because no tool it holds can. The human gate built in Phase B is the gate, reuse
 unchanged, and the proposal carries its evidence quote like any other.
 
 Deliberately **not** exposed: `embed_note`, `extract_note`. No judgement in
-either, and extraction spends money per call (`processing_pipeline.md` §9).
+either, and extraction spends money per call (`013_processing_pipeline.md` §9).
 
 ### As built (2026-10-15)
 
@@ -465,7 +465,7 @@ suggestions for the ones that do."* Prices as in § Measurement.
 ## Before Commit 3 — email and calendar ingest, read-only
 
 Sequenced here 2026-10-15; reasoning and design questions in
-[`email_calendar_ingest.md`](./email_calendar_ingest.md), and it gets its own
+[`015_email_calendar_ingest.md`](./015_email_calendar_ingest.md), and it gets its own
 build plan. The short version: `emails` holds 11 hand-entered rows and no note
 is future-dated, so the activity rule this phase's sweep is built on is
 notes-only in practice, and interview prep cannot know when the next interview
@@ -478,7 +478,7 @@ is. Read-only scopes; drafting and sending stay out.
 ### The decision
 An append-only `opportunity_summaries` table, a `summarize_opportunity` task kind
 the 0c worker derives, and a `get_summary(opportunity_id)` tool. Reasoning in
-[`agent_goals_and_tools.md`](./agent_goals_and_tools.md) §3b.
+[`014_agent_goals_and_tools.md`](./014_agent_goals_and_tools.md) §3b.
 
 - **A workflow, not an agent:** load → one structured call → insert.
 - **Staleness is derived, the 0c pattern:** each row stores an input fingerprint
@@ -569,7 +569,7 @@ tools, and compare. Not gated on Phase D: D is a *retrieval* framework pass and
 its deferral reasoning still holds, but that reasoning does not cover agents,
 which is where an orchestration framework makes its claims. Raw first, then the
 framework — so it starts once 3b exists. Reasoning in
-[`agent_goals_and_tools.md`](./agent_goals_and_tools.md) §4.
+[`014_agent_goals_and_tools.md`](./014_agent_goals_and_tools.md) §4.
 
 | LangGraph | built by hand in this phase |
 |---|---|
@@ -589,9 +589,9 @@ framework — so it starts once 3b exists. Reasoning in
   trigger. A hosted instance would also need a cloud database, and this one holds
   real pipeline data. If it happens it is a separate, separately-justified
   exercise — not a step in the agent phase.
-- **A broker.** `processing_pipeline.md` §7 records why Postgres is the queue and
+- **A broker.** `013_processing_pipeline.md` §7 records why Postgres is the queue and
   what would change that.
-- **Drafting or sending email** (`possible_app_flow.md` #10). *Writing drafts a
+- **Drafting or sending email** (now [`027_draft_send.md`](./027_draft_send.md)). *Writing drafts a
   human sends* is the first outward-facing side effect in this app — it needs
   its own gate discussion, not a bullet in someone else's plan. (Read-only
   email ingest moved into this phase on 2026-10-15, before Commit 3.)
@@ -607,7 +607,7 @@ framework — so it starts once 3b exists. Reasoning in
   held until Commit 3 has shown what an unattended run needs. Drafting only —
   sending is the outward-facing gate above.
 - **Match scoring and weekly digests as separate features**
-  (`possible_app_flow.md` #7, #9). Both are prompts over the three tools Commit 1
+  (backlog: [`TODO_features.md`](./TODO_features.md)). Both are prompts over the three tools Commit 1
   builds, so they are cheap *after* it and premature before. Note that "is this
   role worth my time" has no ground truth and so cannot be evaluated the way
   retrieval was — that is a reason to build it, use it, and trust it less, not a

@@ -2,9 +2,9 @@
 
 **Purpose:** a self-contained build plan for the three (plus one optional) commits
 that close the data gaps, so the extract-and-approve AI work in
-[`next_steps.md`](./next_steps.md) §5 Phase B has something to write into.
+[`strategy.md`](./strategy.md) §5 Phase B has something to write into.
 
-**Strategy and rationale live in [`next_steps.md`](./next_steps.md)** — especially
+**Strategy and rationale live in [`strategy.md`](./strategy.md)** — especially
 §4c (extract, don't parse templates) and §4d (one role per opportunity).
 This file is the *how*. Decision history is [`PRD.md`](./PRD.md) §12.
 
@@ -232,7 +232,7 @@ conventions warn against. Measure first.
 ## Already decided — do not re-litigate
 
 - **Extraction, not template parsing** — Granola rewrites what you type
-  (`next_steps.md` §4c)
+  (`strategy.md` §4c)
 - **One role per opportunity**; companies hold company-level facts (§4d)
 - **RAG deferred** — the working set fits in context; triggers are written down (§3)
 - **No queue/worker yet** — the useful part is idempotent reprocessing and a
@@ -265,8 +265,8 @@ cd backend && uv run python -c "from app import dbsafety; print(dbsafety.dump('p
 ```
 Building Phase A in job_copilot: the data plumbing before AI features.
 
-Read requirements/phase_a_plan.md first — it's the build plan, decided and
-measured. next_steps.md has the strategy behind it; CLAUDE.md has the stack,
+Read requirements/004_phase_a_plan.md first — it's the build plan, decided and
+measured. strategy.md has the strategy behind it; CLAUDE.md has the stack,
 invariants and the commit workflow.
 
 Start with Commit 1, the companies table. Re-measure the DB before you begin

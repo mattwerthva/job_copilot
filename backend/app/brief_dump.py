@@ -8,7 +8,7 @@ out. `--count` calls `messages.count_tokens`, which costs nothing and needs the
 API key; without it you get the measured-ratio estimate, which is good to about
 a percent on this corpus but is not what to quote in a decision.
 
-`phase_c_plan.md` §0 exists because `chars // 4` — the estimate this repo used
+`007_phase_c_plan.md` §0 exists because `chars // 4` — the estimate this repo used
 everywhere before Phase C — undercounts by ~25%. If a number matters, count it.
 """
 

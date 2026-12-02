@@ -1,6 +1,6 @@
 """Gmail sync: admit, store thin, route, and keep routing.
 
-Plan: `requirements/email_calendar_plan.md` D2, D3, D5. Two task kinds on the
+Plan: `requirements/016_email_calendar_plan.md` D2, D3, D5. Two task kinds on the
 worker, both derived:
 
   sync_gmail        SYNC_OWED — the last sync STARTED longer ago than the

@@ -5,7 +5,7 @@ Revises: 0010
 Create Date: 2026-10-06
 
 Phase E Commit 0c. Design and rejected alternatives in
-`requirements/processing_pipeline.md` §7; the short version is below.
+`requirements/013_processing_pipeline.md` §7; the short version is below.
 
 ── a row per attempt-able unit, derived rather than enqueued ────────────────
 The worker DERIVES these rows: each pass, every task kind runs its "what is

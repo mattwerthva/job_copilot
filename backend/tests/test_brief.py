@@ -108,7 +108,7 @@ def test_notes_are_oldest_first() -> None:
 
     Facts arrive in layers, so a brief read newest-first announces the ending
     before the story. Ordering by `occurred_at` is also the free approximation
-    of the note-stage field `next_steps.md` §7 parks.
+    of the note-stage field `strategy.md` §7 parks.
     """
     opp = _opportunity(_company("Acme"))
     _note(opp, "third", occurred_at=_at(3))
@@ -144,7 +144,7 @@ def test_other_opportunities_are_excluded() -> None:
 
 
 def test_sibling_role_at_the_same_company_is_excluded() -> None:
-    """Status is per-role (`next_steps.md` §4d), so a sibling's history is not
+    """Status is per-role (`strategy.md` §4d), so a sibling's history is not
     context for this interview. The company-level part is the blurb, and that
     rides along on `opportunity.company`."""
     acme = _company("Acme", blurb="Builds anvils.")

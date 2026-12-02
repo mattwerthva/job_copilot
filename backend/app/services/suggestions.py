@@ -24,7 +24,7 @@ follow-up lands every morning and the list stops being read:
                         note or mail the owner did not send. Marking "follow up
                         with Sam" done and then sending it must not make the
                         sent message itself the news that re-files it
-                        (`mail_direction_fix.md` P3b).
+                        (`017_mail_direction_fix.md` P3b).
   * MATCHES_CURRENT   — a status change to the status it already has.
 
 And two that are errors, not skips, because the agent got something wrong and

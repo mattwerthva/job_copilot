@@ -98,7 +98,7 @@ def report(rows: list[dict], scores: dict[str, str] | None) -> str:
 
     Category D is reported SEPARATELY and excluded from the headline. Those
     questions are really SQL, and folding them in would either flatter or punish
-    an arm for something neither arm is for — see `phase_c_plan.md` §3.
+    an arm for something neither arm is for — see `007_phase_c_plan.md` §3.
     """
     mapping = _label_map(rows)
     by_key = {_blind_key(r): r for r in rows if "error" not in r}

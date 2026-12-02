@@ -5,7 +5,7 @@ were built as one-shot backfills driven by a human at a shell, and the corpus ha
 since become live. This records what that cost, measured; two unrelated defects
 found while measuring it; and the design that closes them.
 
-Supersedes the "not yet" in [`next_steps.md`](./next_steps.md) §4 — that section's
+Supersedes the "not yet" in [`strategy.md`](./strategy.md) §4 — that section's
 premises are stated against ~80 on-demand documents and no longer hold.
 
 ---
@@ -210,7 +210,7 @@ the work is genuinely owed again.
     filed. Filing it makes it owed.
 
   The cutover is what keeps the ~120 notes skipped on purpose in 0b
-  (`phase_e_plan.md`) out of the queue.
+  (`012_phase_e_plan.md`) out of the queue.
 
 ### Claiming: the lease is set at claim time
 

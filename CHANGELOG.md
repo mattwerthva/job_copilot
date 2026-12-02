@@ -6,7 +6,7 @@ lives in the commit messages and in `requirements/*.md`.
 Versions are **capability milestones**, not releases: each tag marks the point
 where a new idea started working end to end. The sequence is deliberate — one
 concept per phase, and each capability is built directly before it is rebuilt on
-a framework that abstracts it (`requirements/next_steps.md` §6).
+a framework that abstracts it (`requirements/strategy.md` §6).
 
 ---
 
@@ -14,7 +14,7 @@ a framework that abstracts it (`requirements/next_steps.md` §6).
 
 *Phase E (agents) is in progress; its status is in
 [`requirements/ROADMAP.md`](requirements/ROADMAP.md). Phase D is deferred.*
-Plan: [`requirements/phase_e_plan.md`](requirements/phase_e_plan.md)
+Plan: [`requirements/012_phase_e_plan.md`](requirements/012_phase_e_plan.md)
 
 - **Extraction sees typed notes and JDs.** `build_source_text` now includes the
   note `body`, where pasted job descriptions and links live, and extraction
@@ -25,7 +25,7 @@ Plan: [`requirements/phase_e_plan.md`](requirements/phase_e_plan.md)
   started by `make dev`. Tasks are derived from data state rather than enqueued;
   a lease is armed at claim time and doubles per attempt; `attempts` fences a
   worker whose lease expired; extraction is capped per day. Design:
-  [`processing_pipeline.md`](requirements/processing_pipeline.md) §7.
+  [`013_processing_pipeline.md`](requirements/013_processing_pipeline.md) §7.
 - **The agent tool loop (migrations `0012`, `0013`).** A hand-written loop over
   six read tools (list → detail → search), with a per-run allowlist and an
   iteration cap whose last turn is forced to answer with tools off. Every model
@@ -45,14 +45,14 @@ Plan: [`requirements/phase_e_plan.md`](requirements/phase_e_plan.md)
 - **Worker resilience.** The worker survives a database outage (back off,
   resume) instead of exiting; failed attempts count against the daily
   extraction cap; `make dev` writes logs to `logs/<run>/`.
-  Plan: [`mail_direction_fix.md`](requirements/mail_direction_fix.md) P1.
+  Plan: [`017_mail_direction_fix.md`](requirements/017_mail_direction_fix.md) P1.
 - **Mail has a direction.** "Days quiet" counts only from the employer's side;
   the agent sees whose turn it is (`ball_in_court`). Scheduler addresses are
   never learned as a person's.
-  Plan: [`mail_direction_fix.md`](requirements/mail_direction_fix.md) P2–P5.
+  Plan: [`017_mail_direction_fix.md`](requirements/017_mail_direction_fix.md) P2–P5.
 - **Merge a duplicate opportunity** into the keeper, with a dry-run preview;
   nothing attached is lost.
-  Plan: [`opportunity_merge.md`](requirements/opportunity_merge.md).
+  Plan: [`018_opportunity_merge.md`](requirements/018_opportunity_merge.md).
 - **Agent reads a stage in one call, and reads mail.** `review_pipeline`,
   `list_emails` / `get_email`, email evidence on suggestions, a stale-mail
   flag, and a "Status brief" button.
@@ -78,7 +78,7 @@ Plan: [`requirements/phase_e_plan.md`](requirements/phase_e_plan.md)
 *Three mechanisms in a fixed order, with the first two serving as the control
 group the third is measured against — and the measurement says something
 different from what everyone expects.*
-Plan: [`requirements/phase_c_plan.md`](requirements/phase_c_plan.md)
+Plan: [`requirements/007_phase_c_plan.md`](requirements/007_phase_c_plan.md)
 
 - **Commit 1 — the assembly seam, and the question set written first.** One
   opportunity in, everything a model needs out; no LLM, no route, no UI.
@@ -101,7 +101,7 @@ Plan: [`requirements/phase_c_plan.md`](requirements/phase_c_plan.md)
   evidence-quote check, retrieval recall@k, and *blind* human correctness.
   Deliberately not an LLM judge — an unvalidated judge inside the measurement is
   an unmeasured instrument.
-- **Commit 5 — chunking and embedding.** `next_steps.md` §3's recommended
+- **Commit 5 — chunking and embedding.** `strategy.md` §3's recommended
   turn-boundary chunking is **wrong, and the corpus is what says so**: 4,009
   turns, median 90 chars, max 30,326 — too small in the common case and too
   large in the tail, simultaneously. Packing with one turn of overlap yields
@@ -148,7 +148,7 @@ token. That is the trade this corpus actually offers.
 
 *The first real AI feature. A model reads what was already said and proposes
 values; a human decides; the service layer writes.*
-Plan: [`requirements/phase_b_plan.md`](requirements/phase_b_plan.md)
+Plan: [`requirements/005_phase_b_plan.md`](requirements/005_phase_b_plan.md)
 
 **Measured on the live corpus, 2026-09-02** — 93 notes read for **$1.98** total,
 210 proposals, **193 accepted / 4 rejected**. What it filled:
@@ -171,8 +171,8 @@ denominators moved; the gains are not measured against a frozen base.)*
   documentation is for*.
 - **Re-sequenced the roadmap** so retrieval and chat come before the framework
   pass, and retired a RAG trigger that had become factually false (see
-  `requirements/next_steps.md` §3).
-- Planned Phase B: [`requirements/phase_b_plan.md`](requirements/phase_b_plan.md).
+  `requirements/strategy.md` §3).
+- Planned Phase B: [`requirements/005_phase_b_plan.md`](requirements/005_phase_b_plan.md).
 - **Phase B commit 1 — the extraction seam.** One note in, verified field values
   out, nothing written. Each value carries an evidence quote instead of a
   confidence score, and a value whose quote is not in the note is dropped: a
@@ -207,7 +207,7 @@ denominators moved; the gains are not measured against a frozen base.)*
 ## v0.3.0 — Phase A: data plumbing
 
 *The gaps that had to close before AI features had anywhere to write.*
-Plan: [`requirements/phase_a_plan.md`](requirements/phase_a_plan.md)
+Plan: [`requirements/004_phase_a_plan.md`](requirements/004_phase_a_plan.md)
 
 - **Companies are their own table.** Employer facts (site, blurb) live once, not
   once per role. An unknown employer is `NULL`, never a row named "TBD" — so six

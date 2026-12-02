@@ -8,8 +8,8 @@ and recommends one.
 **Written 2026-09-08**, from a live read of `backend/evals/`, the results files
 on disk, and the database.
 
-Companion documents: the phase plan is [`phase_d_plan.md`](./phase_d_plan.md),
-the harness was built in [`phase_c_plan.md`](./phase_c_plan.md) Commit 4.
+Companion documents: the phase plan is [`008_phase_d_plan.md`](./008_phase_d_plan.md),
+the harness was built in [`007_phase_c_plan.md`](./007_phase_c_plan.md) Commit 4.
 
 ---
 
@@ -128,7 +128,7 @@ Phase D asks one question against these numbers: *what does the framework buy?*
 ## 3. The collision, measured
 
 Phase D's plan states the precondition and the remedy
-([`phase_d_plan.md`](./phase_d_plan.md) §0):
+([`008_phase_d_plan.md`](./008_phase_d_plan.md) §0):
 
 > **Re-run the block above immediately before Commit 5's paid run** and abort if
 > any number has moved: either roll the sync back, or re-run C's two arms too

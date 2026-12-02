@@ -1,6 +1,6 @@
 """Which mail is job mail, and which opportunity it belongs to.
 
-Plan: `requirements/email_calendar_plan.md` D2 (the prefilter) and D3 (the
+Plan: `requirements/016_email_calendar_plan.md` D2 (the prefilter) and D3 (the
 match ladder). Pure functions over an `Index` loaded once from the database,
 so the rules are tested from fixtures and reused unchanged by I3's sync.
 
@@ -81,7 +81,7 @@ JOB_BOARD_DOMAINS = (
 #: bookings come from the same address. One reaches the tracker when its
 #: subject names a tracked company — `company_name` admits and routes it.
 #: Learned from one assigned notice, the address once routed every booking
-#: since the backfill began to that role (`mail_direction_fix.md` P5).
+#: since the backfill began to that role (`017_mail_direction_fix.md` P5).
 SCHEDULING_DOMAINS = ("calendly.com",)
 
 #: A domain shared by everyone who uses it says nothing about an employer.

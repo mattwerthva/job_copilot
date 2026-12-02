@@ -8,7 +8,7 @@ Commit 1's tests already prove the extraction half. The two that exercise the
 whole loop inject an `httpx2.MockTransport`, so the real SDK parses a canned
 wire response — same rule the rest of the suite follows.
 
-The four claims `phase_b_plan.md` Commit 2 asks for are each a test below:
+The four claims `005_phase_b_plan.md` Commit 2 asks for are each a test below:
 
   * accepting writes THROUGH the service layer      (not an UPDATE statement)
   * rejecting is remembered                          (re-extraction rule 1)
@@ -364,7 +364,7 @@ def test_one_note_never_shows_two_pending_proposals_for_one_field():
 
 def test_two_notes_may_each_hold_a_pending_proposal_for_the_same_field():
     """Uniqueness is per NOTE, deliberately. Collapsing across the notes of one
-    opportunity is SUPERSESSION, which `next_steps.md` §7 parks for Phase C —
+    opportunity is SUPERSESSION, which `strategy.md` §7 parks for Phase C —
     per-note data with per-opportunity uniqueness would half-build it."""
     opp = _opportunity()
     a = _note(opp, external_id="not_a")
@@ -775,7 +775,7 @@ def test_the_same_value_from_a_second_note_is_not_asked_twice():
 def test_a_DIFFERENT_value_from_a_second_note_is_still_asked():
     """The line this must not cross. Collapsing identical values is safe;
     picking a winner among different ones is supersession, which the system
-    cannot judge and `next_steps.md` §7 parks."""
+    cannot judge and `strategy.md` §7 parks."""
     opp = _opportunity()
     first = _note(opp, external_id="not_diff_a")
     second = _note(opp, external_id="not_diff_b")

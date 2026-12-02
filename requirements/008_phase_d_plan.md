@@ -5,9 +5,9 @@ C's retrieval one level of abstraction up, on LangChain, and scores it through
 the same harness against the same questions — so that "what did the framework
 buy?" is a measured answer rather than an impression.
 
-**Strategy lives in [`next_steps.md`](./next_steps.md)** — §6 (build the
+**Strategy lives in [`strategy.md`](./strategy.md)** — §6 (build the
 mechanism before the abstraction) is this phase's entire premise. Phase C's build
-plan is [`phase_c_plan.md`](./phase_c_plan.md); the version history is
+plan is [`007_phase_c_plan.md`](./007_phase_c_plan.md); the version history is
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 **Ships as `v0.6.0`.**
@@ -24,16 +24,16 @@ that restart it are in [`ROADMAP.md`](./ROADMAP.md); the reasoning is one
 sentence from this plan's own §1 — the narrow swap cannot move Phase C's headline
 finding, so what remains buys a third-arm measurement and a write-up, and it ends
 in a paid run. Phase E buys a capability instead
-([`phase_e_plan.md`](./phase_e_plan.md)).
+([`012_phase_e_plan.md`](./012_phase_e_plan.md)).
 
 **The freeze was never the obstacle**, and an earlier draft of the deferral said
-it was. §7 of [`phase_d_baseline.md`](./phase_d_baseline.md) is explicit: sync
+it was. §7 of [`009_phase_d_baseline.md`](./009_phase_d_baseline.md) is explicit: sync
 stays live through Commits 1–4 and the freeze is one sitting immediately before
 Commit 5. A live, daily-changing corpus is exactly what that schedule absorbs.
 
 **What keeps this resumable at its planned cost:** Phase E must not touch
 `chat.build_context`, the `chunks` table, or `embedding_version` — all three arms
-read them. That constraint is recorded as `phase_e_plan.md` §0, and it is the same
+read them. That constraint is recorded as `012_phase_e_plan.md` §0, and it is the same
 reasoning that kept tool use out of `c0f15f8`: a tool loop mid-D would be a
 fourth variable in a three-arm comparison.
 
@@ -52,7 +52,7 @@ is left as written throughout (§0's rule), so the amendments live here.
 **1. Prompt assembly is no longer what §5 froze.** Corpus chat now carries the
 **pipeline ledger** — it previously sent no column from `opportunities` at all,
 which made category D unanswerable in every arm
-([`pipeline_ledger.md`](./pipeline_ledger.md)). `build_context` is shared by
+([`011_pipeline_ledger.md`](./011_pipeline_ledger.md)). `build_context` is shared by
 every arm, so all three see it and the comparison stays like-for-like;
 `brief_prompt_version` is **2** and `evals/run.py` stamps it on every result
 row. This is exactly why the rows on disk from 2026-09-03 cannot be D's
@@ -65,7 +65,7 @@ is unchanged at 16, and recall still rests on the 13 questions carrying
 
 **3. Phase C's arms ARE re-run.** The lines at Commit 5 and in "Already decided"
 saying they are not were written before the corpus collision; they are
-superseded by [`phase_d_baseline.md`](./phase_d_baseline.md) §7 and by
+superseded by [`009_phase_d_baseline.md`](./009_phase_d_baseline.md) §7 and by
 `ROADMAP.md`. D is no longer a join against C's files — it is one three-arm run
 in a single sitting, behind the freeze §7 describes.
 
@@ -256,7 +256,7 @@ in the retrieval arm — the chunking strategy, what gets embedded, the prompt
 assembly, the hybrid "summaries always, transcripts retrieved" shape, the
 question set, the harness — stays ours.
 
-**And the chunking is the part worth being loud about.** `phase_c_plan.md`
+**And the chunking is the part worth being loud about.** `007_phase_c_plan.md`
 Commit 5 measured the obvious turn-boundary strategy and the corpus overruled
 it: median turn 90 characters, 1,272 turns under 40 characters, one turn of
 30,326. `langchain-text-splitters` is *already installed* and offers
@@ -625,7 +625,7 @@ report over all three result files.
 
 **Phase C's arms are not re-run.** Their rows are on disk; D is a join.
 *(Superseded 2026-09-17 — see the amendment above. All three arms run together;
-`phase_d_baseline.md` §7 has the ordering and the freeze.)*
+`009_phase_d_baseline.md` §7 has the ordering and the freeze.)*
 
 ### What gets reported, including the losses
 Per arm, per category: recall@5, groundedness, correctness, cost, TTFT, total —
@@ -641,7 +641,7 @@ report it as a framework finding.
 - Backup first (`dbsafety.dump`) — the arms write nothing, but the standing rule
   is a backup before any commit that reads or writes the live database in
   volume, and it has now fired once more than the trigger in
-  `next_steps.md` §8 asked for.
+  `strategy.md` §8 asked for.
 - Re-run §0's corpus block and abort on drift.
 - `--dry-run` first for the cost estimate, as Phase C did.
 - The run, the sheet for the 20 new answers, the report.
@@ -668,7 +668,7 @@ the scoring itself is a human evening and it is the gate on this commit.
 - **LangChain's text splitters.** `langchain-text-splitters` is already
   installed and `RecursiveCharacterTextSplitter` is one import away. Using it
   would replace a decision the corpus overruled a default on
-  (`phase_c_plan.md` Commit 5: median turn 90 chars, 1,272 turns under 40, one
+  (`007_phase_c_plan.md` Commit 5: median turn 90 chars, 1,272 turns under 40, one
   turn of 30,326) with that same default. If it is ever tried, it is a separate
   measurement with a re-embed and its own recall number — never a line changed
   inside a comparison.
@@ -682,7 +682,7 @@ the scoring itself is a human evening and it is the gate on this commit.
   a trigger; changing the arm mid-comparison changes the exam.
 - **LlamaIndex.** See below.
 - **An ANN index.** Still 1,122 chunks; still deferred at ~100K. And the
-  measurement-integrity reason from `phase_c_plan.md` Commit 5 applies with
+  measurement-integrity reason from `007_phase_c_plan.md` Commit 5 applies with
   extra force here: an approximate index inside a two-implementation comparison
   would make any difference unattributable.
 
@@ -722,10 +722,10 @@ the scoring itself is a human evening and it is the gate on this commit.
   not on retrieval alone.
 - **Where a split cache breakpoint would go**, if §3 sub-question 3 lands. Needs
   its own arm and its own run.
-- **A dev/prod split** (`next_steps.md` §8). Commit 5 continues a run of commits that
+- **A dev/prod split** (`strategy.md` §8). Commit 5 continues a run of commits that
   have each needed a manual backup; the trigger has fired often enough that
   building it is probably cheaper than remembering it.
-- **`ai_summary` ownership** (`next_steps.md` §7) — still untouched.
+- **`ai_summary` ownership** (`strategy.md` §7) — still untouched.
 - **The stale-state sweep and the queue decision** — both sequenced after D on
   purpose (`ROADMAP.md`).
 
@@ -760,9 +760,9 @@ Before the paid run, re-run §0's corpus block and abort on drift.
 stopping after each for an approved commit message.
 
 ```
-Build Phase D for job_copilot, following requirements/phase_d_plan.md.
+Build Phase D for job_copilot, following requirements/008_phase_d_plan.md.
 
-Read first: requirements/phase_d_plan.md in full, then
+Read first: requirements/008_phase_d_plan.md in full, then
 backend/app/services/retrieval.py (the seam), backend/evals/score.py
 (Commit 1's defect is in the label map) and backend/evals/run.py.
 

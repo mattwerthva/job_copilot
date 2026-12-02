@@ -11,7 +11,7 @@ is the `sync_state` cursor — that is now additionally authorized to include
 one small, explicit exception (see the CONTRACT CORRECTION note below).
 
 Depends on SPIKE-1/SPIKE-2 (PRD §11) for the real payload shape — see
-requirements/spike_findings_granola.md. Live calls gate on `granola_configured`.
+requirements/001_spike_findings_granola.md. Live calls gate on `granola_configured`.
 
 CONTRACT CORRECTION (authorized): `notes.sync_status` is a new persisted TEXT
 column (schema.sql), added because `InboxItem.sync_status` had nowhere to live
@@ -122,7 +122,7 @@ def leaf_folder(folder_membership: list[dict] | None) -> dict | None:
     purpose, because `opportunities.status` already owns pipeline stage and a
     second source of truth for it would only drift.
 
-    ⚠️ Array position is NOT reliable. spike_findings_granola.md claimed
+    ⚠️ Array position is NOT reliable. 001_spike_findings_granola.md claimed
     `[leaf, ...ancestors]`; the 2026-08-15 probe found both orders in the same
     workspace:
 

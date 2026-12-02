@@ -4,7 +4,7 @@
 rule is deferred with a trigger. Step status is in §4 and ROADMAP. Slots into
 the ingest track as **I3d** (admission + liveness) and an amendment to **I5**
 (agent read tools) in
-[`email_calendar_plan.md`](./email_calendar_plan.md).
+[`016_email_calendar_plan.md`](./016_email_calendar_plan.md).
 **Investigated:** 2026-11-11, against the live database and mailbox, read-only.
 
 Symptom: asked "which opportunities are waiting on feedback for over a week and
@@ -370,7 +370,7 @@ exactly this definition.
   is wrong — it moves on every embedding and extraction stamp, and on a typo
   fix. Reading dated entries out of free text is an extraction problem, not a
   mail one.
-- Drafting or sending the follow-up (`email_calendar_plan.md` §5).
+- Drafting or sending the follow-up (`016_email_calendar_plan.md` §5).
 - Calendar (I4).
 
 ## 6. Open questions

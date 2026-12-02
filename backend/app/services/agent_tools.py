@@ -24,7 +24,7 @@ rung therefore returns the ids the next rung down needs, and nothing deeper:
             get_email            one email's body, capped
     search  search_notes         top-k chunks, each with its note id
 
-Reasoning: `requirements/agent_goals_and_tools.md` §2. The batch rung is the
+Reasoning: `requirements/014_agent_goals_and_tools.md` §2. The batch rung is the
 exception that proves the rule: when a question covers EVERY opportunity in a
 stage, descending two rungs per opportunity costs a model call per few roles
 (agent run 9: six of ten calls), so one call returns the stage's newest
@@ -436,7 +436,7 @@ def list_emails(args: ListEmailsInput) -> dict:
                 "date": _iso(r["effective_at"]),
                 "direction": "out" if r["sent"] else "in",
                 # Who is on the other side: the recipients of mail the owner
-                # sent, the sender of anything else (`mail_direction_fix.md` P4).
+                # sent, the sender of anything else (`017_mail_direction_fix.md` P4).
                 "counterpart": (
                     ", ".join(r["to_addrs"]) if r["sent"] else (r["from_name"] or r["from_addr"])
                 ),

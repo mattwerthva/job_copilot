@@ -2,7 +2,7 @@
 
 **Status: decided 2026-10-20** (D1 one Google account for mail and calendar; D2
 rules plus a hand-applied label; D6 backfill from the oldest open opportunity). The why and the scope are in
-[`email_calendar_ingest.md`](./email_calendar_ingest.md); this doc is the how.
+[`015_email_calendar_ingest.md`](./015_email_calendar_ingest.md); this doc is the how.
 Sequenced after Phase E Commit 2 and before Commit 3 (`ROADMAP.md`).
 
 Read-only throughout. Nothing here drafts, sends, labels, archives or creates

@@ -193,7 +193,7 @@ export interface OpportunityDetail extends Opportunity {
 }
 
 /** `POST /api/opportunities/{keeper_id}/merge` — fold a duplicate into the
- * keeper (`requirements/opportunity_merge.md` §3). `dry_run` runs the same merge
+ * keeper (`requirements/018_opportunity_merge.md` §3). `dry_run` runs the same merge
  * and rolls it back, for the armed preview. */
 export interface OpportunityMergeRequest {
   duplicate_id: number;

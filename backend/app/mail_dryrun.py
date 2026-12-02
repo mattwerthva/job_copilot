@@ -4,7 +4,7 @@
     uv run python -m app.mail_dryrun --show 20       # more sample subjects per bucket
     uv run python -m app.mail_dryrun --sent          # what `in:sent` would add (I3d-3)
 
-Plan: `requirements/email_calendar_plan.md` I2. Runs the D2 rules as Gmail
+Plan: `requirements/016_email_calendar_plan.md` I2. Runs the D2 rules as Gmail
 queries, reads `format=metadata` for what they admit (headers, never a body),
 runs the D3 ladder, and prints counts. It writes nothing: not to the database,
 not to disk. The printout names real companies, so it stays in the terminal;
@@ -193,7 +193,7 @@ def render(report: Report, index: Index, *, show: int = 10) -> str:
     return "\n".join(out)
 
 
-# ── --sent: what `in:sent` would add (mail_direction_fix.md I3d-3) ────────────
+# ── --sent: what `in:sent` would add (017_mail_direction_fix.md I3d-3) ────────────
 
 
 def by_recipient_domain(m: Message, index: Index) -> set[int]:

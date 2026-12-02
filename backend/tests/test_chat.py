@@ -178,7 +178,7 @@ def test_the_prefix_is_byte_identical_across_turns() -> None:
 
 # ── the pipeline ledger ───────────────────────────────────────────────────────
 #
-# `requirements/pipeline_ledger.md`.
+# `requirements/011_pipeline_ledger.md`.
 
 
 def _at(month: int, day: int) -> datetime:
@@ -286,7 +286,7 @@ def test_note_headers_name_their_ledger_row() -> None:
 # ── the byte-identity pin ─────────────────────────────────────────────────────
 #
 # Phase D's three arms all call `build_context`, so it must not change while D
-# is deferred (`phase_e_plan.md` §0). The tests above check what the context
+# is deferred (`012_phase_e_plan.md` §0). The tests above check what the context
 # MEANS; this one checks every byte, against a golden file generated from the
 # code before Phase E touched anything near it. A refactor that keeps the
 # behaviour and moves a space fails here, which is the point: D's comparison is

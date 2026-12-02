@@ -6,7 +6,7 @@ and the agent's `list_opportunities` tool filters on it. A second query would
 have forked the definition of "quiet" that the Commit 3 sweep is built on.
 
 Moving it is not an edit to `chat.build_context`, which Phase D needs frozen
-(`phase_e_plan.md` §0); `tests/test_chat.py` pins that function's output
+(`012_phase_e_plan.md` §0); `tests/test_chat.py` pins that function's output
 byte-for-byte against a golden file generated before the move.
 
 Takes the scope as plain id tuples rather than a `ChatScope`, because `chat`
@@ -23,7 +23,7 @@ _LAST_INBOUND = "max(c.occurred_at) FILTER (WHERE c.inbound)"
 
 #: Days since the employer last spoke — or since the row was created, if never.
 #: The owner's own mail does not count: a follow-up sent yesterday leaves the
-#: employer exactly as silent as before (`mail_direction_fix.md` P3).
+#: employer exactly as silent as before (`017_mail_direction_fix.md` P3).
 #: `::date` casts in the session timezone, the same one `today()` and every
 #: rendered date use.
 _DAYS_QUIET = f"current_date - coalesce({_LAST_INBOUND}, o.created_at)::date"

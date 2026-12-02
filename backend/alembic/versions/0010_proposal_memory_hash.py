@@ -4,7 +4,7 @@ Revision ID: 0010
 Revises: 0009
 Create Date: 2026-10-06
 
-Phase E Commit 0a (`requirements/phase_e_plan.md`). `jd_text` became an
+Phase E Commit 0a (`requirements/012_phase_e_plan.md`). `jd_text` became an
 extractable field, and it is the first one whose value is kilobytes.
 
 ── the failure ───────────────────────────────────────────────────────────────

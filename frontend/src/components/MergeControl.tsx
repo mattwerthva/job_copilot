@@ -1,4 +1,4 @@
-// Merge another opportunity into this one (requirements/opportunity_merge.md §3).
+// Merge another opportunity into this one (requirements/018_opportunity_merge.md §3).
 //
 // Armed like ConfirmButton, but the arming step is a request: the first click
 // runs the merge as a dry run (the backend rolls it back) and shows what would

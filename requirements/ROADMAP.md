@@ -8,13 +8,12 @@ long document that disagrees with the other three.
 |---|---|
 | where we are, what's next | **this file** |
 | every design doc, numbered, with what it is | [`README.md`](./README.md) |
-| *why* the sequence is what it is | [`next_steps.md`](./next_steps.md) |
+| *why* the sequence is what it is | [`strategy.md`](./strategy.md) |
 | how to build the current phase | `phase_<n>_plan.md` |
 | how to build the current feature | `NNN_<slug>.md` — numbered from `026`; each opens with "Resume here" and a session prompt |
 | what we might do, unsequenced | [`TODO_features.md`](./TODO_features.md) |
-| how a note becomes chunks and proposals | [`processing_pipeline.md`](./processing_pipeline.md) |
+| how a note becomes chunks and proposals | [`013_processing_pipeline.md`](./013_processing_pipeline.md) |
 | how Granola sync behaves | [`granola_integration.md`](./granola_integration.md) |
-| open app-flow questions, with answers | [`possible_app_flow.md`](./possible_app_flow.md) |
 | what shipped | [`../CHANGELOG.md`](../CHANGELOG.md) |
 
 A backlog item stops being a laundry-list line when it is **sequenced into a
@@ -49,7 +48,7 @@ that process has settled elsewhere.
 
 ## Phase A — data plumbing · `v0.3.0` ✅
 
-Nothing AI works well without these. Plan: [`phase_a_plan.md`](./phase_a_plan.md)
+Nothing AI works well without these. Plan: [`004_phase_a_plan.md`](./004_phase_a_plan.md)
 
 - ✅ `companies` table — company-level facts shared across roles
 - ✅ JD ingest — save `jd_url`, fetch and store `jd_text`
@@ -62,8 +61,8 @@ Nothing AI works well without these. Plan: [`phase_a_plan.md`](./phase_a_plan.md
 
 **The concept: structured output.** An LLM reads what was already said and
 proposes field values; a human decides; the service layer writes.
-Plan: [`phase_b_plan.md`](./phase_b_plan.md) · Cost work:
-[`phase_b_model_cost.md`](./phase_b_model_cost.md)
+Plan: [`005_phase_b_plan.md`](./005_phase_b_plan.md) · Cost work:
+[`006_phase_b_model_cost.md`](./006_phase_b_model_cost.md)
 
 - ✅ 1 — the extraction seam (`services/extract.py`, evidence quotes, no writes)
 - ✅ 2 — proposals + the human gate (migration `0007`, per-field accept/reject)
@@ -78,7 +77,7 @@ Measured: 93 notes for **$1.98**, 193 accepted / 4 rejected.
 
 **Three concepts, in order: streaming (SSE), scope, then embeddings and
 retrieval — with the first two as the control group the third is measured
-against.** Plan: [`phase_c_plan.md`](./phase_c_plan.md)
+against.** Plan: [`007_phase_c_plan.md`](./007_phase_c_plan.md)
 
 - ✅ 1 — assembly seam + the question set, written first
 - ✅ 2 — the streamed prep brief (SSE, typed frames, cached prefix)
@@ -92,7 +91,7 @@ against.** Plan: [`phase_c_plan.md`](./phase_c_plan.md)
   Superseded 2026-09-17: the corpus moved and the context gained the ledger, so
   those answers describe a configuration that no longer exists and cannot be
   joined to D's. Correctness is measured on D's three-arm sheet instead
-  (`phase_d_plan.md`, amendment §4)
+  (`008_phase_d_plan.md`, amendment §4)
 - ✅ RAG reachable from the chat UI (per-question toggle)
 - ✅ CHANGELOG release entry + tag `v0.5.0`
 
@@ -107,14 +106,14 @@ it defeats prompt caching by making every prefix unique. It **halves latency**
 **Re-implement Phase C's retrieval on LangChain.** Same feature, one level of
 abstraction up, scored on the same question set through the same harness — which
 is why C built the `Retriever` protocol and keyed results by
-`(run_id, question_id, arm)`. Plan: [`phase_d_plan.md`](./phase_d_plan.md)
+`(run_id, question_id, arm)`. Plan: [`008_phase_d_plan.md`](./008_phase_d_plan.md)
 
-- ✅ plan it (`phase_d_plan.md`)
+- ✅ plan it (`008_phase_d_plan.md`)
 - ✅ 0 — corpus repair, forced by the precondition failing
-  ([`phase_d_baseline.md`](./phase_d_baseline.md))
+  ([`009_phase_d_baseline.md`](./009_phase_d_baseline.md))
 - ✅ 0b — the pipeline ledger: corpus chat could not see any opportunity's
   status, so category D was unanswerable in every arm
-  ([`pipeline_ledger.md`](./pipeline_ledger.md)). Lands before 5, in all arms
+  ([`011_pipeline_ledger.md`](./011_pipeline_ledger.md)). Lands before 5, in all arms
 - ⏸ 1 — stable blind labels, before D's own sheet is generated
 - ⏸ 2 — LangChain retriever satisfying the existing protocol, gated on
   identical chunk ids
@@ -135,14 +134,14 @@ planning; 115 notes at repair. Step 0 closed the gap the drift exposed: Granola'
 typed notes were never ingested, and a stale-chunk defect hid half the notes
 whose text had changed. Sync stays LIVE until Commit 4; the freeze is one
 sitting immediately before Commit 5, not the whole phase — reasoning in
-[`phase_d_baseline.md`](./phase_d_baseline.md) §7.
+[`009_phase_d_baseline.md`](./009_phase_d_baseline.md) §7.
 
 **Deferred 2026-10-06, after 0 and 0b shipped.** Not abandoned and not blocked —
 the freeze was never the obstacle. The plan's own §1 concedes the narrow swap
 **cannot move Phase C's headline finding**, so what remains buys a third-arm
 measurement and a write-up rather than a capability, and it ends in a paid run.
 Phase E buys a capability the app does not have. Reasoning and the constraint
-that keeps D resumable: [`phase_e_plan.md`](./phase_e_plan.md) §0.
+that keeps D resumable: [`012_phase_e_plan.md`](./012_phase_e_plan.md) §0.
 
 Fires again on any of:
 1. A framework question lands in work that actually needs answering, rather than
@@ -163,12 +162,12 @@ there turns "resume D" back into "re-plan D".
 
 **The concept: tool use.** Structured output let the model fill a shape we chose;
 tool use lets it decide which function to call and read the result before deciding
-again. Structured output → tool use → agents, in that order (`next_steps.md` §5).
-Plan: [`phase_e_plan.md`](./phase_e_plan.md)
+again. Structured output → tool use → agents, in that order (`strategy.md` §5).
+Plan: [`012_phase_e_plan.md`](./012_phase_e_plan.md)
 
 Step 0 exists because measuring the corpus for Phase D turned up three holes in
 the processing pipeline — reasoning and the task-queue design in
-[`processing_pipeline.md`](./processing_pipeline.md).
+[`013_processing_pipeline.md`](./013_processing_pipeline.md).
 
 - ✅ 0a — extraction can see `body`, and has `JD_URL` / `JD_TEXT` fields.
   `build_source_text` omitted the text the human typed, so pasted JDs were
@@ -179,9 +178,9 @@ the processing pipeline — reasoning and the task-queue design in
   proposals, `jd_url` coverage on open roles 2 → up to 8 of 17. The skipped
   notes stay at v1 by decision; 0c's extraction cutover keeps them there
 - ✅ 0c — per-unit `embed_note` / `extract_note`, a `tasks` table, a polling
-  worker in `make dev`. **Closes the queue/worker decision** (`next_steps.md`
+  worker in `make dev`. **Closes the queue/worker decision** (`strategy.md`
   §4). The worker derives its own tasks from `notes` (no enqueue, no separate
-  reconciler) and arms each retry at claim time — `processing_pipeline.md` §7
+  reconciler) and arms each retry at claim time — `013_processing_pipeline.md` §7
 - ✅ 1 — the tool loop: tiered read-only tools (list → index → detail, plus
   search), iteration cap, per-run allowlist, every step traced. Tasks: "what
   should I do this week?" and interview prep
@@ -195,7 +194,7 @@ the processing pipeline — reasoning and the task-queue design in
   - ✅ interview prep run, measured against the Phase C brief on the same
     opportunity: agent $0.27 / 7 calls / 42s from summaries; brief $0.42 / 1
     call / 53s from every transcript. Both useful, different emphasis
-    ([`phase_e_plan.md`](./phase_e_plan.md) § Measurement). Briefs are now
+    ([`012_phase_e_plan.md`](./012_phase_e_plan.md) § Measurement). Briefs are now
     stored with a fingerprint of what they read (migration `0013`), so the
     comparison survives the page
   - ✅ `company` filter on `list_opportunities` — the prep run read the whole
@@ -213,12 +212,12 @@ the processing pipeline — reasoning and the task-queue design in
   - ✅ first live runs: 6 suggestions filed, 6 done (Phase B: 193 accepted /
     4 rejected); the repeat run skipped all five already done. One run hit
     the cap with no answer, so the last call is now made with tools off and
-    the cap is 10 ([`phase_e_plan.md`](./phase_e_plan.md) Commit 2)
+    the cap is 10 ([`012_phase_e_plan.md`](./012_phase_e_plan.md) Commit 2)
 - 🔶 ingest — email + calendar, read-only: job-related mail and upcoming
   meetings synced and matched to opportunities, plus read tools for them.
   Before 3, because the sweep's "quiet" rule counts email and today almost none
-  is in the database ([`email_calendar_ingest.md`](./email_calendar_ingest.md);
-  build plan [`email_calendar_plan.md`](./email_calendar_plan.md))
+  is in the database ([`015_email_calendar_ingest.md`](./015_email_calendar_ingest.md);
+  build plan [`016_email_calendar_plan.md`](./016_email_calendar_plan.md))
   - ✅ I1 — Google auth: read-only consent flow, `make google-auth` /
     `google-whoami`, verified live. The refresh token does expire after 7
     days in Testing (2026-10-29); whether publishing the project lifts it is
@@ -243,11 +242,11 @@ the processing pipeline — reasoning and the task-queue design in
       flag on the Mail page, shared with the agent (I3d-1 ✅, 026 S3); `in:sent`
       measured (I3d-3): 0 of 273 missing today ✅, so the `sent` admission
       rule is deferred with a trigger (I3d-4 ⏸)
-      ([`mail_direction_fix.md`](./mail_direction_fix.md))
+      ([`017_mail_direction_fix.md`](./017_mail_direction_fix.md))
     - 🔶 I3e — merge a duplicate opportunity into the keeper (every child
       table re-pointed, fill-when-empty fields, folder mapping carried over);
       warn at create time when the company + POC already has an open role
-      ([`opportunity_merge.md`](./opportunity_merge.md))
+      ([`018_opportunity_merge.md`](./018_opportunity_merge.md))
   - ⬜ I4 — calendar events
   - 🔶 I5 — agent read tools for mail and upcoming meetings, **direction-aware**:
     ledger splits last inbound / last outbound and `days_quiet` counts from
@@ -256,10 +255,10 @@ the processing pipeline — reasoning and the task-queue design in
     re-arm on inbound only (I5-4 ✅); the prompt judges a follow-up by
     `days_since_outbound` when it is the employer's turn (I5-5 ✅);
     `list_emails` / `get_email`, and email evidence on suggestions (I5-3 ✅, 026 S4)
-    ([`mail_direction_fix.md`](./mail_direction_fix.md) P3)
+    ([`017_mail_direction_fix.md`](./017_mail_direction_fix.md) P3)
 - ⬜ draft → approve → send: drafts filed as suggestions, sent only by the
   endpoint a person's approval calls, on its own send-capable token
-  (`email_calendar_plan.md` §5). **Next** — 3 is done (2026-12-01);
+  (`016_email_calendar_plan.md` §5). **Next** — 3 is done (2026-12-01);
   [`027_draft_send.md`](./027_draft_send.md)
 - ⬜ 2.5 — `opportunity_summaries`, a `summarize_opportunity` task kind, and a
   `get_summary` tool
@@ -275,7 +274,7 @@ the processing pipeline — reasoning and the task-queue design in
   2026-11-25) revisiting companies for new roles that fit
 
 Tool set and the 0d / 2 / 2.5 additions:
-[`agent_goals_and_tools.md`](./agent_goals_and_tools.md) (folded in 2026-10-14).
+[`014_agent_goals_and_tools.md`](./014_agent_goals_and_tools.md) (folded in 2026-10-14).
 
 **Not in this phase:** deployment (no feature needs it — `cron` is a scheduled
 trigger), a broker, a framework (Phase D for
@@ -287,7 +286,7 @@ retrieval, Phase F for agents).
 
 **Re-implement the E3 / E3b sweep on LangGraph**, over the same tools, and
 compare against the hand-built version. Starts after E3b; not gated on Phase D.
-Plan: [`phase_e_plan.md`](./phase_e_plan.md) "After this phase"
+Plan: [`012_phase_e_plan.md`](./012_phase_e_plan.md) "After this phase"
 
 - ⬜ plan it — open: LangGraph only, or a LangChain `create_agent` pass too
 
@@ -303,8 +302,8 @@ this is only the index.
 - ⏸ **Blurb merge** — needs entity resolution first; the assembly it wanted
   shipped in C Commit 1 (`TODO_features.md`)
 - ⏸ **Note stage field** — `occurred_at` ordering is the free approximation
-  (`next_steps.md` §7)
-- ⏸ **dev/prod database split** — four triggers listed (`next_steps.md` §8)
+  (`strategy.md` §7)
+- ⏸ **dev/prod database split** — four triggers listed (`strategy.md` §8)
 - ⏸ **Backup on data growth, not just DDL** — needed manually four times now
 - ⏸ **Frontend test runner** — `lib/stream.ts` is the first FE code with
   algorithmic content (`TODO_features.md`)

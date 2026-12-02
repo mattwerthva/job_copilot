@@ -85,7 +85,7 @@ def needing_embedding(version: int | None = None) -> list[dict]:
 def embed_note(note_id: int) -> int | None:
     """Chunk, embed and store ONE note. Returns its chunk count; None if it is gone.
 
-    THE UNIT OF WORK (`processing_pipeline.md` §7). This was the body of
+    THE UNIT OF WORK (`013_processing_pipeline.md` §7). This was the body of
     `embed_all.main()`'s loop, which meant nothing but that CLI could embed
     anything. Lifted out so the worker and the CLI make literally the same call.
 

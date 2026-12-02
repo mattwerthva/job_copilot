@@ -204,7 +204,7 @@ def test_quiet_counts_from_creation_when_nobody_ever_replied() -> None:
 
 
 def test_the_owners_own_mail_does_not_reset_days_quiet() -> None:
-    """`mail_direction_fix.md` P3: the agent suggested a follow-up the owner had
+    """`017_mail_direction_fix.md` P3: the agent suggested a follow-up the owner had
     sent the day before. Quiet is the EMPLOYER's silence, so mail carrying
     Gmail's SENT label is outbound and leaves `days_quiet` where it was."""
     nudged = _opportunity("Acme", status="screening")

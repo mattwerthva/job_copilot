@@ -257,7 +257,7 @@ class ExtractableField(StrEnum):
     is QUOTED rather than read: a pasted link or posting is its own evidence.
     They arrive almost entirely through `notes.body`, which is why they were
     added in the same change that put `body` into `extract.build_source_text`
-    — either one alone changes nothing (`processing_pipeline.md` §2-§3).
+    — either one alone changes nothing (`013_processing_pipeline.md` §2-§3).
     Appended, never inserted: `enums.ts` mirrors this as a positional array.
     """
 
@@ -338,7 +338,7 @@ class ProposalStatus(StrEnum):
 
     A REJECTED ROW IS THE MEMORY. There is no second table of refused values:
     the insert path queries this one, and a rejected `(note, field, value)` is
-    never offered again (`phase_b_plan.md`, Commit 2, re-extraction rule 1).
+    never offered again (`005_phase_b_plan.md`, Commit 2, re-extraction rule 1).
 
     The consequence lands on Commit 3, so it is written here too: clearing a
     bad batch is `DELETE ... WHERE prompt_version = N AND status = 'pending'`.
@@ -383,7 +383,7 @@ class ProposalSkipReason(StrEnum):
                          NOT supersession, and that distinction is why this one
                          is safe to apply automatically: supersession picks a
                          winner among DIFFERENT values, which is a judgement the
-                         system cannot make and `next_steps.md` §7 parks. This
+                         system cannot make and `strategy.md` §7 parks. This
                          collapses IDENTICAL ones, where there is nothing to
                          judge — three conversations saying "remote" is one
                          answer, not three. The same measurement shows the
@@ -422,7 +422,7 @@ class TaskKind(StrEnum):
 
 class TriageStatus(StrEnum):
     """`emails.triage_status` — where a message is in the triage lifecycle
-    (`email_calendar_plan.md` D3; migration 0016).
+    (`016_email_calendar_plan.md` D3; migration 0016).
 
     * MATCHED  — the rules attached it to an opportunity. The rules may move it
                  again on a later sync, as the tracker learns more.
@@ -461,7 +461,7 @@ class MatchMethod(StrEnum):
 
 
 class TaskStatus(StrEnum):
-    """`tasks.status` — where a task is (`processing_pipeline.md` §7).
+    """`tasks.status` — where a task is (`013_processing_pipeline.md` §7).
 
     * PENDING — due at `run_after`: new, or a caught failure awaiting retry
                 (`last_error` says which).

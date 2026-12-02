@@ -102,7 +102,7 @@ Detection was never broken. Only the write.
 
 ---
 
-## 3. API corrections since `spike_findings_granola.md`
+## 3. API corrections since `001_spike_findings_granola.md`
 
 That spike is dated 2026-08-07 and is now **wrong in two places**. The README
 repeats both.
@@ -211,7 +211,7 @@ and no folder, and nothing brings them back without an explicit backfill path.
 
 ## 6. Docs to correct as part of this work
 
-- `requirements/spike_findings_granola.md` — transcript findings (SPIKE-1 nuance +
+- `requirements/001_spike_findings_granola.md` — transcript findings (SPIKE-1 nuance +
   the endpoints table listing `/notes/{id}/transcript` as 404) are stale.
 - `README.md` — "Transcripts | always `null` via the public API" table row; the
   `force_full` bullets under Known limitations; the `update_available` limitation

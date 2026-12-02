@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # idempotent); missing a note is not.
     granola_cursor_overlap_minutes: int = 5
 
-    # --- Google (read-only Gmail + Calendar; email_calendar_plan.md I1) ---
+    # --- Google (read-only Gmail + Calendar; 016_email_calendar_plan.md I1) ---
     # Both paths are relative to backend/, like `.env`, and both sit in the
     # gitignored `.google/`. The client file comes from the Cloud console; the
     # token is written by `make google-auth`. A setting rather than a constant
@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     # cost/quality re-measurement is a config change rather than a code change.
     anthropic_model: str = "claude-opus-5"
     # Effort is a setting for the SAME reason the model id is:
-    # `phase_b_model_cost.md` §6 settles model choice by running the same notes
+    # `006_phase_b_model_cost.md` §6 settles model choice by running the same notes
     # through several models and grouping accept rate by model, and §7 wants
     # low-vs-medium swept the same way. Both are then a config change.
     #
@@ -105,7 +105,7 @@ class Settings(BaseSettings):
     #: records which prompt produced it — same reason as
     #: `extraction_prompt_version`.
     #: 2 — corpus chat gained the pipeline ledger and `· opp N` note headers
-    #: (`requirements/pipeline_ledger.md`).
+    #: (`requirements/011_pipeline_ledger.md`).
     brief_prompt_version: int = 2
 
     # --- agent runs (Phase E, Commit 1) ---
@@ -174,7 +174,7 @@ class Settings(BaseSettings):
     voyage_max_tokens_per_request: int = 8_000
     voyage_min_request_interval: float = 21.0
 
-    # ── the worker (Phase E, Commit 0c — processing_pipeline.md §7) ─────────
+    # ── the worker (Phase E, Commit 0c — 013_processing_pipeline.md §7) ─────────
     # How long an idle worker sleeps between looking for work. Under a backlog
     # it never sleeps: a free slot is filled as soon as it frees.
     worker_poll_seconds: float = 5.0

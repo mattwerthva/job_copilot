@@ -12,7 +12,7 @@ Written after the Granola sync work landed and the backlog was attached by
 hand. Priority order: usefulness in daily use first.
 
 Backlog lives in [`TODO_features.md`](./TODO_features.md). Corpus measurements in
-[`rag_kickoff.md`](./rag_kickoff.md). Decision history in [`PRD.md`](./PRD.md) §12.
+[`003_rag_kickoff.md`](./003_rag_kickoff.md). Decision history in [`PRD.md`](./PRD.md) §12.
 
 ---
 
@@ -161,7 +161,7 @@ already dense enough to pass verbatim.
 > **Answered 2026-10-06: yes, and this section's premises are what changed.**
 > The text below is left as written — it records the state it was decided
 > against, and the measurement that overturned it is in
-> [`processing_pipeline.md`](./processing_pipeline.md) §6. In short: this section
+> [`013_processing_pipeline.md`](./013_processing_pipeline.md) §6. In short: this section
 > measured ~80 on-demand documents at ~25 seconds and found none of its three
 > criteria met. All three now hold — 152 notes with `force_refresh` bursts over
 > all of them, and a path whose retries are documented in `f70fd7a` and
@@ -169,7 +169,7 @@ already dense enough to pass verbatim.
 > overridden: the queue is taken in the cheapest form that is still a queue, and
 > it is Postgres rather than a broker because a broker's enqueue cannot share the
 > note's transaction. (Revised 2026-10-06: the worker derives its tasks from
-> `notes`, so there is no enqueue at all — `processing_pipeline.md` §7.) Phase E
+> `notes`, so there is no enqueue at all — `013_processing_pipeline.md` §7.) Phase E
 > Commit 0c.
 
 **Not yet — and the reason is worth stating precisely**, because "add a queue" is
@@ -265,7 +265,7 @@ pipeline rows, and the only duplicates are placeholder `TBD` rows.
 
 **Phase A — close the data gaps (nothing AI works well without these)**
 
-> **Build plan: [`phase_a_plan.md`](./phase_a_plan.md)** — commit-by-commit, with
+> **Build plan: [`004_phase_a_plan.md`](./004_phase_a_plan.md)** — commit-by-commit, with
 > the `TBD`-is-NULL rule, the JD fetch/paste split, and the folder-id mapping
 > already decided.
 
@@ -387,7 +387,7 @@ scored on.
   provenance-aware ownership rule. `Source.LLM` already exists in the enum.
   *(Note: the goal is an intelligence layer ABOVE Granola's summaries, not a
   replacement for them — so this may stay hypothetical.)*
-- ~~**Extraction confidence + review UX.**~~ **Resolved** (`phase_b_plan.md`,
+- ~~**Extraction confidence + review UX.**~~ **Resolved** (`005_phase_b_plan.md`,
   Commit 1 shipped 2026-08-26): confidence is represented as an **evidence
   quote, not a number** — a quote is checkable by code and a score is not — and
   the confirm step is **per-field**, reusing the attach/dismiss shape as this
@@ -548,7 +548,7 @@ Normal advice — develop against a small fixture — is **partly wrong here**. 
 an extraction feature the corpus *is* the problem being solved. Every figure this
 phase turns on (yield by note stage, cost per note, accept rate by model, whether
 the evidence check is too strict) only exists against real transcripts; the
-near-miss suppression gap recorded in `phase_b_plan.md` surfaced from one real
+near-miss suppression gap recorded in `005_phase_b_plan.md` surfaced from one real
 transcript's phrasing and could not have come from a fixture.
 
 So: a small dev database for building screens and wiring, yes. Prompt work and

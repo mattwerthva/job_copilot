@@ -11,7 +11,7 @@
 # appear" failure mode that costs more attention than three terminals ever did.
 # Compose earns itself when the APP needs containerising — i.e. when there is a
 # deploy target. There isn't one; this is a single-user local tool.
-# Recorded in requirements/next_steps.md §8.
+# Recorded in requirements/strategy.md §8.
 #
 # ── WRITTEN FOR GNU MAKE 3.81, WHICH IS WHAT macOS SHIPS ─────────────────────
 # Not a style preference — a correctness constraint, and it cost a rewrite to
@@ -113,7 +113,7 @@ embed: db
 extract: db
 	@cd backend && uv run python -m app.extract_all $(ARGS)
 
-## Google sign-in (email_calendar_plan.md I1). Opens a browser once; the
+## Google sign-in (016_email_calendar_plan.md I1). Opens a browser once; the
 ## refresh token lands in backend/.google/ (gitignored). Read-only scopes.
 google-auth:
 	@cd backend && uv run python -m app.google_auth login

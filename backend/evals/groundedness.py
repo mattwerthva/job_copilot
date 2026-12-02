@@ -1,6 +1,6 @@
 """Is the answer actually supported by what we gave it?  Phase C, Commit 4.
 
-QUALITY IS DEFINED BEFORE IT IS MEASURED (`phase_c_plan.md` §4). This is one of
+QUALITY IS DEFINED BEFORE IT IS MEASURED (`007_phase_c_plan.md` §4). This is one of
 the three numbers, and it is the computed one.
 
 The mechanism is Phase B's, unchanged and in a new place: every claim carries a

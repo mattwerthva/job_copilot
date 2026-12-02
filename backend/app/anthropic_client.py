@@ -43,7 +43,7 @@ MAX_TOKENS = 16_000
 #: has two documented failure modes — tool calls emitted as plain text, and
 #: `<thinking>` tags leaking into the visible response. Lower effort is the
 #: same saving without either. The value itself comes from settings; see
-#: `extraction_effort` in config.py and `phase_b_model_cost.md` §3.
+#: `extraction_effort` in config.py and `006_phase_b_model_cost.md` §3.
 
 
 class AnthropicNotConfigured(RuntimeError):

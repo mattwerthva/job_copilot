@@ -6,10 +6,10 @@ assembling one opportunity into a single streamed call, then by asking questions
 of everything at once, then by building retrieval and **measuring it against the
 first two rather than assuming it helps**.
 
-**Strategy lives in [`next_steps.md`](./next_steps.md)** — §3 (when RAG becomes
+**Strategy lives in [`strategy.md`](./strategy.md)** — §3 (when RAG becomes
 the right tool), §5 items 4/5/6 (the sequence), §6 (build the mechanism before
 the abstraction), §7 (open decisions). This file is the *how*. Phase B's build
-plan is [`phase_b_plan.md`](./phase_b_plan.md); the version history is
+plan is [`005_phase_b_plan.md`](./005_phase_b_plan.md); the version history is
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 **Ships as `v0.5.0`.**
@@ -89,7 +89,7 @@ Two conclusions, and they set up the whole phase:
    is nothing to search for; there is a `JOIN` to write.
 2. **Item 5 is where the cost argument becomes real.** The whole corpus is
    ~494K tokens. At `claude-opus-5` input pricing ($5/1M) that is **$2.47 a
-   question**, every question, before a word of output. `next_steps.md` §3
+   question**, every question, before a word of output. `strategy.md` §3
    trigger 3 predicted this and put the figure at ~$1.37; the real number is
    **1.8× higher**, because the corpus grew and because of the tokenizer below.
 
@@ -103,7 +103,7 @@ shortcut, but the number to use is 0.31.
 
 This is not pedantry: it moves the largest brief from 38K to 48K tokens and the
 corpus from 333K to 412K. **Use `count_tokens` for anything a decision rests
-on** — it is free, and `phase_b_plan.md` Commit 1 already said so about
+on** — it is free, and `005_phase_b_plan.md` Commit 1 already said so about
 `tiktoken` for a different reason.
 
 ### The population the prep brief actually serves
@@ -167,7 +167,7 @@ would otherwise contaminate the scores.
 ### Retrieval's real competitor is prompt caching, not naive stuffing
 
 This is the fact that most changes the shape of item 6, and it was not visible
-when `next_steps.md` §5 was written.
+when `strategy.md` §5 was written.
 
 A cached prefix costs **1.25× on write and 0.1× on read**. So the corpus-stuffing
 baseline is not "$2.47 per question forever" — it is $3.09 for the first
@@ -217,7 +217,7 @@ assembly that is a SQL join. Item 5 keeps the mechanism and changes only the
 scope, which is what fires §3's retrieval triggers. Item 6 introduces the second
 new mechanism, retrieval, with a control group already measured. Nothing in
 items 4 or 5 requires retrieval, and building retrieval first would mean having
-nothing to compare it to — `next_steps.md` §6, applied.
+nothing to compare it to — `strategy.md` §6, applied.
 
 ### What SSE is, and why it is the right tool here
 
@@ -532,7 +532,7 @@ inclusion decision below is about relevance, not budget.
   baseline stronger would destroy the comparison it exists for.
 - **Sibling roles at the same company.** Two roles share a `company_id`, and it
   is tempting to pool their notes. Rejected: **status is per-role**
-  (`next_steps.md` §4d), so a rejection on role A is not context for an
+  (`strategy.md` §4d), so a rejection on role A is not context for an
   interview for role B — it is a distraction with an emotional charge. The
   genuinely company-level part is the blurb, and that is already in.
 - **`field_proposals`.** These are the model's own prior guesses. Feeding them
@@ -633,7 +633,7 @@ Nothing in the existing TanStack Query setup changes.
 
 ### The brief is not persisted, and that is a decision
 
-`next_steps.md` §7 asks where a generated summary lives. **For the brief, in
+`strategy.md` §7 asks where a generated summary lives. **For the brief, in
 v0.5.0: nowhere.** It is a read-model, regenerated on demand.
 
 - Its inputs change. A note lands and yesterday's brief is quietly wrong — a
@@ -784,7 +784,7 @@ getting asked* is a Phase E signal, and it costs nothing to keep.
 - `ChatPage` reusing `stream.ts` and the hook from Commit 2 unchanged — if it
   needs changing, Commit 2's seam was drawn in the wrong place
 - **back up first.** This is the first commit that writes new rows in volume;
-  `next_steps.md` §4 wants a data-growth backup trigger and this is the second
+  `strategy.md` §4 wants a data-growth backup trigger and this is the second
   commit in a row to need it manually
 - tests: a stable prefix across turns (assert the rendered prefix is
   byte-identical between turn 1 and turn 2 — the property caching depends on,
@@ -809,7 +809,7 @@ through the stuffing arm *before* any retrieval code exists means:
   a real finding about this corpus — one worth having before spending a commit
   on embeddings.
 
-`next_steps.md` §6 states the principle; this commit is where it costs something
+`strategy.md` §6 states the principle; this commit is where it costs something
 to honour, which is the only place principles get tested.
 
 ### The harness
@@ -849,7 +849,7 @@ here is cheaper than making it a third time.
 
 ### The measurement that kills the obvious strategy
 
-`next_steps.md` §3 recommends *"turn-boundary splits — the stored `Me:` / `Them:`
+`strategy.md` §3 recommends *"turn-boundary splits — the stored `Me:` / `Them:`
 format already gives natural boundaries."* Measured against the real corpus,
 **one chunk per turn is wrong in both directions:**
 
@@ -910,7 +910,7 @@ answer.
 
 **Transcripts and `jd_text`. Not summaries, not blurbs.**
 
-`next_steps.md` §3 already ranks summaries as low-value to embed because they fit
+`strategy.md` §3 already ranks summaries as low-value to embed because they fit
 in context verbatim — and the measurement backs it: all 101 summaries are 82,223
 tokens, comfortably stuffable. So the retrieval arm is a **hybrid, and it should
 be described as one**: *all summaries always in context, transcript chunks
@@ -997,7 +997,7 @@ Then the second arm of the harness, and the numbers.
 
 ### Designed for Phase D, deliberately
 
-Phase D re-implements this on LangChain (`next_steps.md` §6), and that
+Phase D re-implements this on LangChain (`strategy.md` §6), and that
 comparison is the entire point of Phase D. So three things are built now to be
 reused rather than rewritten:
 
@@ -1177,7 +1177,7 @@ floor, not a verdict; that is what groundedness and correctness are for.
   optimisation to skip: it is what fires §3's triggers, and its cached baseline
   is what item 6 is scored against.
 - **The stuffing baseline before retrieval** — you cannot claim retrieval helped
-  without a control (`next_steps.md` §6).
+  without a control (`strategy.md` §6).
 - **Raw before the framework** — Phase C owns its chunking, embedding and
   retrieval; Phase D rebuilds it one level up.
 - **No queue** (§4). The embedding backfill is a one-shot resumable command,
@@ -1196,7 +1196,7 @@ floor, not a verdict; that is what groundedness and correctness are for.
 - **Where a generated brief would live if persisted** — still open, now with
   triggers (Commit 2): offline access, or comparing briefs over time. Needs an
   input fingerprint if it happens.
-- **`ai_summary` ownership** (`next_steps.md` §7) — untouched. The brief does not
+- **`ai_summary` ownership** (`strategy.md` §7) — untouched. The brief does not
   write it, which is why this phase does not have to settle it.
 - **A dev/prod split** (§8). Two commits here write in volume (chat messages,
   chunks) and both need a manual `dbsafety.dump()` first. That is the fourth
@@ -1238,12 +1238,12 @@ are the argument.
 ## Suggested prompt for the new session
 
 **Phase C shipped as `v0.5.0`.** The next session **PLANS Phase D** — it writes
-`requirements/phase_d_plan.md` and does not build. Same shape as this file:
+`requirements/008_phase_d_plan.md` and does not build. Same shape as this file:
 decisions with their rejected alternatives, and figures that were measured
 rather than assumed.
 
 ```
-Plan Phase D for job_copilot and write requirements/phase_d_plan.md. Do
+Plan Phase D for job_copilot and write requirements/008_phase_d_plan.md. Do
 not build anything this session — the deliverable is the plan.
 
 WHERE THINGS STAND
@@ -1274,11 +1274,11 @@ fixes.
 
 READ FIRST
 - requirements/ROADMAP.md — status and the document map. Start here.
-- requirements/phase_c_plan.md — especially §1 (caching is retrieval's
+- requirements/007_phase_c_plan.md — especially §1 (caching is retrieval's
   real competitor), Commit 5 (the chunking the corpus overruled) and
   Commit 6's measured sections. The useful part is not the retrieval
   detail, it is how a phase plan is written here.
-- requirements/next_steps.md §6 — build the mechanism before the
+- requirements/strategy.md §6 — build the mechanism before the
   abstraction. This phase is that rule's whole point.
 - backend/app/services/retrieval.py — the Retriever protocol is the seam
   Phase D drops into. Read it before proposing anything wider.
@@ -1326,7 +1326,7 @@ DECIDE THESE EXPLICITLY IN THE PLAN
 
 CONSTRAINTS
 - Do not build. If a decision needs a fact, MEASURE it and record the
-  command, the way phase_c_plan.md §0 does.
+  command, the way 007_phase_c_plan.md §0 does.
 - No real company or human names in the plan or in commit messages — the
   repo is shared. The real question set lives in the gitignored
   evals/questions.local.json and stays there.

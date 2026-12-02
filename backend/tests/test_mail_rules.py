@@ -150,7 +150,7 @@ CALENDLY = "notifications@calendly.com"
 
 
 def test_a_scheduler_notice_assigned_to_one_role_teaches_nothing() -> None:
-    """mail_direction_fix.md P5. One booking notice assigned by hand made the
+    """017_mail_direction_fix.md P5. One booking notice assigned by hand made the
     scheduler's address a key for that role: the next sync admitted (it became
     a `from:` query term) and routed every booking since the backfill began."""
     index = mail_rules.build_index([ME], OPPS, [*ATTENDEES, (2, CALENDLY)], CONTACTS)

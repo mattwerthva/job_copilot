@@ -386,7 +386,7 @@ def delete_opportunity(opportunity_id: int) -> bool:
     return row is not None
 
 
-# ── merge (requirements/opportunity_merge.md §3) ────────────────────────────
+# ── merge (requirements/018_opportunity_merge.md §3) ────────────────────────────
 
 
 class MergeRefused(ValueError):

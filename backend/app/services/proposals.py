@@ -2,7 +2,7 @@
 
 Commit 1 built `services/extract.py`: a note in, verified field values out, and
 nothing written. This module is the rest of the loop
-(`requirements/phase_b_plan.md` §3):
+(`requirements/005_phase_b_plan.md` §3):
 
     a synced note  ->  extract candidate field values   (Commit 1)
                    ->  store as PROPOSALS, never writes  ← here
@@ -112,9 +112,9 @@ def list_for_opportunity(opportunity_id: int, include_decided: bool = False) -> 
     arrive in layers (a lead has a company, a recruiter screen states the title
     and comp, a technical round restates none of it), so reading the proposals
     in the order the conversations happened reads as a progression. Yield tracks
-    the note's STAGE rather than its size — `phase_b_plan.md` Commit 3 measured
+    the note's STAGE rather than its size — `005_phase_b_plan.md` Commit 3 measured
     an 85K-char technical interview yielding one field against a 14K recruiter
-    screen yielding six — and until a stage field exists (`next_steps.md` §7)
+    screen yielding six — and until a stage field exists (`strategy.md` §7)
     the date is the closest thing to a stage label there is.
 
     `include_decided` returns accepted and rejected rows too. Same idiom as
@@ -426,7 +426,7 @@ def _is_already_proposed(
 def _is_rejected(conn, note_id: int, field: ExtractableField, value_key: str) -> bool:
     """Has this exact value already been refused on this note?
 
-    Note-scoped, matching `phase_b_plan.md`'s rule 1 as written. The wider
+    Note-scoped, matching `005_phase_b_plan.md`'s rule 1 as written. The wider
     scope — remembering the refusal for the whole opportunity — would also stop
     a second note that states the same value from re-asking, and is worth
     revisiting if that turns out to be common in Commit 3's bulk review.
@@ -571,7 +571,7 @@ def record_extraction(result: ExtractionResult) -> NoteExtractRun:
 
 #: "This note is owed an extraction", over `notes` aliased `n`, with an
 #: `%(cutover)s` parameter. What `app.worker`'s extract handler derives tasks
-#: from (`processing_pipeline.md` §7). Each clause is a decision:
+#: from (`013_processing_pipeline.md` §7). Each clause is a decision:
 #:
 #:   * ATTACHED. An inbox note can only produce NO_TARGET skips, and stamping it
 #:     extracted would stop it being read once it is filed. Filing it is what
@@ -603,7 +603,7 @@ def extract_note(note_id: int, *, http_client=None) -> NoteExtractRun | None:
     `extract.result_from_parsed` on the way out and back, and
     `record_extraction` above on the way into the database.
 
-    NOT the per-OPPORTUNITY extraction parked in `next_steps.md` §7. This is the
+    NOT the per-OPPORTUNITY extraction parked in `strategy.md` §7. This is the
     same per-note call Commit 1 built; the only new thing is that a human can
     ask for it on one note. Nothing here knows about supersession or about
     assembling an opportunity's full history, which is what that decision is

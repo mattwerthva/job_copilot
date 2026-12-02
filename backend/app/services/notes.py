@@ -54,7 +54,7 @@ _INSERT_SQL = f"""
 """
 
 #: Columns an external writer OWNS: it produced them, so a newer upstream
-#: version replaces what we hold (requirements/granola_sync_fix.md §4).
+#: version replaces what we hold (requirements/002_granola_sync_fix.md §4).
 #:
 #: `meeting_type` is deliberately ABSENT. No ingest writer populates it —
 #: `services.granola._map_document` leaves it null — so listing it here would
@@ -234,7 +234,7 @@ def list_inbox(source: Source = Source.GRANOLA, include_dismissed: bool = False)
     """
     rows = query(sql, params)
     matches = _folder_matches_for(rows)
-    # Contract correction (requirements/spike_findings_granola.md): `notes.sync_status`
+    # Contract correction (requirements/001_spike_findings_granola.md): `notes.sync_status`
     # is now a real persisted column (schema.sql), written by
     # `services.granola.sync()` after each item's categorization. This query
     # already does `SELECT *`, so `row["sync_status"]` rides along for free and
@@ -499,7 +499,7 @@ def needing_extraction(
     ORDER BY is the REVIEW order, not the run order — batch results come back
     unordered anyway. Chronological within each opportunity, because an
     opportunity's facts arrive in layers and yield tracks the note's STAGE
-    rather than its size (`phase_b_plan.md`, Commit 3: an 85K technical
+    rather than its size (`005_phase_b_plan.md`, Commit 3: an 85K technical
     interview yielded one field where a 14K recruiter screen yielded six).
     Read as a progression, a quiet late note is the model correctly declining
     to invent what the conversation does not say. Read as a flat list, it looks
@@ -570,7 +570,7 @@ def upsert_external_note(
     all therefore never overwrites — we have no evidence its content changed,
     and re-badging it every run is exactly the sticky-badge bug this replaces.
 
-    CONTRACT CORRECTION (authorized, requirements/granola_sync_fix.md §4): this
+    CONTRACT CORRECTION (authorized, requirements/002_granola_sync_fix.md §4): this
     used to be `ON CONFLICT DO NOTHING`, returning `(note, created: bool)` with
     the existing row untouched. Sync then compared stamps and set a badge —
     detection worked, the write never happened, and because the stored stamp was

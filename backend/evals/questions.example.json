@@ -6,7 +6,7 @@
     "The loader prefers the local file and falls back to this one, so the test",
     "suite never needs the live database or a real name.",
     "",
-    "Written BEFORE any of the three features existed (phase_c_plan.md §3). A",
+    "Written BEFORE any of the three features existed (007_phase_c_plan.md §3). A",
     "question set written after seeing a system's output is a description of",
     "that output, not a test of it.",
     "",
@@ -23,7 +23,7 @@
   ],
   "categories": {
     "A": "per-opportunity — the brief's home turf; retrieval must not LOSE here",
-    "B": "cross-corpus detail — one thing said once, somewhere (next_steps.md §3 trigger 1)",
+    "B": "cross-corpus detail — one thing said once, somewhere (strategy.md §3 trigger 1)",
     "C": "cross-opportunity synthesis — patterns across many opportunities",
     "D": "structured queries in disguise — really SQL; excluded from the headline"
   },
@@ -80,7 +80,7 @@
       "scope_opportunity_names": ["Contoso"],
       "expected_note_ids": [],
       "expected_answer": "TODO",
-      "notes": "work_mode is the column that actually gates this search (phase_b_plan.md §0)"
+      "notes": "work_mode is the column that actually gates this search (005_phase_b_plan.md §0)"
     },
 
     {
@@ -90,7 +90,7 @@
       "scope_opportunity_names": [],
       "expected_note_ids": [],
       "expected_answer": "TODO",
-      "notes": "next_steps.md §3 trigger 1, verbatim. THE tripwire for chunk overlap: check whether the retrieved chunk contains the QUESTION turn or only the answer."
+      "notes": "strategy.md §3 trigger 1, verbatim. THE tripwire for chunk overlap: check whether the retrieved chunk contains the QUESTION turn or only the answer."
     },
     {
       "id": "B-02",
@@ -99,7 +99,7 @@
       "scope_opportunity_names": [],
       "expected_note_ids": [],
       "expected_answer": "TODO",
-      "notes": "next_steps.md §3 trigger 1, verbatim"
+      "notes": "strategy.md §3 trigger 1, verbatim"
     },
     {
       "id": "B-03",
@@ -117,7 +117,7 @@
       "scope_opportunity_names": [],
       "expected_note_ids": [],
       "expected_answer": "TODO",
-      "notes": "next_steps.md §2 names this as a pattern Granola structurally cannot see"
+      "notes": "strategy.md §2 names this as a pattern Granola structurally cannot see"
     },
     {
       "id": "B-05",
@@ -126,7 +126,7 @@
       "scope_opportunity_names": [],
       "expected_note_ids": [],
       "expected_answer": "TODO",
-      "notes": "phase_b_plan.md Commit 1 measured that transcripts carry OTHER people's titles and team composition far more often than the role's own title"
+      "notes": "005_phase_b_plan.md Commit 1 measured that transcripts carry OTHER people's titles and team composition far more often than the role's own title"
     },
     {
       "id": "B-06",
@@ -145,7 +145,7 @@
       "scope_opportunity_names": [],
       "expected_note_ids": [],
       "expected_answer": "TODO",
-      "notes": "next_steps.md §2 — the defensible cross-opportunity layer"
+      "notes": "strategy.md §2 — the defensible cross-opportunity layer"
     },
     {
       "id": "C-02",
@@ -217,7 +217,7 @@
       "question": "Which roles at applied or interviewing have had no contact for over a week and need a follow-up email? Most important first.",
       "scope_opportunity_names": [],
       "expected_note_ids": [],
-      "expected_answer": "TODO — compute from the ledger query in requirements/pipeline_ledger.md before any model runs.",
+      "expected_answer": "TODO — compute from the ledger query in requirements/011_pipeline_ledger.md before any model runs.",
       "notes": "Added 2026-09-16, after the first four D questions showed the context carried no status at all. Filter-then-rank: tests that the ledger is used as the filter and that missing excitement is named, not invented. Last contact is notes + emails; status changes are not contact."
     }
   ]

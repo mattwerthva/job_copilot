@@ -7,7 +7,7 @@ be the *only* untested step, so everything up to the request boundary is
 fixture-testable and free to iterate on.
 
 WHY THIS IS A JOIN AND NOT A SEARCH. Measured 2026-09-02 with
-`client.messages.count_tokens` (`phase_c_plan.md` §0): the largest opportunity
+`client.messages.count_tokens` (`007_phase_c_plan.md` §0): the largest opportunity
 in the corpus assembles to **48,051 real tokens** and the median to **5,260**,
 against a 1M-token context window. There is nothing to retrieve. When you
 already know which opportunity you are asking about you do not need to *search*
@@ -19,7 +19,7 @@ WHAT IS DELIBERATELY LEFT OUT, each for a stated reason:
     that is what makes it a clean control group for Phase C item 6: when
     retrieval wins a cross-corpus question it is because the brief was never
     scoped to the corpus, not because it was starved of it.
-  * Sibling roles at the same company. Status is per-role (`next_steps.md`
+  * Sibling roles at the same company. Status is per-role (`strategy.md`
     §4d), so a rejection on role A is not context for an interview for role B.
     The genuinely company-level part is the blurb, and that rides along on
     `opportunity.company`.
@@ -43,7 +43,7 @@ from app.services import opportunities as opportunities_service
 #: corpus is 0.313 tokens/char, so 640K chars ≈ 200K tokens.
 #:
 #: `chars // 4` is the estimate this repo used before Phase C and it is WRONG BY
-#: ~25% on this corpus — see `phase_c_plan.md` §0. Use 0.313, or `count_tokens`
+#: ~25% on this corpus — see `007_phase_c_plan.md` §0. Use 0.313, or `count_tokens`
 #: when a decision rests on it.
 MAX_CONTEXT_CHARS = 640_000
 
@@ -116,7 +116,7 @@ def load_profile() -> list[AssembledNote]:
     """The user's own reference documents — resume, skills, projects.
 
     These arrive through Granola under a `kind='reference'` opportunity
-    (`next_steps.md` §1), so there is no second ingest path and no form. They
+    (`strategy.md` §1), so there is no second ingest path and no form. They
     are ~9,333 tokens measured, and they are HALF of every interesting question:
     "what does this JD want that I don't have" and "is this a fit for what I'm
     seeking" are both unanswerable without them.
@@ -145,7 +145,7 @@ def _load_notes(opportunity_id: int) -> list[AssembledNote]:
     technical round digs into stack while restating none of it — so read as a
     progression the brief tells a story, and read newest-first it announces the
     ending. Phase B measured that layering directly (yield tracks stage, not
-    size) and `next_steps.md` §7 parks the explicit stage field; ordering by
+    size) and `strategy.md` §7 parks the explicit stage field; ordering by
     `occurred_at` is the free approximation of it.
     """
     rows = query(

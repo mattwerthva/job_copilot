@@ -48,8 +48,8 @@ them.
 The eval harness (`backend/evals/`) existed before retrieval did, so the
 baseline was recorded before there was anything to compare it with. Results
 are keyed by `(run_id, question_id, arm)` so a later implementation can be
-scored against the same numbers. Detail: [`phase_c_plan.md`](requirements/phase_c_plan.md),
-[`phase_e_plan.md`](requirements/phase_e_plan.md).
+scored against the same numbers. Detail: [`007_phase_c_plan.md`](requirements/007_phase_c_plan.md),
+[`012_phase_e_plan.md`](requirements/012_phase_e_plan.md).
 
 ## Design rules
 
@@ -252,9 +252,9 @@ requirements/         ROADMAP, per-phase plans, decision records
 |---|---|
 | status, what's next | [`requirements/ROADMAP.md`](requirements/ROADMAP.md) |
 | every design doc, with what it is and its status | [`requirements/README.md`](requirements/README.md) |
-| the strategy behind the phase order | [`requirements/next_steps.md`](requirements/next_steps.md) |
-| how a note becomes chunks and proposals | [`requirements/processing_pipeline.md`](requirements/processing_pipeline.md) |
-| the agent's tool set | [`requirements/agent_goals_and_tools.md`](requirements/agent_goals_and_tools.md) |
+| the strategy behind the phase order | [`requirements/strategy.md`](requirements/strategy.md) |
+| how a note becomes chunks and proposals | [`requirements/013_processing_pipeline.md`](requirements/013_processing_pipeline.md) |
+| the agent's tool set | [`requirements/014_agent_goals_and_tools.md`](requirements/014_agent_goals_and_tools.md) |
 | the sweep and the status brief | [`requirements/026_sweep_and_status_brief.md`](requirements/026_sweep_and_status_brief.md) |
 | Granola sync behaviour and limits | [`requirements/granola_integration.md`](requirements/granola_integration.md) |
 | the original product spec | [`requirements/PRD.md`](requirements/PRD.md) |

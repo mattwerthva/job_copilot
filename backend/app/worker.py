@@ -4,7 +4,7 @@
     uv run python -m app.worker --once     # derive, drain what is due, exit
     uv run python -m app.worker --status   # task counts by kind and status
 
-Design: `requirements/processing_pipeline.md` §7. The shared mechanics —
+Design: `requirements/013_processing_pipeline.md` §7. The shared mechanics —
 deriving, claiming, leases, fencing — are `services/tasks.py`. This module is
 the POLICY per kind (`HANDLERS`) and the loop that applies it.
 
@@ -35,7 +35,7 @@ the next poll. `run_forever` catches it per turn, logs it, backs off (doubling
 from the poll interval, capped at `MAX_BACKOFF_SECONDS`) and tries again; the
 first good turn resets the delay. `--once` (`drain`) stays fail-fast: it is run
 by hand, and a non-zero exit is the right answer there.
-(`requirements/mail_direction_fix.md` P1 — an unguarded `derive` once ended the
+(`requirements/017_mail_direction_fix.md` P1 — an unguarded `derive` once ended the
 process on a container recreate, and sync stopped for a day unnoticed.)
 """
 

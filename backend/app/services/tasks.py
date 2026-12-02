@@ -1,6 +1,6 @@
 """The work queue — derive, claim, finish.
 
-Design and rejected alternatives: `requirements/processing_pipeline.md` §7.
+Design and rejected alternatives: `requirements/013_processing_pipeline.md` §7.
 This module is the MECHANICS every task kind shares; what differs per kind
 (what is owed, the lease, concurrency, a spend ceiling) is policy, and lives
 in `app.worker.HANDLERS`. Mechanics are kept in one place because they are the

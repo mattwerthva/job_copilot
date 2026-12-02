@@ -875,7 +875,7 @@ def _folder(fid: str, name: str, parent: str | None = None) -> dict:
 def test_leaf_folder_ignores_array_position() -> None:
     """The live API returns both orders, so position must not decide.
 
-    spike_findings_granola.md claimed `[leaf, ...ancestors]`; taking [0] would
+    001_spike_findings_granola.md claimed `[leaf, ...ancestors]`; taking [0] would
     have filed three of four sampled notes under "Jobs Active".
     """
     root = _folder("fol_root", "Jobs Active")

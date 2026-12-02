@@ -194,7 +194,7 @@ def test_a_below_floor_note_is_stamped_so_the_queue_empties() -> None:
 
 
 def test_embed_note_stamps_a_below_floor_note_itself(monkeypatch: pytest.MonkeyPatch) -> None:
-    """THE TRAP IN THE LIFT (`processing_pipeline.md` §7). The stamp-anyway
+    """THE TRAP IN THE LIFT (`013_processing_pipeline.md` §7). The stamp-anyway
     rule used to live in `embed_all`'s loop. A worker calls `embed_note`
     directly, so if the rule had stayed in the driver, the worker would leave
     every below-floor note owed forever — the 29-note bug, reintroduced."""

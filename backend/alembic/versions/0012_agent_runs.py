@@ -4,7 +4,7 @@ Revision ID: 0012
 Revises: 0011
 Create Date: 2026-10-15
 
-Phase E Commit 1 (`requirements/phase_e_plan.md`). The audit trail is what
+Phase E Commit 1 (`requirements/012_phase_e_plan.md`). The audit trail is what
 makes a failed agent run diagnosable after the fact: which tools it chose, with
 what input, what came back, how long each took, and how the run ended.
 

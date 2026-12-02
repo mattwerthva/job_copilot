@@ -455,7 +455,7 @@ def test_over_the_daily_ceiling_nothing_is_claimed_and_work_waits():
     assert _row(waiting.id)["status"] == TaskStatus.PENDING
 
 
-# ── the loop survives an outage (mail_direction_fix.md P1, I3d-0) ───────────
+# ── the loop survives an outage (017_mail_direction_fix.md P1, I3d-0) ───────────
 
 # Port 1 on loopback: nothing listens, so psycopg gets a real "connection
 # refused" — the same OperationalError a Postgres restart produced.

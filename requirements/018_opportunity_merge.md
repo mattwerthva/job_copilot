@@ -8,9 +8,9 @@ duplicate's notes, emails and proposals away with it. This doc records why the
 duplicate was not caught, what a merge has to move, and a guardrail at create
 time.
 
-Prior record: `email_calendar_plan.md` (I3c) shipped Delete as the stopgap for a
+Prior record: `016_email_calendar_plan.md` (I3c) shipped Delete as the stopgap for a
 duplicate that hid a mail thread and noted "Merge is not built";
-`phase_a_plan.md` deferred *company* merge with the trigger "note it if it
+`004_phase_a_plan.md` deferred *company* merge with the trigger "note it if it
 happens twice". This is the opportunity-level version, and it has now happened.
 
 ---
@@ -43,7 +43,7 @@ row anyway, silently. That is the gap: not a failed match, but a found match
 nobody was told about.
 
 Not auto-attaching is still right. One company with several live roles is a
-supported case (`next_steps.md` §4d — status is per role), so "same company"
+supported case (`strategy.md` §4d — status is per role), so "same company"
 is evidence, not proof. Same company *and* same POC is strong evidence. The
 fix is to **show it and let the human pick**.
 
@@ -84,7 +84,7 @@ are the merge's counts.
 
 **Scalar fields on `opportunities`: the keeper wins, empty keeper fields are
 filled from the duplicate.** That is the fill-when-empty policy already used
-for ingest (`next_steps.md` §4c, "never silently overwrite a human edit"). Two
+for ingest (`strategy.md` §4c, "never silently overwrite a human edit"). Two
 specifics:
 
 - `external_folder_id` — fill when the keeper's is empty. In the case above

@@ -4,7 +4,7 @@ Revision ID: 0008
 Revises: 0007
 Create Date: 2026-09-02
 
-Phase C Commit 3 (`requirements/phase_c_plan.md`). Commit 2 streams a brief
+Phase C Commit 3 (`requirements/007_phase_c_plan.md`). Commit 2 streams a brief
 about ONE opportunity; this is the same mechanism at a different scope, plus
 multi-turn.
 

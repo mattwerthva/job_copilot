@@ -713,7 +713,7 @@ class OpportunityDetail(OpportunityOut):
 
 class OpportunityMergeRequest(BaseModel):
     """`POST /api/opportunities/{keeper_id}/merge` — fold `duplicate_id` into the
-    keeper (`requirements/opportunity_merge.md` §3). `dry_run` runs the same
+    keeper (`requirements/018_opportunity_merge.md` §3). `dry_run` runs the same
     merge and rolls it back, for the armed preview."""
 
     duplicate_id: int
@@ -949,7 +949,7 @@ class ProposalOut(BaseModel):
     #: Joined from `notes`, so the panel can say WHICH conversation said this
     #: without a second request. Yield tracks the note's stage in the process,
     #: so the date is the closest thing to a stage label until one exists
-    #: (`next_steps.md` §7).
+    #: (`strategy.md` §7).
     note_title: str | None = None
     note_occurred_at: datetime | None = None
 
@@ -1016,7 +1016,7 @@ class DeleteResult(BaseModel):
 # answer questions about it. Measured 2026-09-02: the LARGEST opportunity in the
 # corpus assembles to 48,051 real tokens against a 1M-token window, and the
 # median to 5,260 — so this is deliberately a JOIN and not a search
-# (`phase_c_plan.md` §0). Nothing here is truncated in normal operation.
+# (`007_phase_c_plan.md` §0). Nothing here is truncated in normal operation.
 
 
 class AssembledNote(BaseModel):
@@ -1059,7 +1059,7 @@ class AssembledContext(BaseModel):
     an opportunity's facts arrive in layers (lead → recruiter screen → hiring
     manager → tech round), each layer restating less than the last, so a brief
     written newest-first describes the ending before the story. It is also the
-    free approximation of the note-stage field `next_steps.md` §7 parks.
+    free approximation of the note-stage field `strategy.md` §7 parks.
 
     `profile` is the user's own reference documents (`kind='reference'`). It is
     a SEPARATE field rather than more notes because it is the half of every

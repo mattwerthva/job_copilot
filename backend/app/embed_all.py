@@ -13,7 +13,7 @@ A DRIVER, NOT THE WORK. The per-note logic is `chunks.embed_note`, which the
 worker (`app.worker`) calls too — this is the same unit of work run serially
 from a shell, for backfills and for when the worker is not running. It was
 written as "not a queue" for a one-shot pass over ~100 documents; the queue
-arrived in Phase E Commit 0c (`processing_pipeline.md` §7), and the useful
+arrived in Phase E Commit 0c (`013_processing_pipeline.md` §7), and the useful
 properties this already had — idempotence, a processing-state column — are
 what made that cheap.
 

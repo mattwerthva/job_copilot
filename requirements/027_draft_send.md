@@ -13,7 +13,7 @@ writes rows a person can undo.
 
 **Next step: S3 — the send credential.** Read
 [§ Decisions (S1)](#decisions-s1-2026-11-30) items 4 and 5, and D1 in
-`email_calendar_plan.md` (the read-only consent flow `make google-auth-send`
+`016_email_calendar_plan.md` (the read-only consent flow `make google-auth-send`
 copies, and its 7-day token). Build the `gmail.send` consent target, its
 token file, and a send module that builds a threaded MIME reply; add the
 import-boundary test. The live spike (one email to self, in an existing
@@ -47,13 +47,13 @@ Draft → send removes both manual steps.
 
 | | |
 |---|---|
-| what is already settled | [`email_calendar_plan.md`](./email_calendar_plan.md) §5, and D1 (the read-only credential, the 7-day token in "Testing") |
+| what is already settled | [`016_email_calendar_plan.md`](./016_email_calendar_plan.md) §5, and D1 (the read-only credential, the 7-day token in "Testing") |
 | the suggestion gate and its statuses | `backend/app/services/suggestions.py`, `agent_tools.py` (`suggest_action`) |
 | what the drafting model must read | [`026_sweep_and_status_brief.md`](./026_sweep_and_status_brief.md) § Found: run 13; `list_emails` / `get_email` (026 S4) |
 | threading data already stored | `emails.thread_id`, `message_id_header`, `references_header` (I3) |
 | the requests this merges | [`TODO_features.md`](./TODO_features.md) "Draft → approve → send" |
 
-## Already settled (`email_calendar_plan.md` §5, 2026-10-20)
+## Already settled (`016_email_calendar_plan.md` §5, 2026-10-20)
 
 - **Drafts live in the app, not in Gmail.** Nothing exists in the mailbox
   until the owner approves.

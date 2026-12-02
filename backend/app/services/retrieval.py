@@ -6,7 +6,7 @@ and the evaluation harness holds a `Retriever` rather than this function — so
 the comparison that is the entire point of Phase D is a join over runs rather
 than a rewrite.
 
-Building it raw first is deliberate (`next_steps.md` §6). Afterwards you can say
+Building it raw first is deliberate (`strategy.md` §6). Afterwards you can say
 exactly what the framework abstracts — the retriever/vectorstore glue — and what
 it does not: the chunking strategy, which is still a judgment call and which the
 corpus already proved the obvious version of wrong.

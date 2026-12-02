@@ -139,7 +139,7 @@ belongs here.
 
 [`requirements/ROADMAP.md`](requirements/ROADMAP.md) is the entry point —
 phases, steps and status on one screen, and a map of which document answers
-which question. It holds status only; the reasoning lives in `next_steps.md`
+which question. It holds status only; the reasoning lives in `strategy.md`
 and the per-phase build plans.
 
 ## Workflow conventions

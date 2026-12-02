@@ -1,4 +1,4 @@
-// Server-Sent Events, read by hand.  Design: requirements/phase_c_plan.md Commit 2.
+// Server-Sent Events, read by hand.  Design: requirements/007_phase_c_plan.md Commit 2.
 //
 // WHY NOT `EventSource`. The browser ships an SSE client and it looks like
 // exactly the right tool. It is GET-only: it cannot send a request body and

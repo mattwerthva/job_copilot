@@ -1,5 +1,5 @@
 {
-  "_fixture_note": "BONUS fixture (not one of the two required deliverables) — captured live from GET {GRANOLA_BASE_URL}/notes/{id} for a note WITH a calendar_event (a scheduled/recorded meeting), to contrast against granola_get.json (calendar_event: null). Note the `transcript` field is null here too — every live document we captured had transcript=null via this endpoint (see spike_findings_granola.md). Names/emails/comp figures redacted; summary truncated.",
+  "_fixture_note": "BONUS fixture (not one of the two required deliverables) — captured live from GET {GRANOLA_BASE_URL}/notes/{id} for a note WITH a calendar_event (a scheduled/recorded meeting), to contrast against granola_get.json (calendar_event: null). Note the `transcript` field is null here too — every live document we captured had transcript=null via this endpoint (see 001_spike_findings_granola.md). Names/emails/comp figures redacted; summary truncated.",
   "id": "not_bqWNALspGfczfL",
   "object": "note",
   "title": "Recruiter Screen - Staffing Co",

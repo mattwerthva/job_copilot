@@ -4,7 +4,7 @@ Revision ID: 0014
 Revises: 0013
 Create Date: 2026-10-15
 
-Phase E Commit 0d (`requirements/phase_e_plan.md`). Status words are prompt
+Phase E Commit 0d (`requirements/012_phase_e_plan.md`). Status words are prompt
 text in an agent app, and `applying` reads as "still drafting" when it means the
 application has been sent. Lands before Commit 3, whose quiet rule is per stage.
 

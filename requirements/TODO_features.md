@@ -23,7 +23,7 @@ How an item moves:
       for N days, raised 2026-09-02); since grown into `applied` →
       `no_response`, bookmarks promoted on evidence, and roles applied to
       directly, which have no contact to email. "Quiet" now counts from the
-      employer's side only (`mail_direction_fix.md` P3).
+      employer's side only (`017_mail_direction_fix.md` P3).
       → **Kept as a counter-example in Phase C's evaluation.** Ranging across
       all opportunities is not a retrieval question: "which open roles have no
       note newer than 21 days" is `max(occurred_at) GROUP BY opportunity_id`,
@@ -113,7 +113,7 @@ How an item moves:
       Re-check if Granola ever exposes typed content.
       → 2026-11-30: the hand-kept Tracker line "emailed the recruiter on
       11/23" is now a fact Gmail sync records on its own (outbound mail,
-      `mail_direction_fix.md`). Of run 12's five evidence quotes, four came
+      `017_mail_direction_fix.md`). Of run 12's five evidence quotes, four came
       from email. The case for keeping a hand-typed tracker in Granola is
       shrinking to what mail cannot see: phone calls and LinkedIn messages.
       → **Decided 2026-11-30:** the Granola Tracker note is demoted to
@@ -274,7 +274,7 @@ placeholder for them so much as the half that can be scripted.
       rule can stay). Already-created placeholders stay until removed by hand.
 - [ ] **Route a scheduler booking by its invitee, read from the body.** A
       Calendly notice's subject names only the booker ("New Event: Sam Ortiz -
-      11:00am …"), so since `mail_direction_fix.md` P5 it routes only when the
+      11:00am …"), so since `017_mail_direction_fix.md` P5 it routes only when the
       subject also names a tracked company, and the rest wait in triage. The
       body has what the subject lacks: `Invitee Email: sam.ortiz@acme.example`,
       and often the role in the booking's description. Parsing the invitee
@@ -357,7 +357,7 @@ placeholder for them so much as the half that can be scripted.
       The same propose-don't-write pattern as field extraction. Not routing:
       the I3c misroutes were missing data and one wrong rule, not ambiguity a
       model resolves, and the triage queue is minutes of clicking
-      (`email_calendar_plan.md` "I3c").
+      (`016_email_calendar_plan.md` "I3c").
       → Also asked for 2026-11-19: mail often shows interest in a role that
       has no opportunity yet, and the opportunity and contact should be
       created so there is something to follow up on or close. "Attach new"
@@ -377,7 +377,7 @@ placeholder for them so much as the half that can be scripted.
       because the mess is at least visibly a mess.
       → So this needs entity resolution before summarisation, and it is
       supersession-shaped: it reasons over every note of one opportunity at once,
-      which is the per-opportunity assembly parked in `next_steps.md` §7 and
+      which is the per-opportunity assembly parked in `strategy.md` §7 and
       built for Phase C's prep brief. Do it after that machinery exists, not
       before — and keep the human gate: merge produces a *proposal*, not a write.
 - [ ] **proposal review: keep both, not just replace** *(med-high)* — when an
@@ -391,7 +391,7 @@ placeholder for them so much as the half that can be scripted.
       a JD URL is stronger evidence than one heard in conversation, and a stronger
       source should win over a weaker one already in the column instead of asking
       the human to arbitrate. Raised 2026-09-02 while reviewing the first bulk run.
-      → **This is NOT the confidence score `phase_b_plan.md` Commit 1 rejected.**
+      → **This is NOT the confidence score `005_phase_b_plan.md` Commit 1 rejected.**
       That was the MODEL scoring its own certainty — unfalsifiable, which is why
       a checkable evidence quote replaced it. This is provenance: an objective
       property of where the text came from, known before the model runs. The
@@ -480,8 +480,8 @@ placeholder for them so much as the half that can be scripted.
 
 - [x] **What do we actually RAG?** → measured in Phase C: retrieval halves
       latency but costs more than the cached full context
-      (`next_steps.md` §3, `phase_c_plan.md`)
+      (`strategy.md` §3, `007_phase_c_plan.md`)
 - [x] Do we need an ingest queue + worker? → yes, a `tasks` table and a
-      polling worker, Phase E 0c (`processing_pipeline.md` §7)
+      polling worker, Phase E 0c (`013_processing_pipeline.md` §7)
 - [x] Where does a generated summary live? → its own table, Phase E 2.5
       (see Sequenced)

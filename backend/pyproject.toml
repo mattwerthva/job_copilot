@@ -17,7 +17,7 @@ dependencies = [
     "voyageai>=0.3.0",
 ]
 # NOTE: the MVP's no-LLM-dependency rule ended with Phase B (requirements/
-# phase_b_plan.md) — `anthropic` is here because extraction is the first real
+# 005_phase_b_plan.md) — `anthropic` is here because extraction is the first real
 # AI feature.
 #
 # `voyageai` arrived with Phase C Commit 5, which is where the plan put it: it

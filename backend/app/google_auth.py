@@ -3,7 +3,7 @@
     uv run python -m app.google_auth login    # once: browser consent, stores a refresh token
     uv run python -m app.google_auth whoami   # reads the profile, and nothing else
 
-Plan: `requirements/email_calendar_plan.md` D1.
+Plan: `requirements/016_email_calendar_plan.md` D1.
 
 ── the flow, and why it is written out here ─────────────────────────────────
 This is OAuth 2.0 for a native app (RFC 8252), the same redirect flow every

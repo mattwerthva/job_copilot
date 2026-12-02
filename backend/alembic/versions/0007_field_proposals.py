@@ -4,7 +4,7 @@ Revision ID: 0007
 Revises: 0006
 Create Date: 2026-08-31
 
-Phase B Commit 2 (`requirements/phase_b_plan.md`). Commit 1 built a function
+Phase B Commit 2 (`requirements/005_phase_b_plan.md`). Commit 1 built a function
 that reads a note and returns verified field values; it writes nothing. This is
 where those values land: as PROPOSALS a human accepts or rejects, never as
 writes.
@@ -49,13 +49,13 @@ already makes one layer up.
 
 Kept per-NOTE rather than per-opportunity on purpose. Collapsing pending
 proposals across the notes of one opportunity is SUPERSESSION, and supersession
-is exactly what `next_steps.md` §7 parks for Phase C ("later statements
+is exactly what `strategy.md` §7 parks for Phase C ("later statements
 winning" needs the assemble-an-opportunity's-history machinery the prep brief
 needs). Per-note data with per-opportunity uniqueness would be half-building
 the parked feature and calling it an index.
 
 SUPPRESSION is `(note_id, field, value_key) WHERE status = 'rejected'` — the
-same note scope, matching `phase_b_plan.md`'s rule 1 as written.
+same note scope, matching `005_phase_b_plan.md`'s rule 1 as written.
 
 ── target / target_id, and the one field that is not an opportunity column ──
 Five of the six extractable fields are `opportunities` columns. `company_blurb`

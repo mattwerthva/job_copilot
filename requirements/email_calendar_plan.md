@@ -81,6 +81,28 @@ the browser consent once; the sync code only ever refreshes.
   `sync_state.last_error`, which the Mail page shows. So in Testing the cost
   is a weekly `make google-auth`. Still to try: publishing the project, then
   re-consenting (a token issued under Testing keeps the Testing expiry).
+  **Published 2026-12-01; the token test is still running.**
+  - *Publishing needs public homepage and privacy-policy URLs.* With them
+    missing, the console greys out Publish ("Valid app name, support email,
+    homepage url, and privacy policy url are required for switching the app
+    to external production mode"), and it refuses `localhost`. A static page
+    on a free GitHub Pages site, with its domain added as an authorized
+    domain, was enough. No logo, so there's no brand verification.
+  - *Verification is requested, not enforced.* The project went to *In
+    production* unverified. It keeps an "Your app requires verification"
+    banner, consent shows the "Google hasn't verified this app" screen, and
+    the lifetime cap is 100 users. None of that matters for one user, and
+    no review was submitted (for `gmail.readonly` that means a paid security
+    assessment).
+  - *The "Personal" audience* that Google's docs describe (no verification,
+    no 7-day expiry, creator-only) was not offered to a gmail.com account in
+    a new project: only External, and Internal greyed out. An existing
+    External app can't switch to it anyway.
+  - *`gmail.send` is declared* under Data access next to the two read
+    scopes, ahead of 027 S3. Saving it changed nothing else.
+  - *Re-consented:* `token_obtained_at` 2026-12-02T03:37Z. Under Testing it
+    would expire around 2026-12-09. **Re-check with `make google-whoami` on
+    or after 2026-12-10** and record the answer here.
 - **Sharing.** Three levels, cheapest first: each person creates their own
   client (today); the owner adds them as test users (up to 100, an
   "unverified app" warning, the 7-day expiry); or Google verification, which
